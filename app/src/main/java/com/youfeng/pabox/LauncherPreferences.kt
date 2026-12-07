@@ -27,8 +27,11 @@ class LauncherPreferences private constructor(context: Context) {
 
     fun getControlsJson(): String? = prefs.getString("input_controls", null)
 
+    internal fun getControlsLayoutVersion(): Int = prefs.getInt("input_controls_version", 1)
+
     fun setControlsJson(json: String) {
-        prefs.edit().putString("input_controls", json).apply()
+        prefs.edit().putString("input_controls", json)
+            .putInt("input_controls_version", CONTROLS_LAYOUT_VERSION).apply()
     }
 
     fun getThemeMode(): Int = prefs.getInt("theme_mode", AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
@@ -37,6 +40,7 @@ class LauncherPreferences private constructor(context: Context) {
 
     companion object {
         const val RENDER_SCALE_ABS_MIN = 25
+        internal const val CONTROLS_LAYOUT_VERSION = 2
         private var singleton: LauncherPreferences? = null
 
         @JvmStatic

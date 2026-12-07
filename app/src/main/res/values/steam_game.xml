@@ -51,8 +51,6 @@
     <string name="steam_render_balanced">Balanced</string>
     <string name="steam_render_sharp">Sharper</string>
     <string name="steam_render_restart">Render quality changes the next time you start the game.</string>
-    <string name="steam_drag_to_pan">Switch to drag-to-pan</string>
-    <string name="steam_drag_to_build">Switch to drag-to-build</string>
     <string name="steam_toggle_controls">Show or hide on-screen controls</string>
     <string name="steam_edit_controls">Edit on-screen controls</string>
     <string name="editor_opacity_applied">Opacity applied to all elements</string>
@@ -73,4 +71,5 @@
     <string name="editor_left">Left</string>
     <string name="editor_slider_value">%1$s  %2$d%%</string>
     <string name="steam_desktop_game_failed">The game could not start.</string>
+    <string name="steam_place_object">Place</string>
 </resources>

@@ -33,6 +33,7 @@ class InputControlsView @JvmOverloads constructor(
         fun binding(binding: Binding, pressed: Boolean, x: Int, y: Int)
         fun tap(binding: Binding, x: Int, y: Int)
         fun toggleKeyboard()
+        fun confirmPlacement()
     }
 
     fun interface EditorListener {
@@ -56,6 +57,10 @@ class InputControlsView @JvmOverloads constructor(
     private var cursorVisible = false
     private val hideIdleCursor = Runnable(::hideCursorIfIdle)
     private var controlsHidden = false
+    private var showPlacementConfirm = false
+    private var showRotation = false
+    var inCharacterMode = false
+        private set
 
     private var editMode = false
     private var selectedElement: ControlElement? = null
@@ -80,6 +85,8 @@ class InputControlsView @JvmOverloads constructor(
         color = 0xC0000000.toInt()
     }
     private val hapticEnabled: Boolean
+    private val classicLayout by lazy { readLayout(CLASSIC_ASSET) }
+    private val defaultLayout by lazy { readLayout(DEFAULT_ASSET) }
 
     init {
         isFocusable = false
@@ -128,6 +135,44 @@ class InputControlsView @JvmOverloads constructor(
 
     private fun isControlsToggle(element: ControlElement): Boolean =
         element is ButtonElement && element.binding == Binding.TOGGLE_CONTROLS
+
+    private fun isStick(element: ControlElement): Boolean =
+        element is WasdStickElement || element is MouseStickElement
+
+    private fun isRotationButton(element: ControlElement): Boolean =
+        element is ButtonElement && element.isRotationButton()
+
+    private fun isVisible(element: ControlElement): Boolean =
+        (inCharacterMode || !isStick(element)) &&
+            (showRotation || !isRotationButton(element)) &&
+            (showPlacementConfirm || !isPlacementButton(element)) &&
+            (!controlsHidden || isControlsToggle(element))
+
+    private fun isPlacementButton(element: ControlElement): Boolean =
+        element is ButtonElement && element.binding == Binding.CONFIRM_PLACEMENT
+
+    fun hasPlacementButton(): Boolean = elements.any(::isPlacementButton)
+
+    fun setRotationVisible(visible: Boolean) {
+        if (showRotation == visible) return
+        showRotation = visible
+        if (!visible) elements.filter(::isRotationButton).forEach(ControlElement::reset)
+        invalidate()
+    }
+
+    fun setCharacterMode(active: Boolean) {
+        if (inCharacterMode == active) return
+        inCharacterMode = active
+        if (!active) elements.filter(::isStick).forEach(ControlElement::reset)
+        invalidate()
+    }
+
+    fun setPlacementConfirmVisible(visible: Boolean) {
+        if (showPlacementConfirm == visible) return
+        showPlacementConfirm = visible
+        if (!visible) elements.filter(::isPlacementButton).forEach(ControlElement::reset)
+        invalidate()
+    }
 
     fun density(): Float = density
 
@@ -220,8 +265,14 @@ class InputControlsView @JvmOverloads constructor(
     fun inject(binding: Binding?, pressed: Boolean) {
         if (binding == null) return
         if (binding.kind == Binding.Kind.SPECIAL) {
-            if (pressed && binding == Binding.TOGGLE_CONTROLS) toggleControlsHidden()
-            else if (pressed && binding == Binding.TOGGLE_KEYBOARD) inputSink?.toggleKeyboard()
+            if (pressed) {
+                when (binding) {
+                    Binding.TOGGLE_CONTROLS -> toggleControlsHidden()
+                    Binding.TOGGLE_KEYBOARD -> inputSink?.toggleKeyboard()
+                    Binding.CONFIRM_PLACEMENT -> inputSink?.confirmPlacement()
+                    else -> Unit
+                }
+            }
             return
         }
         inputSink?.binding(binding, pressed, gameX(), gameY())
@@ -247,7 +298,7 @@ class InputControlsView @JvmOverloads constructor(
         if (action == MotionEvent.ACTION_DOWN) elements.forEach(ControlElement::clearStalePointer)
         var consumed = false
         for (element in elements) {
-            if (controlsHidden && !isControlsToggle(element)) continue
+            if (!isVisible(element)) continue
             if (element.handleTouch(event)) {
                 consumed = true
                 if (down) break
@@ -260,7 +311,7 @@ class InputControlsView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         for (element in elements) {
-            if (!editMode && controlsHidden && !isControlsToggle(element)) continue
+            if (!editMode && !isVisible(element)) continue
             element.draw(canvas)
         }
         if (!editMode && cursorVisible) drawCursor(canvas)
@@ -393,20 +444,32 @@ class InputControlsView @JvmOverloads constructor(
     }
 
     fun loadFromPrefsOrDefault() {
-        val json = if (instanceName != null) {
-            InstanceSettings(instanceName).getControlsJson()
-        } else {
-            LauncherPreferences.getSingleton()?.getControlsJson()
+        val instance = instanceName?.let(::InstanceSettings)
+        val launcher = LauncherPreferences.getSingleton()
+        val saved = (instance?.getControlsJson() ?: launcher?.getControlsJson())?.let(::parse)
+        if (saved == null) {
+            loadDefault()
+            return
         }
-        val saved = json?.let(::parse)
-        val descriptions = if (saved.isNullOrEmpty()) readDefaultAsset() else saved.also(::addDefaultIcons)
-        applyDescriptions(descriptions)
+
+        addDefaultIcons(saved)
+        val version = instance?.getControlsLayoutVersion() ?: launcher?.getControlsLayoutVersion() ?: 1
+        if (version >= LauncherPreferences.CONTROLS_LAYOUT_VERSION) {
+            applyDescriptions(saved)
+        } else if (GSON.toJson(saved) == GSON.toJson(classicLayout)) {
+            loadDefault()
+        } else {
+            val place = Binding.CONFIRM_PLACEMENT.name
+            val defaultPlacement = defaultLayout.find { it?.bindings?.firstOrNull() == place }
+            val needsPlacement = saved.none { it?.bindings?.firstOrNull() == place }
+            applyDescriptions(if (needsPlacement && defaultPlacement != null) saved + defaultPlacement else saved)
+        }
     }
 
     /** Restore icons to older layouts when both the original button label and binding still match. */
     private fun addDefaultIcons(descriptions: List<ControlElementDescription?>) {
         val icons = mutableMapOf<String, String>()
-        for (description in readDefaultAsset()) {
+        for (description in classicLayout) {
             val key = description?.let(::buttonIconKey) ?: continue
             val icon = description.icon ?: continue
             icons[key] = icon
@@ -425,14 +488,14 @@ class InputControlsView @JvmOverloads constructor(
         return "$label|${bindings[0]}"
     }
 
-    fun loadDefault() = applyDescriptions(readDefaultAsset())
+    fun loadDefault() = applyDescriptions(defaultLayout)
 
-    private fun readDefaultAsset(): List<ControlElementDescription?> = try {
-        context.assets.open(DEFAULT_ASSET).bufferedReader().use { input ->
+    private fun readLayout(asset: String): List<ControlElementDescription?> = try {
+        context.assets.open(asset).bufferedReader().use { input ->
             parse(input.readText()).orEmpty()
         }
     } catch (error: Exception) {
-        Log.e(TAG, "default asset read failed: ${error.message}")
+        Log.e(TAG, "control layout asset read failed: ${error.message}")
         emptyList()
     }
 
@@ -447,7 +510,8 @@ class InputControlsView @JvmOverloads constructor(
     }
 
     companion object {
-        const val DEFAULT_ASSET = "default_controls.json"
+        private const val DEFAULT_ASSET = "default_controls.json"
+        private const val CLASSIC_ASSET = "classic_controls.json"
         private const val TAG = "PriDroid/Controls"
         private const val CURSOR_IDLE_MILLIS = 3000L
         private const val EDIT_PANEL_TAP_MS = 350L

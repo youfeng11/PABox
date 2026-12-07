@@ -429,6 +429,11 @@ launch_game() {
     printf 'alias UTF-32LE// UCS-4LE//\n' > "$session/game-gconv/gconv-modules" || return 1
 
     export PRIDROID_WORKSHOP_REQUEST="$session/workshop-from-game"
+    game_preload="$session/steam-workshop-link.so"
+    if [ -s "$session/game-touch-state" ]; then
+        export PABOX_TOUCH_STATE="$session/game-touch-state"
+        game_preload="$game_preload:$session/game-touch-state.so"
+    fi
     game_has_run=1
     printf 'game\n' > "$session/state"
     guest="$runtime/guest-libs"
@@ -436,7 +441,7 @@ launch_game() {
     cd "$game" || return 1
 
     if [ -x "$runtime/box64-linux" ]; then
-        export BOX64_LD_PRELOAD="$session/steam-workshop-link.so"
+        export BOX64_LD_PRELOAD="$game_preload"
         export BOX64_DYNAREC=1 BOX64_DYNAREC_CALLRET=1 BOX64_LOG=1 BOX64_LD_LIBRARY_PATH="$steam_game_libs"
         export SteamAppId=233450 SteamGameId=233450
         export SDL_AUDIODRIVER="$audio_driver" ALSA_CONFIG_PATH="$session/alsa.conf"
@@ -476,7 +481,7 @@ launch_game() {
 
     printf 'qemu\n' > "$session/engine"
     run_game "$runtime/qemu-x86_64" -L "$guest" \
-        -E LD_PRELOAD="$session/steam-workshop-link.so" \
+        -E LD_PRELOAD="$game_preload" \
         -E SteamAppId=233450 -E SteamGameId=233450 -E SDL_AUDIODRIVER="$audio_driver" \
         -E ALSA_CONFIG_PATH="$session/alsa.conf" \
         -E LIBGL_ALWAYS_SOFTWARE=1 -E __GLX_VENDOR_LIBRARY_NAME=mesa \

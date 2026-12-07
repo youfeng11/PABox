@@ -8,12 +8,6 @@ class InstanceSettings(instanceName: String) {
     private val preferences = global.getSharedPrefs()
     private val prefix = "inst:$instanceName:"
 
-    fun isDragPan(): Boolean = preferences.getBoolean(prefix + "drag_pan", false)
-
-    fun setDragPan(value: Boolean) {
-        preferences.edit().putBoolean(prefix + "drag_pan", value).apply()
-    }
-
     fun isFpsVisible(): Boolean = preferences.getBoolean(prefix + "show_fps", false)
 
     fun setFpsVisible(visible: Boolean) {
@@ -86,7 +80,12 @@ class InstanceSettings(instanceName: String) {
 
     fun getControlsJson(): String? = preferences.getString(prefix + "controls", global.getControlsJson())
 
+    internal fun getControlsLayoutVersion(): Int =
+        if (preferences.contains(prefix + "controls")) preferences.getInt(prefix + "controls_version", 1)
+        else global.getControlsLayoutVersion()
+
     fun setControlsJson(json: String) {
-        preferences.edit().putString(prefix + "controls", json).apply()
+        preferences.edit().putString(prefix + "controls", json)
+            .putInt(prefix + "controls_version", LauncherPreferences.CONTROLS_LAYOUT_VERSION).apply()
     }
 }

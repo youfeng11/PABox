@@ -53,6 +53,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.withLock
 import kotlin.math.abs
+import kotlin.math.ln
+import kotlin.math.roundToInt
 
 class SteamDesktopActivity : AppCompatActivity() {
     private val inputEvents = Executors.newSingleThreadExecutor()
@@ -97,7 +99,9 @@ class SteamDesktopActivity : AppCompatActivity() {
         override fun handleOnBackPressed() = returnToLauncher()
     }
     private val gameBack = object : OnBackPressedCallback(false) {
-        override fun handleOnBackPressed() = tapBinding(Binding.KEY_ESCAPE, -1, -1)
+        override fun handleOnBackPressed() {
+            if (!requestPlacement(PLACE_CANCEL, PLACE_PREVIEW)) tapBinding(Binding.KEY_ESCAPE, -1, -1)
+        }
     }
     private val workshopBackCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = closeWorkshop()
@@ -163,6 +167,9 @@ class SteamDesktopActivity : AppCompatActivity() {
                     holdBinding(binding, pressed, x, y)
                 override fun tap(binding: Binding, x: Int, y: Int) = tapBinding(binding, x, y)
                 override fun toggleKeyboard() = toggleGameKeyboard()
+                override fun confirmPlacement() {
+                    requestPlacement(PLACE_CONFIRM, PLACE_CAN_CONFIRM)
+                }
             })
         }
         contents.addView(controlOverlay, fillParent())
@@ -265,6 +272,7 @@ class SteamDesktopActivity : AppCompatActivity() {
         refreshDesktopControls.set(true)
         GamepadMapping.load(this)
         controlOverlay.loadFromPrefsOrDefault()
+        if (!controlOverlay.hasPlacementButton()) requestPlacement(PLACE_CANCEL, PLACE_PREVIEW)
         refreshGameInput()
         refreshFpsDisplay()
     }
@@ -315,7 +323,6 @@ class SteamDesktopActivity : AppCompatActivity() {
 
     private fun showControlSettings() {
         val options = arrayOf(
-            getString(if (settings.isDragPan()) R.string.steam_drag_to_build else R.string.steam_drag_to_pan),
             getString(R.string.steam_toggle_controls),
             getString(R.string.steam_edit_controls),
             getString(R.string.gamepad_mapper_title),
@@ -326,22 +333,21 @@ class SteamDesktopActivity : AppCompatActivity() {
         )
         val sections = mapOf(
             0 to getString(R.string.steam_settings_input),
-            5 to getString(R.string.steam_settings_display),
+            4 to getString(R.string.steam_settings_display),
         )
         desktopUi.showOptions(getString(R.string.steam_game_controls), options, -1, sections) { choice ->
             when (choice) {
-                0 -> settings.setDragPan(!settings.isDragPan())
-                1 -> controlOverlay.toggleControlsHidden()
-                2 -> startActivity(Intent(this, ControlsEditorActivity::class.java)
+                0 -> controlOverlay.toggleControlsHidden()
+                1 -> startActivity(Intent(this, ControlsEditorActivity::class.java)
                     .putExtra(ControlsEditorActivity.EXTRA_INSTANCE_NAME, SteamGameInstallation.DIRECTORY))
-                3 -> startActivity(Intent(this, GamepadMapperActivity::class.java))
-                4 -> desktop.post(::toggleGameKeyboard)
-                5 -> showRenderQuality()
-                6 -> {
+                2 -> startActivity(Intent(this, GamepadMapperActivity::class.java))
+                3 -> desktop.post(::toggleGameKeyboard)
+                4 -> showRenderQuality()
+                5 -> {
                     settings.setFpsVisible(!settings.isFpsVisible())
                     refreshFpsDisplay()
                 }
-                7 -> showFrameRateLimit()
+                6 -> showFrameRateLimit()
             }
         }
     }
@@ -571,6 +577,9 @@ class SteamDesktopActivity : AppCompatActivity() {
         var hasShownGameWindow = false
         var lastPhase = ""
         var lastWorkshop = false
+        var lastCharacterMode = false
+        var lastCanConfirmPlacement = false
+        var lastCanRotate = false
         var waitingForInstall = mode.runsGame() && !session.libraryReady
         var lastInstallStatus: SteamInstallProgress.Status? = null
         var nextInstallProgressCheck = 0L
@@ -617,6 +626,21 @@ class SteamDesktopActivity : AppCompatActivity() {
                 if (workshop && !lastWorkshop && phase == "game") session.openWorkshop()
 
                 val game = !workshop && phase == "game"
+                val canConfirmPlacement = game && session.placementState(PLACE_CAN_CONFIRM) != null
+                if (canConfirmPlacement != lastCanConfirmPlacement) {
+                    lastCanConfirmPlacement = canConfirmPlacement
+                    runOnUiThread { controlOverlay.setPlacementConfirmVisible(canConfirmPlacement) }
+                }
+                val canRotate = game && session.showsRotationButton()
+                if (canRotate != lastCanRotate) {
+                    lastCanRotate = canRotate
+                    runOnUiThread { controlOverlay.setRotationVisible(canRotate) }
+                }
+                val inCharacterMode = game && session.characterMode()
+                if (inCharacterMode != lastCharacterMode) {
+                    lastCharacterMode = inCharacterMode
+                    runOnUiThread { controlOverlay.setCharacterMode(inCharacterMode) }
+                }
                 val steamWindow = (workshop && (phase == "workshop" || phase == "game")) ||
                     (waitingForInstall && phase == "install-confirm")
                 val isResumed = resumed
@@ -833,6 +857,19 @@ class SteamDesktopActivity : AppCompatActivity() {
         }
     }
 
+    private fun requestPlacement(command: Int, requiredState: Int, x: Int = 0, y: Int = 0): Boolean {
+        val state = runtimeSession?.placementState(requiredState) ?: return false
+        queueTouchPlacement(state, command, x, y)
+        desktop.postDelayed({
+            if (!closed) {
+                controlOverlay.setPlacementConfirmVisible(
+                    gameVisible && runtimeSession?.placementState(PLACE_CAN_CONFIRM) != null
+                )
+            }
+        }, 40)
+        return true
+    }
+
     private fun tapBinding(binding: Binding, x: Int, y: Int) {
         holdBinding(binding, true, x, y)
         if (binding.kind == Binding.Kind.KEY || binding.kind == Binding.Kind.MOUSE) {
@@ -914,14 +951,33 @@ class SteamDesktopActivity : AppCompatActivity() {
         }).apply { setIsLongpressEnabled(false) }
 
         private val touchControls = SteamTouchControls(this, object : SteamTouchControls.Actions {
-            override fun dragPan(): Boolean = settings.isDragPan()
+            override fun inCharacterMode(): Boolean = controlOverlay.inCharacterMode
+            override fun canPanDirectly(): Boolean = runtimeSession?.panState() != null
+            override fun singlePlacementActive(): Boolean =
+                controlOverlay.hasPlacementButton() && runtimeSession?.placementState(PLACE_ARMED) != null
+            override fun pan(dx: Float, dy: Float) = panMap(dx, dy)
 
             override fun hold(binding: Binding, pressed: Boolean, x: Float, y: Float) =
                 holdBinding(binding, pressed, gameX(x), gameY(y))
 
-            override fun tap(binding: Binding, x: Float, y: Float) = tapBinding(binding, gameX(x), gameY(y))
+            override fun tap(binding: Binding, x: Float, y: Float) {
+                val tapX = gameX(x)
+                val tapY = gameY(y)
+                if (binding != Binding.MOUSE_LEFT || !controlOverlay.hasPlacementButton() ||
+                    !requestPlacement(PLACE_TAP, PLACE_TOOLBAR, tapX, tapY)
+                ) {
+                    tapBinding(binding, tapX, tapY)
+                }
+            }
             override fun move(x: Float, y: Float) = controlOverlay.moveCursorTo(x, y, showCursor = false)
-            override fun zoom(steps: Int, x: Float, y: Float) = scrollAt(steps, x, y)
+            override fun zoom(scale: Float, x: Float, y: Float): Boolean {
+                val state = runtimeSession?.zoomState() ?: return false
+                val logScale = (ln(scale) * TOUCH_ZOOM_LOG_UNITS).roundToInt()
+                if (logScale != 0) queueTouchZoom(state, logScale, gameX(x), gameY(y))
+                return true
+            }
+
+            override fun scroll(steps: Int, x: Float, y: Float) = scrollAt(steps, x, y)
             override fun confirmRightClick() = controlOverlay.maybeHaptic()
         })
 
@@ -1036,6 +1092,16 @@ class SteamDesktopActivity : AppCompatActivity() {
             val current = frame ?: return 0
             if (bounds.isEmpty) return 0
             return ((y - bounds.top) * current.height / bounds.height()).toInt().coerceIn(0, current.height - 1)
+        }
+
+        @Synchronized
+        private fun panMap(dx: Float, dy: Float) {
+            val state = runtimeSession?.panState() ?: return
+            val current = frame ?: return
+            if (bounds.isEmpty) return
+            val horizontal = (dx * current.width / bounds.width() * TOUCH_PAN_SUBPIXELS).roundToInt()
+            val vertical = (dy * current.height / bounds.height() * TOUCH_PAN_SUBPIXELS).roundToInt()
+            if (horizontal != 0 || vertical != 0) queueTouchPan(state, horizontal, vertical)
         }
 
         private fun scrollAt(steps: Int, x: Float, y: Float) {
@@ -1209,6 +1275,24 @@ class SteamDesktopActivity : AppCompatActivity() {
         }
         private const val FPS_SAMPLE_MILLIS = 1000L
         private const val WINDOW_CHECK_MILLIS = 250L
+        private const val TOUCH_ZOOM_LOG_UNITS = 1 shl 20
+        private const val TOUCH_PAN_SUBPIXELS = 256
+        private const val PLACE_TAP = 1
+        private const val PLACE_CONFIRM = 2
+        private const val PLACE_CANCEL = 3
+        private const val PLACE_ARMED = 1
+        private const val PLACE_PREVIEW = 2
+        private const val PLACE_CAN_CONFIRM = 4
+        private const val PLACE_TOOLBAR = 8
+
+        @JvmStatic
+        private external fun queueTouchZoom(buffer: ByteBuffer, logScale: Int, x: Int, y: Int)
+
+        @JvmStatic
+        private external fun queueTouchPan(buffer: ByteBuffer, dx: Int, dy: Int)
+
+        @JvmStatic
+        private external fun queueTouchPlacement(buffer: ByteBuffer, command: Int, x: Int, y: Int)
         private val MOUSE_MASKS = intArrayOf(
             MotionEvent.BUTTON_PRIMARY, MotionEvent.BUTTON_TERTIARY, MotionEvent.BUTTON_SECONDARY
         )

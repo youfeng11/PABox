@@ -48,8 +48,6 @@
     <string name="steam_render_balanced">均衡</string>
     <string name="steam_render_sharp">清晰</string>
     <string name="steam_render_restart">画质将在下次启动游戏时生效。</string>
-    <string name="steam_drag_to_pan">切换为拖动平移地图</string>
-    <string name="steam_drag_to_build">切换为拖动建造</string>
     <string name="steam_toggle_controls">显示或隐藏屏幕按键</string>
     <string name="steam_edit_controls">编辑屏幕按键</string>
     <string name="editor_opacity_applied">已将不透明度应用到所有控件</string>
@@ -70,4 +68,5 @@
     <string name="editor_left">左</string>
     <string name="editor_slider_value">%1$s  %2$d%%</string>
     <string name="steam_desktop_game_failed">无法启动游戏。</string>
+    <string name="steam_place_object">放置</string>
 </resources>

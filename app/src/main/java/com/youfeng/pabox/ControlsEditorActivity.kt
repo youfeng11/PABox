@@ -504,14 +504,16 @@ private fun EditorSwitch(label: String, initial: Boolean, onChange: (Boolean) ->
 private fun BindingPicker(label: String, initial: Binding, onChange: (Binding) -> Unit) {
     var binding by remember { mutableStateOf(initial) }
     var expanded by rememberSaveable { mutableStateOf(false) }
+    val placementLabel = stringResource(R.string.steam_place_object)
+    fun bindingLabel(value: Binding) = if (value == Binding.CONFIRM_PLACEMENT) placementLabel else value.label
     Column {
         Text(label, style = MaterialTheme.typography.labelLarge)
-        OutlinedButton({ expanded = true }, Modifier.fillMaxWidth().touchTarget()) { Text(binding.toString()) }
+        OutlinedButton({ expanded = true }, Modifier.fillMaxWidth().touchTarget()) { Text(bindingLabel(binding)) }
     }
     if (expanded) {
         val bindings = Binding.entries
         OptionDialog(
-            label, bindings.map { it.toString() }, { expanded = false },
+            label, bindings.map(::bindingLabel), { expanded = false },
             onSelect = {
                 binding = bindings[it]
                 onChange(binding)

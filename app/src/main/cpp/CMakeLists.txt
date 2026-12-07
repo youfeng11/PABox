@@ -13,7 +13,7 @@ endif()
 
 
 # Present captured X11 pixels in an Android bitmap or surface.
-add_library(pridroid_steam_frame SHARED steam_frame.c)
+add_library(pridroid_steam_frame SHARED steam_frame.c steam_touch_input.c)
 target_link_libraries(pridroid_steam_frame PRIVATE android jnigraphics)
 
 set(STEAM_GPU_BRIDGE ${CMAKE_CURRENT_SOURCE_DIR}/../../../../tools/steam-graphics/glibc-worker)

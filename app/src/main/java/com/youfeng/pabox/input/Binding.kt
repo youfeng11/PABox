@@ -18,6 +18,7 @@ enum class Binding(
     // Summon / dismiss the Android on-screen keyboard for typing into game text fields (rename a
     // colonist, name a save). Handled by the controls overlay.
     TOGGLE_KEYBOARD(Kind.SPECIAL, 0, 0, null, "Show/hide keyboard"),
+    CONFIRM_PLACEMENT(Kind.SPECIAL, 0, 0, null, "Place"),
 
     // --- Mouse buttons (injected at the on-screen cursor) ---
     MOUSE_LEFT(Kind.MOUSE, 1, 0, null, "Left click"),

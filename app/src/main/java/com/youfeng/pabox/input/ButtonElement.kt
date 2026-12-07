@@ -2,8 +2,10 @@ package com.youfeng.pabox.input
 
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.view.MotionEvent
+import com.youfeng.pabox.R
 import kotlin.math.abs
 
 /** A tappable binding that can act as a hold or a toggle. */
@@ -12,6 +14,7 @@ class ButtonElement(view: InputControlsView, description: ControlElementDescript
 
     var shape = if ("CIRCLE".equals(description.shape, ignoreCase = true)) Shape.CIRCLE else Shape.RECT
     private var label = description.text.orEmpty()
+    private val placementLabel by lazy { view.context.getString(R.string.steam_place_object) }
     private var icon = description.icon?.takeIf { it.isNotEmpty() }
     var text: String?
         get() = label
@@ -37,6 +40,14 @@ class ButtonElement(view: InputControlsView, description: ControlElementDescript
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val checkPaint by lazy {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            strokeWidth = 0.23f
+        }
+    }
     private val rect = RectF()
     private val iconRect = RectF()
 
@@ -124,6 +135,14 @@ class ButtonElement(view: InputControlsView, description: ControlElementDescript
             val half = minOf(halfWidth, halfHeight) * 0.62f
             iconRect.set(cx - half, cy - half, cx + half, cy + half)
             canvas.drawBitmap(bitmap, null, iconRect, iconPaint)
+        } else if (label.isEmpty() && binding == Binding.CONFIRM_PLACEMENT) {
+            checkPaint.color = WHITE or (labelAlpha shl 24)
+            val half = minOf(halfWidth, halfHeight) * 0.62f
+            val state = canvas.save()
+            canvas.translate(cx, cy)
+            canvas.scale(half, half)
+            canvas.drawPath(checkMark, checkPaint)
+            canvas.restoreToCount(state)
         } else if (label.isNotEmpty()) {
             textPaint.color = WHITE or (labelAlpha shl 24)
             textPaint.textSize = minOf(halfHeight, halfWidth) * 0.7f
@@ -146,9 +165,19 @@ class ButtonElement(view: InputControlsView, description: ControlElementDescript
         it.bindings = arrayOf(binding.name)
     })
 
-    override fun editorLabel(): String = "Button: " + label.ifEmpty { binding.label }
+    internal fun isRotationButton(): Boolean = binding == Binding.KEY_R && icon == "rotate_right"
+
+    private fun displayLabel(): String =
+        if (label.isEmpty() && binding == Binding.CONFIRM_PLACEMENT) placementLabel else label
+
+    override fun editorLabel(): String = "Button: " + displayLabel().ifEmpty { binding.label }
 
     companion object {
         private const val WHITE = 0x00FFFFFF
+        private val checkMark = Path().apply {
+            moveTo(-0.72f, 0.02f)
+            lineTo(-0.23f, 0.50f)
+            lineTo(0.72f, -0.51f)
+        }
     }
 }

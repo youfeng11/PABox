@@ -14,9 +14,14 @@ import org.json.JSONObject
 import java.io.FileDescriptor
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.MappedByteBuffer
+import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.nio.file.StandardOpenOption.READ
+import java.nio.file.StandardOpenOption.WRITE
 import java.util.function.BooleanSupplier
 import java.util.function.Consumer
 
@@ -43,6 +48,7 @@ class SteamDesktopSession private constructor(
     private var shutdownPipe: FileDescriptor? = null
     private lateinit var installProgress: SteamInstallProgress
     private var cloudStart = 0L
+    @Volatile private var touchState: MappedByteBuffer? = null
 
     private fun isCancelled() = stopped || cancelled.asBoolean
 
@@ -66,7 +72,35 @@ class SteamDesktopSession private constructor(
             }
             Files.write(directory.resolve("game-bindings"), bindings, Charsets.UTF_8)
         }
+        if (patches.isNotEmpty()) {
+            val marker = directory.resolve("game-touch-state")
+            try {
+                val initialState = ByteArray(TOUCH_STATE_SIZE).apply { this[0] = -1 }
+                Files.write(marker, initialState)
+                touchState = FileChannel.open(marker, READ, WRITE).use { file ->
+                    file.map(FileChannel.MapMode.READ_WRITE, 0, TOUCH_STATE_SIZE.toLong())
+                }
+            } catch (failure: IOException) {
+                Log.w(TAG, "Could not share game input mode", failure)
+            }
+        }
         Files.createFile(directory.resolve("game-ready"))
+    }
+
+    fun characterMode(): Boolean = touchState?.get(0) == 1.toByte()
+
+    internal fun zoomState(): ByteBuffer? = touchState?.takeIf { it.get(1) == 1.toByte() }
+
+    internal fun panState(): ByteBuffer? = touchState?.takeIf { it.get(2) == 1.toByte() }
+
+    internal fun placementState(flag: Int): ByteBuffer? =
+        touchState?.takeIf { it.get(3).toInt() and flag != 0 }
+
+    internal fun showsRotationButton(): Boolean {
+        val state = touchState ?: return true
+        if (state.get(0).toInt() == -1) return false
+        val flags = state.get(3).toInt()
+        return flags and ROTATION_READY == 0 || flags and ROTATION_AVAILABLE != 0
     }
 
     @Throws(IOException::class, InterruptedException::class)
@@ -76,6 +110,9 @@ class SteamDesktopSession private constructor(
         context.assets.open("steam-desktop.sh").use { Files.copy(it, script, REPLACE_EXISTING) }
         context.assets.open("steam-workshop-link-x86_64.so").use {
             Files.copy(it, directory.resolve("steam-workshop-link.so"))
+        }
+        context.assets.open("game-touch-state-x86_64.so").use {
+            Files.copy(it, directory.resolve("game-touch-state.so"))
         }
 
         val locale = SteamContainerLocale.prepare(context, runtimeDirectory, deviceLocale)
@@ -271,6 +308,9 @@ class SteamDesktopSession private constructor(
 
     companion object {
         private const val TAG = "SteamDesktop"
+        private const val TOUCH_STATE_SIZE = 32
+        private const val ROTATION_AVAILABLE = 16
+        private const val ROTATION_READY = 32
         private val STEAM_SHUTDOWN = "steam -shutdown\n".toByteArray(Charsets.US_ASCII)
 
         @JvmStatic
