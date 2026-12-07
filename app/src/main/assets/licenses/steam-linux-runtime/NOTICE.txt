@@ -1,0 +1,44 @@
+Open-source Android host for the Steam Linux runtime
+
+These ARM64 binaries came from the signed Termux main repository directory
+https://packages.termux.dev/apt/termux-main/pool/main/. They are unchanged
+apart from their APK filenames. This bundle contains no Valve or game files.
+
+PRoot 5.1.107.104 (including its ARM64 loader)
+Source: https://github.com/termux/proot/tree/v5.1.107.104
+Termux recipe: https://github.com/termux/termux-packages/tree/db2fe1d0b7ab2678496502de144a9bed7c628f5c/packages/proot
+Package: p/proot/proot_5.1.107.104_aarch64.deb
+SHA256: deecd14c8f2e05f2235d9edddc211ba288033091e10dbc06c0619a5af6f064db
+License: proot-COPYING
+
+talloc 2.5.0
+Source: https://www.samba.org/ftp/talloc/talloc-2.5.0.tar.gz
+Termux recipe: https://github.com/termux/termux-packages/tree/bddd9721910e56bc36412a764b4b4f7bbdbb1eb1/packages/libtalloc
+Package: libt/libtalloc/libtalloc_2.5.0_aarch64.deb
+SHA256: 556591f43bb773ad8777e1a29522640866a55f95dab71914418b94a8c58ad5a7
+License: libtalloc-LICENSE
+
+libandroid-shmem 0.7
+Source: https://github.com/termux/libandroid-shmem/tree/v0.7
+Termux recipe: https://github.com/termux/termux-packages/tree/18e1ade601f424b7b2690607c50f5ca1fc6de0de/packages/libandroid-shmem
+Package: liba/libandroid-shmem/libandroid-shmem_0.7_aarch64.deb
+SHA256: 0da3a24d558b93c92bcf8d611e0826a99ff96e396b148e6cdf33b47c47c57ff6
+License: libandroid-shmem-copyright
+
+tgcompatd (Steam IPC compatibility)
+Source: https://github.com/huntergdavis/termux-glibc-compat/tree/8d63206ac60eb1106cb5303f1ac75f5a3bd60a62
+Binary archive: https://github.com/moio9/steam-arm64-termux/releases/tag/v0.1.7
+Archive SHA256: 29f497ecc26e73bdf3d55414bc39ea3020a534334c186b8ff61bc6b1a3c1230e
+License: tgcompat-LICENSE
+
+The current MobileGlues and SimpleFPEWrapper renderer notices are under
+app/src/main/assets/licenses/mobile-renderer/.
+
+Debian X11 and Mesa runtime libraries are listed in the PABox runtime manifest.
+Source: https://deb.debian.org/debian/pool/main/m/mesa/
+Notices: libglvnd-copyright, mesa-copyright, libepoxy-COPYING
+
+GNU libc locale data
+Compiled locale files from Debian locales-all 2.41-12+deb13u5 (arm64).
+Source: https://deb.debian.org/debian/pool/main/g/glibc/
+See locales-all-copyright for the source and license notices.

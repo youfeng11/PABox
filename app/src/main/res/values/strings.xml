@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_bg_set">Background</string>
+    <string name="editor_bg_clear">No BG</string>
+    <string name="editor_add">Add</string>
+    <string name="editor_reset">Reset</string>
+    <string name="editor_done">Done</string>
+    <string name="editor_delete">Delete element</string>
+    <string name="editor_reset_confirm">Reset all on-screen controls to the default layout?</string>
+    <string name="gamepad_mapper_title">Gamepad mapping</string>
+    <string name="gamepad_mapper_instructions">Fix a controller with swapped buttons. Tap Start, then press the physical button you want for each action.</string>
+    <string name="gamepad_mapper_start">Start</string>
+    <string name="gamepad_mapper_reset">Reset to default</string>
+    <string name="gamepad_mapper_reset_done">Mapping reset to default</string>
+    <string name="gamepad_mapper_step">Press the button for:\n%1$s</string>
+    <string name="gamepad_mapper_done">Mapping saved</string>
+    <string name="gamepad_mapper_dup">Already assigned — press another button</string>
+    <string-array name="gamepad_mapper_labels">
+        <item>A — Left click</item>
+        <item>B — Escape</item>
+        <item>X — Right click</item>
+        <item>Y — R (rotate)</item>
+        <item>LB — Zoom out</item>
+        <item>RB — Zoom in</item>
+        <item>Select — Show/hide keyboard</item>
+        <item>Start — Pause (Space)</item>
+        <item>L3 — Shift</item>
+        <item>R3 — Show/hide controls</item>
+    </string-array>
+</resources>

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_bg_set">Фон</string>
+    <string name="editor_bg_clear">Без фона</string>
+    <string name="editor_add">Добавить</string>
+    <string name="editor_reset">Сброс</string>
+    <string name="editor_done">Готово</string>
+    <string name="editor_delete">Удалить элемент</string>
+    <string name="editor_reset_confirm">Сбросить все экранные кнопки к раскладке по умолчанию?</string>
+    <string name="gamepad_mapper_title">Раскладка геймпада</string>
+    <string name="gamepad_mapper_instructions">Настройка контроллера с перепутанными кнопками. Нажми «Начать», затем нажимай нужную физическую кнопку для каждого действия.</string>
+    <string name="gamepad_mapper_start">Начать</string>
+    <string name="gamepad_mapper_reset">Сбросить по умолчанию</string>
+    <string name="gamepad_mapper_reset_done">Раскладка сброшена</string>
+    <string name="gamepad_mapper_step">Нажми кнопку для:\n%1$s</string>
+    <string name="gamepad_mapper_done">Раскладка сохранена</string>
+    <string name="gamepad_mapper_dup">Уже назначено — нажми другую кнопку</string>
+    <string-array name="gamepad_mapper_labels">
+        <item>A — Левый клик</item>
+        <item>B — Escape</item>
+        <item>X — Правый клик</item>
+        <item>Y — R (поворот)</item>
+        <item>LB — Отдалить</item>
+        <item>RB — Приблизить</item>
+        <item>Select — Показать/скрыть клавиатуру</item>
+        <item>Start — Пауза (Space)</item>
+        <item>L3 — Shift</item>
+        <item>R3 — Показать/скрыть кнопки</item>
+    </string-array>
+</resources>

@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">PABox</string>
+    <string name="steam_install_consent">Agree and install</string>
+    <string name="steam_first_install_terms">Sign in to Steam to install Prison Architect and the DLC you own. Continuing means you accept the &lt;a href="https://legal.paradoxplaza.com/eula?locale=en"&gt;Paradox user agreement&lt;/a&gt;.</string>
+    <string name="steam_play">Play</string>
+    <string name="steam_downloading">Downloading Prison Architect… %1$d%%</string>
+    <string name="steam_preprocessing_archive">Preprocessing %1$s…</string>
+    <string name="steam_preparing_game">Preparing the game…</string>
+    <string name="steam_ready">Ready to play.</string>
+    <string name="steam_desktop_download_game">Downloading Prison Architect through Steam…</string>
+    <string name="steam_install_preparing">Steam is preparing the installation…</string>
+    <string name="steam_install_verifying">Steam is verifying game files…</string>
+    <string name="steam_install_writing">Steam is installing game files…</string>
+    <string name="steam_install_writing_percent">Installing game files… %1$d%%</string>
+    <string name="steam_install_finishing">Steam is finishing the installation…</string>
+    <string name="steam_install_syncing_saves">Syncing Steam Cloud saves…</string>
+    <string name="steam_background_install">Installing Prison Architect and owned DLC in the background.</string>
+    <string name="steam_startup_elapsed">%1$s elapsed</string>
+    <string name="steam_first_game_start_hint">The first launch usually takes longer.</string>
+    <plurals name="steam_startup_minutes">
+        <item quantity="one">About %d minute remaining</item>
+        <item quantity="other">About %d minutes remaining</item>
+    </plurals>
+    <plurals name="steam_startup_seconds">
+        <item quantity="one">About %d second remaining</item>
+        <item quantity="other">About %d seconds remaining</item>
+    </plurals>
+    <string name="steam_desktop_shutting_down">Closing Steam…</string>
+    <string name="steam_desktop_starting">Starting Steam…</string>
+    <string name="steam_desktop_updating">Downloading Steam client… %1$s%%</string>
+    <string name="steam_desktop_extracting">Installing the Steam client…</string>
+    <string name="steam_desktop_game_starting">Starting Prison Architect…</string>
+    <string name="steam_desktop_retrying">Steam closed unexpectedly. Trying again…</string>
+    <string name="steam_desktop_start_failed">Steam could not start.</string>
+    <string name="steam_desktop_keyboard">Keyboard</string>
+    <string name="steam_desktop_preparing">Preparing the Steam runtime… %1$d%%</string>
+    <string name="steam_workshop_web">Steam Workshop</string>
+    <string name="steam_workshop_opening">Opening Steam Workshop…</string>
+    <string name="steam_workshop_back">Back</string>
+    <string name="steam_existing_files_preparing">Preparing existing game files for Steam…</string>
+    <string name="steam_game_controls">Game settings</string>
+    <string name="steam_show_fps">Show FPS</string>
+    <string name="steam_max_fps">Maximum FPS</string>
+    <string name="steam_max_fps_value">Maximum FPS (%1$d)</string>
+    <string name="steam_fps_value">%1$d FPS</string>
+    <string name="steam_hide_fps">Hide FPS</string>
+    <string name="steam_render_quality">Render quality</string>
+    <string name="steam_render_smooth">Smoother</string>
+    <string name="steam_render_balanced">Balanced</string>
+    <string name="steam_render_sharp">Sharper</string>
+    <string name="steam_render_restart">Render quality changes the next time you start the game.</string>
+    <string name="steam_drag_to_pan">Switch to drag-to-pan</string>
+    <string name="steam_drag_to_build">Switch to drag-to-build</string>
+    <string name="steam_toggle_controls">Show or hide on-screen controls</string>
+    <string name="steam_edit_controls">Edit on-screen controls</string>
+    <string name="editor_opacity_applied">Opacity applied to all elements</string>
+    <string name="editor_button">Button</string>
+    <string name="editor_mouse_stick">Mouse stick (cursor)</string>
+    <string name="editor_camera_stick">Camera stick (keys)</string>
+    <string name="editor_size">Size</string>
+    <string name="editor_opacity">Opacity</string>
+    <string name="editor_apply_opacity">Apply opacity to all elements</string>
+    <string name="editor_action">Action</string>
+    <string name="editor_label">Label</string>
+    <string name="editor_round">Round button</string>
+    <string name="editor_toggle">Toggle on or off</string>
+    <string name="editor_sensitivity">Sensitivity</string>
+    <string name="editor_up">Up</string>
+    <string name="editor_right">Right</string>
+    <string name="editor_down">Down</string>
+    <string name="editor_left">Left</string>
+    <string name="editor_slider_value">%1$s  %2$d%%</string>
+    <string name="steam_desktop_game_failed">The game could not start.</string>
+</resources>

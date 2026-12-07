@@ -1,0 +1,19 @@
+*.iml
+.gradle
+.kotlin/
+/local.properties
+/.idea/
+.DS_Store
+/build
+app/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+# Local scratch / debugging artifacts (not part of the project)
+__pycache__/
+*.pyc
+_*
+*_INSTRUCTIONS.md
+AUDIO_FMOD_*.md

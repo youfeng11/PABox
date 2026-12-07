@@ -1,0 +1,521 @@
+#!/system/bin/sh
+set -eu
+
+runtime=$1
+native=$2
+app_data=$3
+session=$4
+game=$5
+app_alias=$6
+screen_width=${7:-1280}
+screen_height=${8:-720}
+ui_scale=${9:-1.000000}
+worker=${10:-}
+mode=${11:-game}
+
+home=$runtime/profile
+steam="$home/Steam"
+client=$steam/steamrtarm64
+compat=$runtime/native-compat
+x11=$runtime/x11-test
+root=$runtime/resolver-root
+display=:73
+proot=$native/libpridroid_steam_proot.so
+ldr=$compat/ld-linux-aarch64.so.1
+broker=$session/ipc.sock
+pipe="$home/.steam/steam.pipe"
+helper=$client/steamwebhelper.sh
+original=$client/steamwebhelper.sh.pridroid-original
+
+mkdir -p "$session/.X11-unix" "$session/shm" "$session/framebuffer" "$home/run" "$home/fc-cache" \
+    "$root$native" "$root$app_data" "$root$app_alias" "$root/etc" "$root/bin" "$root/linkerconfig" \
+    "$root/sys" "$root/tmp" "$root/dev/shm" "$root/data/data/com.termux/files/usr/glibc/etc" \
+    "$root/data/data/com.termux/files/usr/tmp"
+chmod 700 "$session" "$session/shm" "$home/run"
+
+termux_etc=$root/data/data/com.termux/files/usr/glibc/etc
+cp "$session/resolv.conf" "$termux_etc/resolv.conf"
+cp "$session/resolv.conf" "$root/etc/resolv.conf"
+cp /system/etc/hosts "$termux_etc/hosts"
+cp /system/etc/hosts "$root/etc/hosts"
+printf 'hosts: files dns\n' > "$termux_etc/nsswitch.conf"
+printf 'hosts: files dns\n' > "$root/etc/nsswitch.conf"
+
+if [ -f "$original" ]; then
+    mv -f "$original" "$helper"
+fi
+restore_helper() {
+    if [ -f "$original" ]; then mv -f "$original" "$helper"; fi
+}
+
+x_pid=
+x_server=
+steam_pid=
+steam_main=
+broker_pid=
+game_pid=
+game_has_run=0
+send_steam_command() {
+    timeout -s KILL 2 /system/bin/sh -c 'printf "steam %s\n" "$2" > "$1"' sh "$pipe" "$1"
+}
+
+steam_webhelpers() {
+    for pid in $(pgrep -f "$client/steamwebhelper" 2>/dev/null || true); do
+        if tr '\000' '\n' 2>/dev/null < "/proc/$pid/environ" | grep -Fxq "STEAM_TMP=$session"; then
+            printf '%s\n' "$pid"
+        fi
+    done
+}
+
+stop_steam_webhelpers() {
+    helpers=$(steam_webhelpers)
+    [ -n "$helpers" ] || return 0
+    for pid in $helpers; do kill "$pid" 2>/dev/null || true; done
+    sleep 0.25
+    for pid in $(steam_webhelpers); do kill -KILL "$pid" 2>/dev/null || true; done
+}
+
+stop_steam() {
+    [ -n "$steam_pid" ] || return 0
+    if [ -n "$steam_main" ] && kill -0 "$steam_main" 2>/dev/null && [ -p "$pipe" ]; then
+        # Android normally writes directly to the pipe before signalling this script.
+        if [ -f "$session/steam-shutdown-sent" ] ||
+                send_steam_command '-shutdown' || send_steam_command 'steam://exit'; then
+            seconds=10
+            if [ "$game_has_run" -eq 1 ]; then
+                printf 'shutdown\n' > "$session/state"
+                # Steam may still be syncing this game's cloud saves.
+                seconds=45
+            fi
+            shutdown_deadline=$(( $(/system/bin/date +%s) + seconds ))
+            while kill -0 "$steam_pid" 2>/dev/null &&
+                    [ "$(/system/bin/date +%s)" -lt "$shutdown_deadline" ]; do
+                sleep 0.25
+            done
+        fi
+    fi
+    if ! kill -0 "$steam_pid" 2>/dev/null && wait "$steam_pid" 2>/dev/null; then
+        printf 'Steam exited normally\n' > "$session/steam-shutdown.log"
+        return 0
+    fi
+    [ -z "$steam_main" ] || kill "$steam_main" 2>/dev/null || true
+    kill "$steam_pid" 2>/dev/null || true
+    checks=0
+    while kill -0 "$steam_pid" 2>/dev/null && [ "$checks" -lt 4 ]; do
+        sleep 0.25
+        checks=$((checks + 1))
+    done
+    [ -z "$steam_main" ] || kill -KILL "$steam_main" 2>/dev/null || true
+    kill -KILL "$steam_pid" 2>/dev/null || true
+    wait "$steam_pid" 2>/dev/null || true
+    printf 'Steam stopped by runtime cleanup\n' > "$session/steam-shutdown.log"
+}
+
+cleanup() {
+    trap '' INT TERM HUP
+    [ -z "$game_pid" ] || kill "$game_pid" 2>/dev/null || true
+    stop_steam
+    [ -z "$broker_pid" ] || kill "$broker_pid" 2>/dev/null || true
+    stop_steam_webhelpers
+    if [ -f "$session/workshop-trusted" ]; then
+        if workshop_certutil -D -d "sql:$home/.pki/nssdb" -n 'PABox Workshop' >/dev/null 2>&1; then
+            rm -f "$session/workshop-trusted"
+        fi
+    fi
+    restore_helper
+    [ -z "$x_server" ] || kill "$x_server" 2>/dev/null || true
+    [ -z "$x_pid" ] || kill "$x_pid" 2>/dev/null || true
+    if [ -n "$x_pid" ]; then
+        wait "$x_pid" 2>/dev/null || true
+    fi
+}
+
+trap cleanup EXIT
+trap 'exit 130' INT TERM HUP
+
+linux_libs=$runtime:$x11/lib:$runtime/ui-libs/lib:$runtime/media-libs/lib:$runtime/software-gl/lib:$runtime/shell-tools/lib:$runtime/desktop-utils/lib
+export HOME="$home" PATH="$runtime/desktop-utils/usr/bin:/system/bin" DISPLAY=$display
+export XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_RUNTIME_DIR="$home/run"
+export TMPDIR="$session" STEAM_TMP="$session" STEAM_ARM64_TMP_ROOT="$session"
+export STEAM_ARM64_SHM_ROOT="$session/shm" PRIDROID_STEAM_SHM_DIR="$session/shm"
+export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe LIBGL_KOPPER_DISABLE=true
+export LIBGL_DRIVERS_PATH="$runtime/software-gl/lib/dri" FONTCONFIG_FILE="$session/fonts.conf"
+export SSL_CERT_FILE="$runtime/ca-certificates.crt"
+unset LC_ALL
+export LANG="${LANG:-en_US.UTF-8}" LANGUAGE="${LANGUAGE:-en_US:en}"
+export LOCPATH="$runtime/device-locales-v1:$compat/locale"
+# Keep decimal points in Linux game preferences while localizing messages and dates.
+export LC_NUMERIC=C
+export XLOCALEDIR="$x11/usr/share/X11/locale"
+export PROOT_TMP_DIR="$session" PROOT_LOADER="$native/libpridroid_steam_proot_loader.so"
+export TGCOMPAT_ROBUST_LIST=1 TGCOMPAT_SOCKET="$broker" TGCOMPAT_LD_SO="$ldr"
+export PRIDROID_STEAM_LSOF="$native/libpridroid_steam_lsof.so"
+export TGCOMPAT_LIBRARY_PATH="$compat:$client:$client/libs:$linux_libs"
+export TGCOMPAT_EXEC_LD_PRELOAD="$native/libpridroid_steam_peer_lsof_direct.so:$native/libpridroid_steam_posix_shm.so:$compat/libtgcompat-robust.so:$compat/steam-legacy-tmp-shim.so:$compat/steam-unix-socket-shim.so:$compat/steam-cert-shim.so:$compat/steam-open-shim.so:$compat/libtgcompat-exec.so:$compat/steam-proc-self-shim.so"
+
+run_proot() {
+    export LD_LIBRARY_PATH="$native:$linux_libs"
+    export LD_PRELOAD="$native/libpridroid_steam_talloc.so"
+    exec "$proot" "$@"
+}
+
+workshop_certutil() (
+    run_proot --link2symlink --kill-on-exit -r / -w "$session" \
+        -b "$session:/tmp" -b "$runtime/ld-linux-aarch64.so.1:/lib/ld-linux-aarch64.so.1" \
+        /system/bin/env -u LD_PRELOAD "$runtime/ld-linux-aarch64.so.1" \
+        --library-path "$linux_libs" "$session/workshop-certutil" "$@"
+)
+
+prepare_workshop_trust() {
+    nss="$home/.pki/nssdb"
+    mkdir -p "$nss" || return 1
+    if [ ! -s "$nss/cert9.db" ]; then
+        workshop_certutil -N --empty-password -d "sql:$nss" || return 1
+    fi
+    workshop_certutil -D -d "sql:$nss" -n 'PABox Workshop' >/dev/null 2>&1 || true
+    workshop_certutil -A -d "sql:$nss" -n 'PABox Workshop' -t C,, -i "$session/workshop-ca.der" || return 1
+    : > "$session/workshop-trusted"
+}
+
+export PRIDROID_X11_RUNTIME="$runtime" PRIDROID_X11_LIBRARIES="$linux_libs"
+cat > "$session/xkbcomp" <<'XKB'
+#!/system/bin/sh
+exec "$PRIDROID_X11_RUNTIME/ld-linux-aarch64.so.1" \
+    --library-path "$PRIDROID_X11_LIBRARIES" "$PRIDROID_X11_RUNTIME/x11-test/usr/bin/xkbcomp" \
+    "$@" 2>> "$STEAM_TMP/xkb.log"
+XKB
+chmod 700 "$session/xkbcomp"
+run_proot --sysvipc --link2symlink --kill-on-exit -r / -w "$session" -b "$session:/tmp" \
+    -b "$runtime/ld-linux-aarch64.so.1:/lib/ld-linux-aarch64.so.1" \
+    -b "$x11/usr/share/X11/xkb:/usr/share/X11/xkb" -b "$session/xkbcomp:/usr/bin/xkbcomp" \
+    /system/bin/env -u LD_PRELOAD "$runtime/ld-linux-aarch64.so.1" \
+    --library-path "$linux_libs" --preload "$native/libpridroid_steam_xvfb_ids.so" \
+    "$x11/usr/bin/Xvfb" "$display" \
+    -screen 0 "${screen_width}x${screen_height}x24" -fbdir "$session/framebuffer" -nolisten tcp -extension MIT-SHM \
+    -fp "$x11/usr/share/fonts/X11/misc" > "$session/x.log" 2>&1 &
+x_pid=$!
+"$native/libpridroid_steam_ipc.so" --socket "$broker" > "$session/ipc.log" 2>&1 &
+broker_pid=$!
+checks=0
+until [ -S "$session/.X11-unix/X73" ] && [ -S "$broker" ]; do
+    [ "$checks" -lt 60 ] && kill -0 "$x_pid" "$broker_pid" 2>/dev/null || exit 21
+    checks=$((checks + 1))
+    sleep 0.25
+done
+if [ -r "$session/.X73-lock" ]; then
+    x_server=$(tr -d '[:space:]' < "$session/.X73-lock")
+    case "$x_server" in ""|*[!0-9]*|0|1) x_server=;; esac
+fi
+
+if [ -n "${PRIDROID_WORKSHOP_PROXY_PAC:-}" ] &&
+        [ -s "$session/workshop-certutil" ] && [ -s "$session/workshop-ca.der" ]; then
+    prepare_workshop_trust > "$session/workshop-trust.log" 2>&1 ||
+        printf 'Workshop HTTPS forwarding unavailable, keeping TLS tunnels\n' >&2
+fi
+
+# Valve's helper script assumes a host Linux shell. The wrapper supplies the
+# protected Android runtime and passes the original Steam arguments verbatim.
+cat > "$session/helper" <<'STEAM_WEBHELPER'
+#!/system/bin/sh
+export TGCOMPAT_PROC_SELF_EXE="$PRIDROID_STEAM_CLIENT/steamwebhelper"
+cd "$PRIDROID_STEAM_CLIENT" || exit 1
+if [ -n "${PRIDROID_WORKSHOP_PROXY_PAC:-}" ]; then
+    set -- "$@" "--proxy-pac-url=$PRIDROID_WORKSHOP_PROXY_PAC"
+fi
+if [ -n "${PRIDROID_STEAM_UI_SCALE:-}" ]; then
+    set -- "$@" "--force-device-scale-factor=$PRIDROID_STEAM_UI_SCALE"
+fi
+exec "$TGCOMPAT_LD_SO" --argv0 "$PRIDROID_STEAM_CLIENT/steamwebhelper" \
+    --library-path "$TGCOMPAT_LIBRARY_PATH" --preload "$TGCOMPAT_EXEC_LD_PRELOAD" \
+    "$PRIDROID_STEAM_CLIENT/steamwebhelper" "$@" --disable-dev-shm-usage \
+    >> "$STEAM_TMP/webhelper.log" 2>&1
+STEAM_WEBHELPER
+chmod 700 "$session/helper"
+export PRIDROID_STEAM_CLIENT="$client" TGCOMPAT_PROC_SELF_EXE="$client/steam"
+login_log="$steam/logs/steamui_login.txt"
+
+set -- -nobootstrapperupdate
+if [ -n "${PRIDROID_STEAM_UI_SCALE:-}" ]; then
+    set -- "$@" -forcedesktopscaling "$PRIDROID_STEAM_UI_SCALE"
+fi
+if [ -n "${PRIDROID_STEAM_LANGUAGE:-}" ]; then set -- "$@" -language "$PRIDROID_STEAM_LANGUAGE"; fi
+if [ "$mode" = workshop ]; then
+    set -- "$@" 'steam://url/SteamWorkshopPage/233450'
+elif [ -s "$steam/config/loginusers.vdf" ] &&
+        { [ "$mode" = idle ] || { [ "$mode" = game ] && [ -f "$session/game-ready" ]; }; }; then
+    set -- "$@" -silent
+fi
+start_native_steam() {
+    run_proot --link2symlink --kill-on-exit -r "$root" -w "$steam" \
+        -b "$app_data:$app_data" -b "$app_data:$app_alias" -b "$native:$native" \
+        -b /system:/system -b /system/bin:/bin -b /apex:/apex \
+        -b /proc:/proc -b /dev:/dev -b /sys:/sys -b /linkerconfig:/linkerconfig \
+        -b "$session:/tmp" -b "$session/shm:/dev/shm" \
+        -b "$session/shm:/data/data/com.termux/files/usr/tmp" \
+        /system/bin/env -u LD_PRELOAD -u LD_LIBRARY_PATH \
+        "$ldr" --argv0 "$client/steam" --library-path "$TGCOMPAT_LIBRARY_PATH" \
+        --preload "$TGCOMPAT_EXEC_LD_PRELOAD" "$client/steam" "$@" \
+        > "$session/steam.log" 2>&1 &
+    steam_pid=$!
+}
+wait_for_steam_sign_in() {
+    last_update=
+    while ! grep -q "steamwebhelper.sh: No such file" "$session/steam.log"; do
+        kill -0 "$steam_pid" 2>/dev/null || return 22
+        update=$(tail -n 30 "$session/steam.log" |
+            sed -n -e 's/^.*Set percent complete: \([0-9][0-9]*\)$/update:\1/p' \
+                -e 's/^.*Set status message: Extracting package.*$/extracting/p' | tail -n 1)
+        if [ -n "$update" ] && [ "$update" != "$last_update" ]; then
+            printf '%s\n' "$update" > "$session/state.new"
+            mv -f "$session/state.new" "$session/state"
+            last_update=$update
+        fi
+        sleep 1
+    done
+
+    steam_main=$(tr -d '[:space:]' < "$home/.steam/steam.pid") || return 23
+    case "$steam_main" in
+        ""|*[!0-9]*) steam_main=; return 23 ;;
+    esac
+    if ! kill -0 "$steam_main" 2>/dev/null; then
+        steam_main=
+        return 23
+    fi
+    cp -p "$helper" "$original" &&
+        cp "$session/helper" "$client/.pridroid-helper.new" &&
+        chmod 700 "$client/.pridroid-helper.new" &&
+        mv -f "$client/.pridroid-helper.new" "$helper" || return 23
+
+    printf 'sign-in\n' > "$session/state"
+    while kill -0 "$steam_pid" 2>/dev/null; do
+        # Steam logs Success after the connection, library and user session are initialized.
+        if [ -f "$login_log" ]; then
+            if [ "$(wc -c < "$login_log")" -lt "$((login_offset - 1))" ]; then login_offset=1; fi
+            login_state=$(tail -c "+$login_offset" "$login_log" |
+                sed -n 's/^.*SetLoginState: \([A-Za-z][A-Za-z]*\) - OK.*$/\1/p' | tail -n 1)
+            [ "$login_state" != "Success" ] || break
+        fi
+        sleep 0.5
+    done
+    kill -0 "$steam_pid" 2>/dev/null || return 24
+}
+
+retried_native_start=0
+while :; do
+    login_offset=1
+    if [ -f "$login_log" ]; then
+        login_offset=$(($(wc -c < "$login_log") + 1))
+    fi
+    start_native_steam "$@"
+    if wait_for_steam_sign_in; then
+        break
+    else
+        failure=$?
+    fi
+
+    # Native Steam can also crash after the helper starts, while sign-in is finishing.
+    if [ "$retried_native_start" -ne 0 ] ||
+            ! grep -q 'terminated with signal 11' "$session/steam.log"; then
+        exit "$failure"
+    fi
+    printf 'retrying\n' > "$session/state"
+    stop_steam
+    steam_pid=
+    steam_main=
+    stop_steam_webhelpers
+    restore_helper
+    mv -f "$session/steam.log" "$session/steam-initial-crash.log"
+    retried_native_start=1
+done
+
+open_workshop() {
+    [ -p "$pipe" ] && send_steam_command 'steam://url/SteamWorkshopPage/233450'
+}
+
+run_game() {
+    set -- /system/bin/env -u LD_PRELOAD "GCONV_PATH=$session/game-gconv${GCONV_PATH:+:$GCONV_PATH}" "$@"
+    if [ -s "$session/fast-archives" ]; then
+        while IFS= read -r binding; do
+            set -- -b "$binding" "$@"
+        done < "$session/fast-archives"
+    fi
+    run_proot --sysvipc --link2symlink --kill-on-exit -r / \
+        -b "$session:/tmp" -b "$session/shm:/dev/shm" \
+        -b "$session/resolv.conf:/etc/resolv.conf" \
+        -b "$runtime/ld-linux-aarch64.so.1:/lib/ld-linux-aarch64.so.1" \
+        -b "$runtime/software-gl/etc/fonts:/etc/fonts" \
+        -b "$runtime/software-gl/usr/share/fonts/truetype:/usr/share/fonts/truetype" \
+        "$@" > "$session/game.log" 2>&1 &
+    game_pid=$!
+    wait_for_game
+}
+
+wait_for_game() {
+    while kill -0 "$game_pid" 2>/dev/null; do
+        kill -0 "$steam_pid" 2>/dev/null || return 24
+        if [ -f "$session/open-workshop" ]; then
+            rm -f "$session/open-workshop"
+            open_workshop || printf 'Unable to open Steam Workshop\n' >&2
+        fi
+        sleep 2
+    done
+    result=0
+    wait "$game_pid" || result=$?
+    game_pid=
+    return "$result"
+}
+
+launch_game() {
+    # Steam manages the installation and applies the DLC owned by this session.
+    if [ ! -f "$session/game-ready" ]; then
+        printf 'install\n' > "$session/state"
+        send_steam_command '+app_install 233450' || return 25
+        manifest="$steam/steamapps/appmanifest_233450.acf"
+        checks=0
+        until [ -f "$manifest" ] || [ "$checks" -ge 12 ]; do
+            kill -0 "$steam_pid" 2>/dev/null || return 24
+            checks=$((checks + 1))
+            sleep .5
+        done
+        if [ ! -f "$manifest" ]; then
+            printf 'install-confirm\n' > "$session/state"
+            send_steam_command 'steam://install/233450' || return 25
+            until [ -f "$manifest" ]; do
+                kill -0 "$steam_pid" 2>/dev/null || return 24
+                sleep .5
+            done
+            printf 'install\n' > "$session/state"
+        fi
+        until [ -f "$session/game-ready" ]; do
+            kill -0 "$steam_pid" 2>/dev/null || return 24
+            sleep 1
+        done
+    fi
+
+    audio_driver=dummy
+    if [ -s "$session/alsa.conf" ]; then audio_driver=alsa; fi
+
+    # Match the game to the private X11 screen and undo the old intro override once.
+    preferences_dir="$home/.Prison Architect"
+    preferences="$preferences_dir/preferences.txt"
+    intro_restored="$preferences_dir/.pabox-intro-restored"
+    mkdir -p "$preferences_dir" || return 1
+    preferences_tmp=$(mktemp "$preferences_dir/.pridroid-preferences.XXXXXX") || return 1
+    intro_edit=
+    if [ ! -f "$intro_restored" ]; then
+        intro_edit='/^[[:space:]]*ShowAttractScreen[[:space:]]/d'
+    fi
+    {
+        if [ -f "$preferences" ]; then
+            sed -e '/^[[:space:]]*ScreenW[[:space:]]/d' \
+                -e '/^[[:space:]]*ScreenH[[:space:]]/d' \
+                -e '/^[[:space:]]*ScreenWindowed[[:space:]]/d' \
+                -e "$intro_edit" \
+                -e '/^[[:space:]]*UiScale[[:space:]]/d' "$preferences"
+        fi
+        printf '\nScreenW %s\nScreenH %s\nScreenWindowed true\nUiScale %s\n' "$screen_width" "$screen_height" "$ui_scale"
+        if [ -n "$intro_edit" ]; then
+            printf 'ShowAttractScreen true\n'
+        fi
+    } > "$preferences_tmp" || return 1
+    mv -f "$preferences_tmp" "$preferences" || return 1
+    if [ -n "$intro_edit" ]; then
+        touch "$intro_restored" || true
+    fi
+
+    # The game uses UTF-32LE for save labels and SDL text. Our glibc has an
+    # equivalent little-endian conversion built in under the name UCS-4LE.
+    mkdir -p "$session/game-gconv" || return 1
+    printf 'alias UTF-32LE// UCS-4LE//\n' > "$session/game-gconv/gconv-modules" || return 1
+
+    export PRIDROID_WORKSHOP_REQUEST="$session/workshop-from-game"
+    game_has_run=1
+    printf 'game\n' > "$session/state"
+    guest="$runtime/guest-libs"
+    steam_game_libs="$game/lib64:$guest/lib:$app_data/files/dependencies/linux-x86_64:$steam/steamrt64"
+    cd "$game" || return 1
+
+    if [ -x "$runtime/box64-linux" ]; then
+        export BOX64_LD_PRELOAD="$session/steam-workshop-link.so"
+        export BOX64_DYNAREC=1 BOX64_DYNAREC_CALLRET=1 BOX64_LOG=1 BOX64_LD_LIBRARY_PATH="$steam_game_libs"
+        export SteamAppId=233450 SteamGameId=233450
+        export SDL_AUDIODRIVER="$audio_driver" ALSA_CONFIG_PATH="$session/alsa.conf"
+        worker_host="$native/libpridroid_worker_egl_host.so"
+        # Precompiled GL programs are tied to their GLES driver.
+        mobileglues_config="$home/shader-cache/mobileglues-v1"
+        mkdir -p "$mobileglues_config"
+        if [ -n "$worker" ] && [ -S "$session/gpu.sock" ] && [ -x "$worker_host" ]; then
+            if [ -f "$app_data/cache/steam-gpu-timings" ]; then
+                export PRIDROID_WORKER_TIMINGS=1
+            fi
+            printf '{"enableANGLE":2}\n' > "$mobileglues_config/config.json" || return 1
+            printf 'mobileglues-sfpew\n' > "$session/engine"
+            if run_game /system/bin/env \
+                    MG_DIR_PATH="$mobileglues_config" MG_ANGLE_DIR= \
+                    SFPEW_EGL="$native/libmobileglues.so" PABOX_SFPEW="$native/libSimpleFPEWrapper.so" \
+                    SDL_VIDEODRIVER=x11 \
+                    BOX64_LIBGL="$worker/libpridroid_worker_egl.so" \
+                    SDL_VIDEO_GL_DRIVER=libGL.so.1 BOX64_EMULATED_LIBS=libSDL2-2.0.so.0 \
+                    /system/bin/sh -c 'exec "$@"' sh "$worker_host" \
+                    --game "$worker/ld-linux-aarch64.so.1" "$worker:$linux_libs" \
+                    "$worker/libpridroid_worker_egl.so" "$runtime/box64-linux" \
+                    "$game/PrisonArchitect.x86_64" "$session/gpu.sock"; then
+                return 0
+            fi
+            cp "$session/game.log" "$session/mobileglues-sfpew.log"
+            kill -0 "$steam_pid" 2>/dev/null || return 24
+        fi
+        printf 'box64\n' > "$session/engine"
+        if run_game "$runtime/ld-linux-aarch64.so.1" --library-path "$linux_libs" \
+                "$runtime/box64-linux" "$game/PrisonArchitect.x86_64"; then
+            return 0
+        fi
+        cp "$session/game.log" "$session/box64.log"
+        kill -0 "$steam_pid" 2>/dev/null || return 24
+    fi
+
+    printf 'qemu\n' > "$session/engine"
+    run_game "$runtime/qemu-x86_64" -L "$guest" \
+        -E LD_PRELOAD="$session/steam-workshop-link.so" \
+        -E SteamAppId=233450 -E SteamGameId=233450 -E SDL_AUDIODRIVER="$audio_driver" \
+        -E ALSA_CONFIG_PATH="$session/alsa.conf" \
+        -E LIBGL_ALWAYS_SOFTWARE=1 -E __GLX_VENDOR_LIBRARY_NAME=mesa \
+        -E LIBGL_DRIVERS_PATH="$guest/dri" -E LD_LIBRARY_PATH="$steam_game_libs" \
+        "$game/PrisonArchitect.x86_64"
+}
+
+run_requested_game() {
+    result=0
+    launch_game || result=$?
+    kill -0 "$steam_pid" 2>/dev/null || exit 24
+    if [ "$result" -eq 0 ]; then
+        printf 'idle\n' > "$session/state"
+    else
+        printf 'game-failed\n' > "$session/state"
+    fi
+}
+
+case "$mode" in
+    game) run_requested_game ;;
+    idle) printf 'idle\n' > "$session/state" ;;
+    workshop)
+        open_workshop || exit 25
+        printf 'workshop\n' > "$session/state"
+        ;;
+esac
+
+while kill -0 "$steam_pid" 2>/dev/null; do
+    if [ -f "$session/open-game" ]; then
+        rm -f "$session/open-game"
+        run_requested_game
+    elif [ -f "$session/open-workshop" ]; then
+        rm -f "$session/open-workshop"
+        open_workshop || exit 25
+        printf 'workshop\n' > "$session/state"
+    fi
+    sleep .25
+done
+result=0
+wait "$steam_pid" || result=$?
+steam_pid=
+exit "$result"

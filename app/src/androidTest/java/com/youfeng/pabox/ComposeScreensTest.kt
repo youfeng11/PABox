@@ -1,0 +1,258 @@
+package com.youfeng.pabox
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.InputDevice
+import android.view.MotionEvent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
+import com.youfeng.pabox.input.Binding
+import com.youfeng.pabox.input.ControlElementDescription
+import com.youfeng.pabox.input.InputControlsView
+import com.youfeng.pabox.input.MouseStickElement
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+class ComposeScreensTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun launcherOffersPlayWorkshopAndGitHub() {
+        var installed by mutableStateOf(false)
+        var action = ""
+        compose.setContent {
+            PABoxTheme {
+                LauncherScreen(installed, { action = "play" }, { action = "workshop" }, { action = "github" })
+            }
+        }
+        compose.onNodeWithText(label(R.string.steam_install_consent)).assertHeightIsAtLeast(56.dp).performClick()
+        compose.runOnIdle { assertEquals("play", action); installed = true }
+        compose.onNodeWithText(label(R.string.steam_play)).assertIsDisplayed()
+        compose.onAllNodes(hasClickAction()).assertCountEquals(3)
+        val workshop = compose.onNodeWithText(label(R.string.steam_workshop_web))
+        val github = compose.onNodeWithText(label(R.string.launcher_github))
+        assertTrue(github.fetchSemanticsNode().positionInRoot.y > workshop.fetchSemanticsNode().positionInRoot.y)
+        workshop.assertHeightIsAtLeast(48.dp).performClick()
+        compose.runOnIdle { assertEquals("workshop", action) }
+        github.performScrollTo().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
+        compose.runOnIdle { assertEquals("github", action) }
+    }
+
+    @Test
+    fun mapperWizardHidesStartAndKeepsResetAndBackAvailable() {
+        var active by mutableStateOf(false)
+        var action = ""
+        compose.setContent {
+            PABoxTheme {
+                GamepadMapperScreen(if (active) "Map A" else "Ready", active,
+                    { action = "back" }, { active = true }, { active = false })
+            }
+        }
+        compose.onNodeWithText(label(R.string.gamepad_mapper_start)).performClick()
+        compose.onNodeWithText("Map A").assertIsDisplayed()
+        compose.onNodeWithText(label(R.string.gamepad_mapper_start)).assertDoesNotExist()
+        compose.onNodeWithText(label(R.string.gamepad_mapper_reset)).assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText(label(R.string.gamepad_mapper_start)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(label(R.string.steam_workshop_back)).performClick()
+        compose.runOnIdle { assertEquals("back", action) }
+    }
+
+    @Test
+    fun desktopChromeShowsTheCurrentModeWithoutReplacingItsContent() {
+        var game by mutableStateOf(false)
+        var action = ""
+        compose.setContent {
+            PABoxTheme {
+                DesktopScreen(if (game) null else SteamStatusCard("Steam starting"), game, false, !game,
+                    {}, { action = "settings" }, { action = "back" }) {
+                    androidx.compose.material3.Text("Native display")
+                }
+            }
+        }
+        compose.onNodeWithText("Steam starting").assertIsDisplayed()
+        compose.onNodeWithText(label(R.string.steam_workshop_back)).performClick()
+        compose.runOnIdle { assertEquals("back", action); game = true }
+        compose.onNodeWithText("Steam starting").assertDoesNotExist()
+        compose.onNodeWithText("Native display").assertIsDisplayed()
+        compose.onNodeWithContentDescription(label(R.string.steam_game_controls))
+            .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
+        compose.runOnIdle { assertEquals("settings", action) }
+    }
+
+    @Test
+    fun draggingSettingsMovesItAndTappingStillOpensIt() {
+        var position by mutableStateOf(Offset(1f, 1f))
+        var opens = 0
+        compose.setContent {
+            PABoxTheme {
+                DesktopScreen(
+                    status = null, gameVisible = true, keyboardEnabled = false, backVisible = false,
+                    onKeyboard = {}, onSettings = { opens++ }, onBack = {},
+                    settingsPosition = position, onSettingsMoved = { position = it },
+                ) {}
+            }
+        }
+        val settings = compose.onNodeWithContentDescription(label(R.string.steam_game_controls))
+        settings.performTouchInput { swipe(center, center - Offset(90.dp.toPx(), 75.dp.toPx())) }
+        compose.runOnIdle {
+            assertTrue(position.x < 1f && position.y < 1f)
+            assertEquals(0, opens)
+        }
+        settings.performTouchInput { click(center) }
+        compose.runOnIdle { assertEquals(1, opens) }
+    }
+
+    @Test
+    fun draggingFpsSavesItsOwnPositionAndKeepsTheCounterVisible() {
+        var position by mutableStateOf<Offset?>(null)
+        var fps by mutableStateOf(60)
+        var settingsMoved = false
+        compose.setContent {
+            PABoxTheme {
+                DesktopScreen(
+                    status = null, gameVisible = true, keyboardEnabled = false, backVisible = false,
+                    onKeyboard = {}, onSettings = {}, onBack = {}, onSettingsMoved = { settingsMoved = true },
+                    fps = fps, fpsPosition = position, onFpsMoved = { position = it },
+                ) {}
+            }
+        }
+        compose.onNodeWithText("FPS: 60").performTouchInput {
+            swipe(center, center + Offset(-70.dp.toPx(), 90.dp.toPx()))
+        }
+        compose.runOnIdle {
+            assertTrue((position?.y ?: 0f) > 0f)
+            assertTrue(!settingsMoved)
+            fps = 120
+        }
+        compose.onNodeWithText("FPS: 120").assertIsDisplayed()
+    }
+
+    @Test
+    fun draggingEditorMenuMovesItAndAddStillWorks() {
+        var position by mutableStateOf(Offset(0.5f, 0.1f))
+        var added = -1
+        compose.setContent {
+            PABoxTheme {
+                ControlsEditorScreen(
+                    background = null, selected = null, controlsLayer = {}, onAdd = { added = it },
+                    onDismissPanel = {}, onReset = {}, onBackground = {}, onClear = {},
+                    onDone = {}, onDelete = {}, onInvalidate = {}, onApplyAlpha = {},
+                    menuPosition = position, onMenuMoved = { position = it },
+                )
+            }
+        }
+
+        compose.onNodeWithContentDescription(label(R.string.editor_move_menu)).performTouchInput {
+            swipe(center, center + Offset((-40).dp.toPx(), 65.dp.toPx()))
+        }
+        compose.runOnIdle {
+            assertTrue(position.x < 0.5f && position.y > 0.1f)
+            assertEquals(-1, added)
+        }
+        compose.onNodeWithContentDescription(label(R.string.editor_add)).performTouchInput { click(center) }
+        compose.onNodeWithText(label(R.string.editor_button)).performClick()
+        compose.runOnIdle { assertEquals(0, added) }
+    }
+
+    @Test
+    fun gameSettingsSwitchCategoriesAndKeepTheirOriginalActionIndices() {
+        var chosen = -1
+        val options = List(7) { "Setting ${it + 1}" } + "Maximum FPS"
+        compose.setContent {
+            PABoxTheme {
+                OptionDialog(
+                    title = "Game settings", options = options, onDismiss = {},
+                    onSelect = { chosen = it }, sections = mapOf(0 to "Controls", 5 to "Display"),
+                )
+            }
+        }
+        compose.onNodeWithText("Maximum FPS").assertDoesNotExist()
+        compose.onNodeWithText("Display").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("Maximum FPS").performClick()
+        compose.runOnIdle { assertEquals(7, chosen) }
+    }
+
+    @Test
+    fun directTouchHidesCursorAndMouseStickShowsIt() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        compose.runOnUiThread {
+            val overlay = InputControlsView(context, 1f).apply {
+                elements.clear()
+                layout(0, 0, 120, 120)
+            }
+            var pointer = Offset.Zero
+            var click: Pair<Binding, Offset>? = null
+            overlay.setInputSink(object : InputControlsView.InputSink {
+                override fun move(x: Int, y: Int) { pointer = Offset(x.toFloat(), y.toFloat()) }
+                override fun binding(binding: Binding, pressed: Boolean, x: Int, y: Int) = Unit
+                override fun tap(binding: Binding, x: Int, y: Int) {
+                    click = binding to Offset(x.toFloat(), y.toFloat())
+                }
+                override fun toggleKeyboard() = Unit
+            })
+            val bitmap = Bitmap.createBitmap(120, 120, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+
+            fun cursorIsDrawn(): Boolean {
+                bitmap.eraseColor(0)
+                overlay.draw(canvas)
+                return (0 until bitmap.height).any { y ->
+                    (0 until bitmap.width).any { x -> bitmap.getPixel(x, y) != 0 }
+                }
+            }
+
+            overlay.moveCursorTo(30f, 30f)
+            assertTrue(cursorIsDrawn())
+            overlay.hideCursor()
+            assertFalse(cursorIsDrawn())
+            overlay.moveCursorTo(40f, 50f, showCursor = false)
+            assertEquals(Offset(40f, 50f), pointer)
+            assertFalse(cursorIsDrawn())
+
+            val stick = MouseStickElement(overlay, ControlElementDescription.mouseStick(0.5f, 0.5f))
+            stick.sensitivity = 1f
+            fun touchStick(action: Int, x: Float, y: Float) {
+                val event = MotionEvent.obtain(0L, 100L, action, x, y, 0).apply {
+                    source = InputDevice.SOURCE_TOUCHSCREEN
+                }
+                try {
+                    assertTrue(stick.handleTouch(event))
+                } finally {
+                    event.recycle()
+                }
+            }
+            touchStick(MotionEvent.ACTION_DOWN, 60f, 60f)
+            touchStick(MotionEvent.ACTION_UP, 60f, 60f)
+            assertEquals(Binding.MOUSE_LEFT to Offset(40f, 50f), click)
+            assertTrue(cursorIsDrawn())
+
+            touchStick(MotionEvent.ACTION_DOWN, 60f, 60f)
+            touchStick(MotionEvent.ACTION_MOVE, 70f, 70f)
+            assertEquals(Offset(50f, 60f), pointer)
+            assertTrue(cursorIsDrawn())
+            overlay.hideCursor()
+        }
+    }
+
+    private fun label(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
+}

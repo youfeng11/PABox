@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Portuguese. Worded for Brazil (the overwhelming majority of the lusophone audience): "tela",
+     "arquivo", "celular", "driver". Deliberately placed in values-pt rather than values-pt-rBR so
+     Portugal gets Portuguese too instead of falling back to English — the pt-PT wording differences
+     (ecrã / ficheiro / telemóvel) are readable, English is not.
+     RimWorld's own pt-BR translation calls pawns "colonos" — keep that so the wording matches the game. -->
+<resources>
+    <string name="editor_bg_set">Fundo</string>
+    <string name="editor_bg_clear">Sem fundo</string>
+    <string name="editor_add">Adicionar</string>
+    <string name="editor_reset">Restaurar</string>
+    <string name="editor_done">Concluir</string>
+    <string name="editor_delete">Excluir item</string>
+    <string name="editor_reset_confirm">Restaurar todos os controles na tela para o layout padrão?</string>
+    <string name="gamepad_mapper_title">Mapeamento do controle</string>
+    <string name="gamepad_mapper_instructions">Corrija um controle com os botões trocados. Toque em Começar e depois pressione o botão físico que quiser para cada ação.</string>
+    <string name="gamepad_mapper_start">Começar</string>
+    <string name="gamepad_mapper_reset">Restaurar padrões</string>
+    <string name="gamepad_mapper_reset_done">Mapeamento restaurado</string>
+    <string name="gamepad_mapper_step">Pressione o botão para:\n%1$s</string>
+    <string name="gamepad_mapper_done">Mapeamento salvo</string>
+    <string name="gamepad_mapper_dup">Já está mapeado: pressione outro botão</string>
+    <string-array name="gamepad_mapper_labels">
+        <item>A — Clique esquerdo</item>
+        <item>B — Escape</item>
+        <item>X — Clique direito</item>
+        <item>Y — R (girar)</item>
+        <item>LB — Afastar</item>
+        <item>RB — Aproximar</item>
+        <item>Select — Mostrar/ocultar teclado</item>
+        <item>Start — Pausa (Space)</item>
+        <item>L3 — Shift</item>
+        <item>R3 — Mostrar/ocultar controles</item>
+    </string-array>
+</resources>

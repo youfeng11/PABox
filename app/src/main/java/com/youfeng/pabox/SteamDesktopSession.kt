@@ -1,0 +1,336 @@
+package com.youfeng.pabox
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
+import android.util.AtomicFile
+import android.util.Log
+import com.youfeng.pabox.workshop.SteamWorkshopProxy
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.FileDescriptor
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.util.function.BooleanSupplier
+import java.util.function.Consumer
+
+/** One Steam container and the files it shares with the Android frontend. */
+class SteamDesktopSession private constructor(
+    private val context: Context,
+    private val mode: Mode,
+    private val cancelled: BooleanSupplier,
+    private val appData: Path,
+    private val runtimeDirectory: Path,
+    @JvmField val directory: Path,
+    private val gameDirectory: Path,
+    @JvmField val libraryReady: Boolean
+) : AutoCloseable {
+    enum class Mode(val scriptMode: String) {
+        GAME("game"), WORKSHOP("workshop"), IDLE("idle");
+
+        fun runsGame(): Boolean = this == GAME
+    }
+
+    private var process: Process? = null
+    private var workshopProxy: SteamWorkshopProxy? = null
+    @Volatile private var stopped = false
+    private var shutdownPipe: FileDescriptor? = null
+    private lateinit var installProgress: SteamInstallProgress
+    private var cloudStart = 0L
+
+    private fun isCancelled() = stopped || cancelled.asBoolean
+
+    @Throws(IOException::class, InterruptedException::class)
+    fun prepareGame(archiveProgress: Consumer<String>) {
+        if (Files.isRegularFile(directory.resolve("game-ready"))) return
+        RuntimeLibraries.prepare(context)
+        val archives = DatRepacker.prepare(context, gameDirectory, BooleanSupplier(::isCancelled), archiveProgress)
+        if (isCancelled()) return
+        if (archives.isNotEmpty()) {
+            val bindings = archives.map { (name, archive) ->
+                "${archive.toFile().canonicalPath}:${gameDirectory.resolve(name)}"
+            }
+            Files.write(directory.resolve("fast-archives"), bindings, Charsets.UTF_8)
+        }
+        Files.createFile(directory.resolve("game-ready"))
+    }
+
+    @Throws(IOException::class, InterruptedException::class)
+    internal fun start(config: SteamDesktopConfig, worker: String, starting: Runnable): Process {
+        val (width, height, gameUiScale, steamUiScale, deviceLocale) = config
+        val script = directory.resolve("start.sh")
+        context.assets.open("steam-desktop.sh").use { Files.copy(it, script, REPLACE_EXISTING) }
+        context.assets.open("steam-workshop-link-x86_64.so").use {
+            Files.copy(it, directory.resolve("steam-workshop-link.so"))
+        }
+
+        val locale = SteamContainerLocale.prepare(context, runtimeDirectory, deviceLocale)
+        if (mode.runsGame()) syncLauncherResolution(runtimeDirectory, width, height)
+
+        val builder = ProcessBuilder(
+            "/system/bin/sh", script.toString(), runtimeDirectory.toString(), context.applicationInfo.nativeLibraryDir,
+            appData.toString(), directory.toString(), gameDirectory.toString(), context.dataDir.path,
+            width.toString(), height.toString(), gameUiScale, worker, mode.scriptMode
+        )
+        val environment = builder.environment()
+        environment["LANG"] = locale.lang
+        environment["LANGUAGE"] = locale.messages
+        environment["PRIDROID_STEAM_LANGUAGE"] = locale.steamLanguage
+        environment["PRIDROID_STEAM_UI_SCALE"] = steamUiScale
+        try {
+            val proxy = SteamWorkshopProxy.start(context, directory)
+            synchronized(this) {
+                if (isCancelled()) {
+                    proxy.close()
+                    throw InterruptedException("Steam launch was cancelled")
+                }
+                workshopProxy = proxy
+            }
+            environment["PRIDROID_WORKSHOP_PROXY_PAC"] = proxy.pacUrl
+        } catch (failure: IOException) {
+            Log.w(TAG, "Workshop acceleration unavailable; Steam will connect directly", failure)
+        }
+        if (isCancelled()) throw InterruptedException("Steam launch was cancelled")
+
+        cloudStart = if (mode.runsGame() && !libraryReady) {
+            SteamGameInstallation.cloudLog(runtimeDirectory).toFile().length()
+        } else 0L
+        starting.run()
+        installProgress = SteamInstallProgress(runtimeDirectory)
+        val launched = try {
+            builder.redirectErrorStream(true)
+                .redirectOutput(directory.resolve("launch.log").toFile()).start()
+        } catch (failure: IOException) {
+            close()
+            throw failure
+        }
+        synchronized(this) {
+            process = launched
+            if (stopped || cancelled.asBoolean) {
+                stopped = true
+                launched.destroy()
+                throw InterruptedException("Steam launch was cancelled")
+            }
+        }
+        return launched
+    }
+
+    @Throws(IOException::class)
+    fun phase(): String {
+        val state = directory.resolve("state")
+        return if (Files.exists(state)) Files.readAllBytes(state).toString(Charsets.US_ASCII).trim { it <= ' ' }
+        else ""
+    }
+
+    @Throws(IOException::class)
+    fun consumeWorkshopRequest(): Boolean = Files.deleteIfExists(directory.resolve("workshop-from-game"))
+
+    @Throws(IOException::class)
+    fun openWorkshop() {
+        Files.write(directory.resolve("open-workshop"), ByteArray(0))
+    }
+
+    /** Prepare the existing session for a Play request from the launcher. */
+    fun prepareGameRequest(width: Int, height: Int): Boolean {
+        syncLauncherResolution(runtimeDirectory, width, height)
+        val installed = isGameInstalled()
+        if (!installed) SteamGameInstallation().stageForSteam(runtimeDirectory, BooleanSupplier(::isCancelled))
+        cloudStart = if (installed) 0L else SteamGameInstallation.cloudLog(runtimeDirectory).toFile().length()
+        return installed
+    }
+
+    fun openGame() {
+        Files.write(directory.resolve("open-game"), ByteArray(0))
+    }
+
+    fun isGameInstalled(): Boolean = SteamGameInstallation.isInstalledInSteam(runtimeDirectory)
+
+    @Throws(IOException::class)
+    fun isSyncingCloudSaves(): Boolean =
+        SteamGameInstallation.isDownloadingCloudSaves(SteamGameInstallation.cloudLog(runtimeDirectory), cloudStart)
+
+    fun installationStatus(): SteamInstallProgress.Status = installProgress.read()
+
+    /** Open the command pipe without signalling Steam when the desktop leaves the screen. */
+    @Synchronized
+    fun prepareForShutdown() {
+        if (!stopped && shutdownPipe == null && process?.isAlive == true) {
+            shutdownPipe = openSteamCommandPipe()
+        }
+    }
+
+    @Synchronized
+    fun releasePreparedShutdown() {
+        shutdownPipe?.let(::closeCommandPipe)
+        shutdownPipe = null
+    }
+
+    @Synchronized
+    override fun close() {
+        if (stopped) return
+        stopped = true
+        workshopProxy?.close()
+        workshopProxy = null
+        val launched = process
+        if (launched?.isAlive == true) {
+            val prepared = shutdownPipe
+            shutdownPipe = null
+            val notified = (prepared != null && sendShutdown(prepared)) ||
+                openSteamCommandPipe()?.let(::sendShutdown) == true
+            if (notified) {
+                try {
+                    Files.createFile(directory.resolve("steam-shutdown-sent"))
+                } catch (_: IOException) {
+                    // The runtime can send the command itself if the acknowledgement cannot be written.
+                }
+                Log.d(TAG, "Sent Steam shutdown command through its command pipe")
+            }
+            launched.destroy()
+        } else {
+            releasePreparedShutdown()
+        }
+    }
+
+    private fun openSteamCommandPipe(): FileDescriptor? {
+        val pipe = runtimeDirectory.resolve("profile/.steam/steam.pipe")
+        return try {
+            val descriptor = Os.open(
+                pipe.toString(),
+                OsConstants.O_WRONLY or OsConstants.O_NONBLOCK or OsConstants.O_CLOEXEC or OsConstants.O_NOFOLLOW,
+                0,
+            )
+            try {
+                if (OsConstants.S_ISFIFO(Os.fstat(descriptor).st_mode)) return descriptor
+            } catch (_: ErrnoException) {
+            }
+            closeCommandPipe(descriptor)
+            null
+        } catch (_: ErrnoException) {
+            null
+        }
+    }
+
+    private fun sendShutdown(descriptor: FileDescriptor): Boolean = try {
+        Os.write(descriptor, STEAM_SHUTDOWN, 0, STEAM_SHUTDOWN.size) == STEAM_SHUTDOWN.size
+    } catch (_: ErrnoException) {
+        false
+    } catch (_: java.io.InterruptedIOException) {
+        false
+    } finally {
+        closeCommandPipe(descriptor)
+    }
+
+    private fun closeCommandPipe(descriptor: FileDescriptor) {
+        try {
+            Os.close(descriptor)
+        } catch (_: ErrnoException) {
+        }
+    }
+
+    fun awaitShutdown() {
+        val launched = synchronized(this) { process }
+        launched?.waitFor()
+    }
+
+    @Throws(IOException::class)
+    fun configureDesktop() {
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+        val dns = manager?.activeNetwork?.let { manager.getLinkProperties(it)?.dnsServers }.orEmpty()
+        val resolverConfig = buildString {
+            for (address in dns) appendLine("nameserver ${address.hostAddress}")
+        }
+        Files.write(directory.resolve("resolv.conf"), resolverConfig.toByteArray(Charsets.US_ASCII))
+
+        val path = runtimeDirectory.resolve("software-gl/usr/share/fonts/truetype")
+        val cache = runtimeDirectory.resolve("profile/fc-cache")
+        val fonts = """
+            <?xml version="1.0"?>
+            <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+            <fontconfig>
+              <dir>$path</dir>
+              <dir>/system/fonts</dir>
+              <cachedir>$cache</cachedir>
+            </fontconfig>
+        """.trimIndent() + "\n"
+        Files.write(directory.resolve("fonts.conf"), fonts.toByteArray(Charsets.UTF_8))
+    }
+
+    companion object {
+        private const val TAG = "SteamDesktop"
+        private val STEAM_SHUTDOWN = "steam -shutdown\n".toByteArray(Charsets.US_ASCII)
+
+        @JvmStatic
+        @Throws(IOException::class, InterruptedException::class)
+        fun prepare(
+            context: Context, mode: Mode, cancelled: BooleanSupplier,
+            runtimeProgress: SteamRuntimeProvisioner.Progress, staging: Runnable
+        ): SteamDesktopSession {
+            val app = context.applicationContext
+            val appData = app.dataDir.canonicalFile.toPath()
+            val root = SteamRuntimeProvisioner.prepare(app, cancelled, runtimeProgress).toFile().canonicalFile.toPath()
+            if (cancelled.asBoolean) throw InterruptedException("Steam preparation was cancelled")
+            if (!root.startsWith(appData)) throw IOException("Steam runtime is outside app storage")
+
+            val session = Files.createTempDirectory(app.cacheDir.canonicalFile.toPath(), "pa")
+            val libraryReady = SteamGameInstallation.isInstalledInSteam(root)
+            if (!libraryReady && mode.runsGame()) {
+                staging.run()
+                SteamGameInstallation().stageForSteam(root, cancelled)
+            }
+            val game = SteamGameInstallation.steamGameDirectory(root).toFile().canonicalFile.toPath()
+            return SteamDesktopSession(app, mode, cancelled, appData, root, session, game, libraryReady)
+        }
+
+        internal fun prepareDirectGraphics(context: Context): String {
+            if (!java.io.File(context.applicationInfo.nativeLibraryDir, "libpridroid_worker_egl_host.so").canExecute()) {
+                return ""
+            }
+            return try {
+                SteamRuntimeProvisioner.prepareDirectGraphics(context).toFile().canonicalPath
+            } catch (failure: IOException) {
+                Log.w(TAG, "Could not prepare direct graphics", failure)
+                ""
+            }
+        }
+
+        private fun syncLauncherResolution(runtime: Path, width: Int, height: Int) {
+            // The game applies the Paradox launcher file after preferences.txt.
+            val file = AtomicFile(runtime.resolve("profile/.Prison Architect/settings.txt").toFile())
+            val settings = try {
+                JSONObject(file.readFully().toString(Charsets.UTF_8)).also { settings ->
+                    val graphics = settings.optJSONObject("Graphics") ?: JSONObject().also {
+                        settings.put("Graphics", it)
+                    }
+                    val resolution = "${width}x$height"
+                    if (graphics.optString("display_index") == "0" &&
+                        graphics.optString("display_mode") == "windowed" &&
+                        graphics.optString("windowed_resolution") == resolution
+                    ) return
+                    graphics.put("display_index", "0")
+                    graphics.put("display_mode", "windowed")
+                    graphics.put("windowed_resolution", resolution)
+                }
+            } catch (missing: FileNotFoundException) {
+                if (file.baseFile.exists()) throw missing
+                return
+            } catch (invalid: JSONException) {
+                Log.w(TAG, "Could not read Paradox launcher settings", invalid)
+                return
+            }
+
+            val output = file.startWrite()
+            try {
+                output.write("$settings\n".toByteArray(Charsets.UTF_8))
+                file.finishWrite(output)
+            } catch (failure: IOException) {
+                file.failWrite(output)
+                throw failure
+            }
+        }
+    }
+}

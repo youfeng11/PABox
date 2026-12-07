@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- PABox Material 3 colors. -->
+    <color name="rd_primary">#8B4A08</color>
+    <color name="rd_primary_dark">#583207</color>
+    <color name="rd_on_primary">#FFFFFF</color>
+    <color name="rd_primary_container">#FFDCB5</color>
+    <color name="rd_on_primary_container">#2D1600</color>
+    <color name="rd_secondary">#5B6050</color>
+    <color name="md_theme_secondary">#5B6050</color>
+    <color name="md_theme_onSecondary">#FFFFFF</color>
+    <color name="md_theme_secondaryContainer">#DFE5D0</color>
+    <color name="md_theme_onSecondaryContainer">#1A1F14</color>
+    <color name="md_theme_tertiary">#4B6172</color>
+    <color name="md_theme_onTertiary">#FFFFFF</color>
+    <color name="md_theme_tertiaryContainer">#D1E5F7</color>
+    <color name="md_theme_onTertiaryContainer">#091E2D</color>
+    <color name="md_theme_error">#BA1A1A</color>
+    <color name="md_theme_onError">#FFFFFF</color>
+    <color name="md_theme_errorContainer">#FFDAD6</color>
+    <color name="md_theme_onErrorContainer">#410002</color>
+    <color name="md_theme_background">#F8F5F0</color>
+    <color name="md_theme_onBackground">#211D19</color>
+    <color name="md_theme_surface">#F8F5F0</color>
+    <color name="md_theme_onSurface">#211D19</color>
+    <color name="md_theme_surfaceVariant">#EBE3D8</color>
+    <color name="md_theme_onSurfaceVariant">#504940</color>
+    <color name="md_theme_outline">#827568</color>
+    <color name="md_theme_outlineVariant">#D4C8B9</color>
+    <color name="md_theme_inverseSurface">#362F29</color>
+    <color name="md_theme_inverseOnSurface">#F7EEE3</color>
+    <color name="md_theme_inversePrimary">#FFB86D</color>
+    <color name="md_theme_surfaceDim">#DDD6CC</color>
+    <color name="md_theme_surfaceBright">#FFFAF4</color>
+    <color name="md_theme_surfaceContainerLowest">#FFFFFF</color>
+    <color name="md_theme_surfaceContainerLow">#F3EFE8</color>
+    <color name="md_theme_surfaceContainer">#EFE9E1</color>
+    <color name="md_theme_surfaceContainerHigh">#E9E2D9</color>
+    <color name="md_theme_surfaceContainerHighest">#E2DAD0</color>
+    <color name="pabox_desktop_background">#131619</color>
+</resources>

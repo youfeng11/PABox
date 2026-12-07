@@ -1,0 +1,421 @@
+package com.youfeng.pabox
+
+import android.net.LocalSocket
+import android.net.LocalSocketAddress
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
+import android.system.StructPollfd
+import java.io.Closeable
+import java.io.DataInputStream
+import java.io.IOException
+import java.io.OutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.channels.FileChannel
+import java.nio.file.Path
+import java.nio.file.StandardOpenOption.READ
+import kotlin.math.abs
+
+/** The pixels and input of the app-private Xvfb display. */
+class SteamX11Display @Throws(IOException::class) constructor(path: String) : Closeable {
+    private val socket = LocalSocket()
+    private val input: DataInputStream
+    private val output: OutputStream
+    private val root: Int
+    private val resourceId: Int
+    @JvmField val width: Int
+    @JvmField val height: Int
+    private val minimumKeycode: Int
+    private val maximumKeycode: Int
+
+    private val reply = ByteArray(32)
+    private val keycodes = mutableMapOf<Int, Int>()
+    private var xtest = 0
+    private var xfixesOpcode = -1
+    private var cursorHidden = false
+    private var damageEvent = -1
+    private var frameDamaged = false
+    private var image: ByteArray? = null
+    private var lastFrame: ByteArray? = null
+
+    init {
+        try {
+            socket.connect(LocalSocketAddress(path, LocalSocketAddress.Namespace.FILESYSTEM))
+            socket.soTimeout = 3000
+            input = DataInputStream(socket.inputStream)
+            output = socket.outputStream
+            val hello = buffer(12).put('l'.code.toByte()).put(0).putShort(11)
+            output.write(hello.array())
+
+            val header = ByteArray(8)
+            input.readFully(header)
+            val words = wrap(header).getShort(6).toInt() and 0xffff
+            if (header[0] != 1.toByte() || words < 8) throw IOException("X11 setup failed")
+            val setup = ByteArray(words * 4)
+            input.readFully(setup)
+            val info = wrap(setup)
+            val formats = setup[21].toInt() and 0xff
+            val vendor = info.getShort(16).toInt() and 0xffff
+            val firstScreen = 32 + ((vendor + 3) and 3.inv()) + formats * 8
+            if (setup[20] != 1.toByte() || firstScreen > setup.size - 40) {
+                throw IOException("Unsupported X11 screen")
+            }
+            root = info.getInt(firstScreen)
+            resourceId = info.getInt(4) or Integer.lowestOneBit(info.getInt(8))
+            width = info.getShort(firstScreen + 20).toInt() and 0xffff
+            height = info.getShort(firstScreen + 22).toInt() and 0xffff
+            minimumKeycode = setup[26].toInt() and 0xff
+            maximumKeycode = setup[27].toInt() and 0xff
+            if (width !in 1..MAX_FRAME_WIDTH || height !in 1..MAX_FRAME_HEIGHT || setup[22] != 0.toByte()) {
+                throw IOException("Unsupported X11 framebuffer")
+            }
+        } catch (error: IOException) {
+            socket.close()
+            throw error
+        }
+    }
+
+    @Throws(IOException::class)
+    fun mapFramebuffer(file: Path): ByteBuffer = FileChannel.open(file, READ).use { channel ->
+        // Xvfb writes an XWD header and color table before the live pixel data.
+        val header = ByteBuffer.allocate(100).order(ByteOrder.BIG_ENDIAN)
+        while (header.hasRemaining()) {
+            if (channel.read(header) < 0) throw IOException("Incomplete Xvfb framebuffer header")
+        }
+        val headerSize = header.getInt(0)
+        val colors = header.getInt(76)
+        if (headerSize < header.capacity() || colors !in 0..65536 ||
+            header.getInt(4) != 7 || header.getInt(8) != 2 ||
+            header.getInt(16) != width || header.getInt(20) != height ||
+            header.getInt(28) != 0 || header.getInt(44) != 32 || header.getInt(48) != width * 4 ||
+            header.getInt(56) != 0xff0000 || header.getInt(60) != 0xff00 || header.getInt(64) != 0xff
+        ) throw IOException("Unsupported Xvfb framebuffer format")
+        val offset = headerSize + 12L * colors
+        val bytes = 4L * width * height
+        if (channel.size() < offset + bytes) throw IOException("Incomplete Xvfb framebuffer")
+        channel.map(FileChannel.MapMode.READ_ONLY, offset, bytes)
+    }
+
+    @Throws(IOException::class)
+    fun captureFrame(): ByteArray? {
+        val bytes = width * height * 4
+        val pixels = image ?: ByteArray(bytes).also { image = it }
+        val request = request(73, 2, 20)
+        request.putInt(root).putShort(0).putShort(0)
+        request.putShort(width.toShort()).putShort(height.toShort()).putInt(-1)
+        output.write(request.array())
+        if (readReply() != bytes) throw IOException("Unexpected X11 image format")
+        input.readFully(pixels)
+        if (pixels.contentEquals(lastFrame)) return null
+        image = lastFrame
+        lastFrame = pixels
+        return pixels
+    }
+
+    @Throws(IOException::class)
+    fun hasVisibleClientWindow(): Boolean {
+        val ids = rootWindows()
+        for (index in (ids.limit() / Int.SIZE_BYTES - 1) downTo 0) {
+            val window = ids.getInt(index * Int.SIZE_BYTES)
+            if (!isViewable(window) || readWindowString(window, WM_NAME).isEmpty()) continue
+            val geometry = request(14, 0, 8).putInt(window)
+            output.write(geometry.array())
+            val bytes = readReply(windowMayClose = true)
+            if (bytes < 0) continue
+            if (bytes != 0) throw IOException("Invalid X11 window geometry")
+            val info = wrap(reply)
+            if (info.getShort(16).toInt() and 0xffff >= 160 && info.getShort(18).toInt() and 0xffff >= 100) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun rootWindows(): ByteBuffer {
+        output.write(request(15, 0, 8).putInt(root).array()) // QueryTree
+        val bytes = readReply()
+        val count = wrap(reply).getShort(16).toInt() and 0xffff
+        if (bytes != count * 4) throw IOException("Invalid X11 window tree")
+        val children = ByteArray(bytes)
+        input.readFully(children)
+        return wrap(children)
+    }
+
+    @Throws(IOException::class)
+    fun foregroundGame(): Boolean {
+        val ids = rootWindows()
+        for (index in (ids.limit() / Int.SIZE_BYTES - 1) downTo 0) {
+            val window = ids.getInt(index * Int.SIZE_BYTES)
+            if (!isViewable(window) || !isGameWindow(window)) continue
+            raiseAndFocus(window)
+            return true
+        }
+        return false
+    }
+
+    @Throws(IOException::class)
+    fun foregroundSteam(): Boolean {
+        val ids = rootWindows()
+        for (index in (ids.limit() / Int.SIZE_BYTES - 1) downTo 0) {
+            val window = ids.getInt(index * Int.SIZE_BYTES)
+            if (readWindowString(window, WM_CLASS) != "steamwebhelper\u0000steam\u0000" ||
+                readWindowString(window, WM_NAME) != "Steam"
+            ) continue
+
+            val size = request(12, 0, 28) // ConfigureWindow: X, Y, Width, Height
+            size.putInt(window).putShort(15).putShort(0)
+            size.putInt(0).putInt(0).putInt(width).putInt(height)
+            output.write(size.array())
+
+            // A silent Steam launch can leave the desktop window unmapped.
+            output.write(request(8, 0, 8).putInt(window).array())
+            raiseAndFocus(window)
+            return true
+        }
+        return false
+    }
+
+    private fun raiseAndFocus(window: Int) {
+        val raise = request(12, 0, 16) // StackMode Above
+        raise.putInt(window).putShort((1 shl 6).toShort()).putShort(0).putInt(0)
+        output.write(raise.array())
+
+        val focus = request(42, 1, 12) // Revert to PointerRoot
+        focus.putInt(window).putInt(0)
+        output.write(focus.array())
+    }
+
+    private fun isViewable(window: Int): Boolean {
+        output.write(request(3, 0, 8).putInt(window).array()) // GetWindowAttributes
+        val bytes = readReply(windowMayClose = true)
+        if (bytes < 0) return false
+        input.readFully(ByteArray(bytes))
+        return reply[26].toInt() and 255 == WINDOW_VIEWABLE
+    }
+
+    private fun isGameWindow(window: Int): Boolean {
+        val windowClass = readWindowString(window, WM_CLASS)
+        if (windowClass.startsWith(GAME_WINDOW_CLASS + '\u0000')) return true
+        // Recreated SDL windows can use the Linux loader's class.
+        return windowClass.startsWith("ld-linux-aarch64.so.1\u0000") &&
+            readWindowString(window, WM_NAME).trim { it <= ' ' } == "Prison Architect"
+    }
+
+    private fun readWindowString(window: Int, property: Int): String {
+        val request = request(20, 0, 24) // GetProperty
+        request.putInt(window).putInt(property).putInt(0).putInt(0).putInt(32)
+        output.write(request.array())
+        val bytes = readReply(windowMayClose = true)
+        if (bytes <= 0) return ""
+        val value = ByteArray(bytes)
+        input.readFully(value)
+        val length = wrap(reply).getInt(16)
+        if (reply[1] != 8.toByte() || length !in 0..bytes) return ""
+        return String(value, 0, length, Charsets.ISO_8859_1)
+    }
+
+    private fun queryExtension(name: String): Boolean {
+        val extension = name.toByteArray(Charsets.US_ASCII)
+        val paddedSize = (extension.size + 3) and 3.inv()
+        val query = request(98, 0, 8 + paddedSize)
+        query.putShort(extension.size.toShort()).putShort(0).put(extension)
+        output.write(query.array())
+        return readReply() == 0 && reply[8] == 1.toByte()
+    }
+
+    @Throws(IOException::class)
+    fun setCursorHidden(hidden: Boolean) {
+        if (cursorHidden == hidden) return
+        if (xfixesOpcode == -1) {
+            xfixesOpcode = 0
+            if (!queryExtension("XFIXES")) return
+            val opcode = reply[9].toInt() and 0xff
+            output.write(request(opcode, 0, 12).putInt(4).putInt(0).array()) // QueryVersion
+            if (readReply() != 0 || wrap(reply).getInt(8) < 4) return
+            xfixesOpcode = opcode
+        }
+        if (xfixesOpcode == 0) return
+
+        val operation = if (hidden) 29 else 30 // XFixes HideCursor / ShowCursor
+        output.write(request(xfixesOpcode, operation, 8).putInt(root).array())
+        output.write(request(43, 0, 4).array()) // GetInputFocus waits for the visibility change.
+        readReply()
+        cursorHidden = hidden
+    }
+
+    private fun enableDamageEvents(): Boolean {
+        if (!queryExtension("DAMAGE")) return false
+        val opcode = reply[9].toInt() and 0xff
+        damageEvent = reply[10].toInt() and 0xff
+        output.write(request(opcode, 0, 12).putInt(1).putInt(1).array())
+        if (readReply() != 0) throw IOException("Unexpected X11 Damage version reply")
+
+        val create = request(opcode, 1, 16)
+        create.putInt(resourceId).putInt(root).putInt(0) // ReportRawRectangles
+        output.write(create.array())
+        output.write(request(43, 0, 4).array()) // GetInputFocus confirms creation.
+        readReply()
+        return true
+    }
+
+    @Throws(IOException::class)
+    fun awaitDamage(timeoutMillis: Int): Boolean {
+        if (!frameDamaged && timeoutMillis > 0) {
+            val descriptor = StructPollfd().apply {
+                fd = socket.fileDescriptor
+                events = OsConstants.POLLIN.toShort()
+            }
+            try {
+                if (Os.poll(arrayOf(descriptor), timeoutMillis) == 0) return false
+            } catch (failure: ErrnoException) {
+                if (failure.errno == OsConstants.EINTR) return false
+                throw IOException("Waiting for X11 Damage", failure)
+            }
+            readDamageEvent()
+        }
+        while (input.available() >= reply.size) readDamageEvent()
+        val changed = frameDamaged
+        frameDamaged = false
+        return changed
+    }
+
+    private fun readDamageEvent() {
+        input.readFully(reply)
+        val type = reply[0].toInt() and 127
+        if (type == 0) throw IOException("X11 Damage monitor failed")
+        if (type == damageEvent) frameDamaged = true
+    }
+
+    @Throws(IOException::class)
+    fun enableInput() {
+        if (!queryExtension("XTEST")) throw IOException("No XTEST extension")
+        xtest = reply[9].toInt() and 0xff
+        val count = maximumKeycode - minimumKeycode + 1
+        if (count !in 1..255) throw IOException("Invalid X11 keymap")
+        output.write(request(101, 0, 8).put(minimumKeycode.toByte()).put(count.toByte()).array())
+        val size = readReply()
+        val perKey = reply[1].toInt() and 0xff
+        if (perKey < 2 || size != count * perKey * 4) throw IOException("Invalid X11 keymap")
+        val keys = ByteArray(size)
+        input.readFully(keys)
+        val map = wrap(keys)
+        for (index in 0 until count) {
+            val base = index * perKey * 4
+            val unshifted = map.getInt(base)
+            val shifted = map.getInt(base + 4)
+            val keycode = minimumKeycode + index
+            if (unshifted != 0) keycodes.putIfAbsent(unshifted, keycode)
+            if (shifted != 0) keycodes.putIfAbsent(shifted, keycode or 256)
+        }
+    }
+
+    @Throws(IOException::class)
+    fun pointer(event: Int, button: Int, x: Int, y: Int) {
+        sendInput(6, 0, root, x, y)
+        if (event != 0) sendInput(event, button, 0, 0, 0)
+    }
+
+    @Throws(IOException::class)
+    fun button(button: Int, pressed: Boolean) = sendInput(if (pressed) 4 else 5, button, 0, 0, 0)
+
+    @Throws(IOException::class)
+    fun key(keysym: Int, pressed: Boolean) {
+        val mapped = keycodes[keysym] ?: return
+        sendInput(if (pressed) 2 else 3, mapped and 255, 0, 0, 0)
+    }
+
+    @Throws(IOException::class)
+    fun scroll(steps: Int, x: Int, y: Int) {
+        if (steps == 0) return
+        pointer(0, 0, x, y)
+        val button = if (steps > 0) 4 else 5
+        for (index in 0 until abs(steps)) {
+            sendInput(4, button, 0, 0, 0)
+            sendInput(5, button, 0, 0, 0)
+        }
+    }
+
+    @Throws(IOException::class)
+    fun type(keysyms: IntArray) {
+        for (keysym in keysyms) {
+            val mapped = keycodes[keysym] ?: continue
+            val shift = if (mapped and 256 != 0) keycodes[0xffe1] else null
+            if (shift != null) sendInput(2, shift and 255, 0, 0, 0)
+            sendInput(2, mapped and 255, 0, 0, 0)
+            sendInput(3, mapped and 255, 0, 0, 0)
+            if (shift != null) sendInput(3, shift and 255, 0, 0, 0)
+        }
+    }
+
+    private fun sendInput(event: Int, detail: Int, window: Int, x: Int, y: Int) {
+        val request = request(xtest, 2, 36)
+        request.put(event.toByte()).put(detail.toByte()).putShort(0)
+        request.putInt(0).putInt(window).putLong(0)
+        request.putShort(x.toShort()).putShort(y.toShort())
+        output.write(request.array())
+    }
+
+    private fun readReply(windowMayClose: Boolean = false): Int {
+        while (true) {
+            input.readFully(reply)
+            val type = reply[0].toInt() and 127
+            if (type == 0) {
+                val code = reply[1].toInt() and 255
+                val opcode = reply[10].toInt() and 255
+                // SDL can recreate its window between inspection, raise and focus.
+                if ((opcode == 12 || opcode == 42) && (code == 3 || code == 8)) continue
+                if (windowMayClose && code == 3) return -1
+                throw IOException("X11 request $opcode failed: $code")
+            }
+            if (type == damageEvent) frameDamaged = true
+            if (type != 1 && type != 35) continue // Core events use 32 bytes.
+            val words = wrap(reply).getInt(4).toLong() and 0xffffffffL
+            if (words > MAX_FRAME_WIDTH.toLong() * MAX_FRAME_HEIGHT) throw IOException("X11 reply too large")
+            val bytes = words.toInt() * 4
+            if (type == 1) return bytes
+            var remaining = bytes
+            while (remaining > 0) {
+                val skipped = input.skipBytes(remaining)
+                if (skipped > 0) {
+                    remaining -= skipped
+                } else {
+                    input.readUnsignedByte()
+                    remaining--
+                }
+            }
+        }
+    }
+
+    @Throws(IOException::class)
+    override fun close() = socket.close()
+
+    companion object {
+        const val MAX_FRAME_WIDTH = 3840
+        const val MAX_FRAME_HEIGHT = 2160
+        private const val WM_NAME = 39
+        private const val WM_CLASS = 67
+        private const val WINDOW_VIEWABLE = 2
+        private const val GAME_WINDOW_CLASS = "PrisonArchitect.x86_64"
+
+        @JvmStatic
+        @Throws(IOException::class)
+        fun watchFrames(path: String): SteamX11Display? {
+            val monitor = SteamX11Display(path)
+            var enabled = false
+            try {
+                enabled = monitor.enableDamageEvents()
+                return if (enabled) monitor else null
+            } finally {
+                if (!enabled) monitor.close()
+            }
+        }
+
+        private fun request(opcode: Int, detail: Int, bytes: Int): ByteBuffer =
+            buffer(bytes).put(opcode.toByte()).put(detail.toByte()).putShort((bytes / 4).toShort())
+
+        private fun buffer(bytes: Int): ByteBuffer = ByteBuffer.allocate(bytes).order(ByteOrder.LITTLE_ENDIAN)
+
+        private fun wrap(data: ByteArray): ByteBuffer = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
+    }
+}

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Spanish (neutral Latin American). Most active testers write in Spanish, and the audience is
+     largely LatAm, so avoid Spain-only vocabulary: "PC" not "ordenador", "teléfono" not "móvil".
+     RimWorld's own Spanish calls pawns "colonos" — keep that so the wording matches the game. -->
+<resources>
+    <string name="editor_bg_set">Fondo</string>
+    <string name="editor_bg_clear">Sin fondo</string>
+    <string name="editor_add">Añadir</string>
+    <string name="editor_reset">Restablecer</string>
+    <string name="editor_done">Listo</string>
+    <string name="editor_delete">Eliminar elemento</string>
+    <string name="editor_reset_confirm">¿Restablecer todos los controles en pantalla al diseño predeterminado?</string>
+    <string name="gamepad_mapper_title">Asignación del control</string>
+    <string name="gamepad_mapper_instructions">Corrige un control con los botones cambiados. Pulsa Empezar y luego presiona el botón físico que quieras para cada acción.</string>
+    <string name="gamepad_mapper_start">Empezar</string>
+    <string name="gamepad_mapper_reset">Restablecer valores por defecto</string>
+    <string name="gamepad_mapper_reset_done">Asignación restablecida</string>
+    <string name="gamepad_mapper_step">Presiona el botón para:\n%1$s</string>
+    <string name="gamepad_mapper_done">Asignación guardada</string>
+    <string name="gamepad_mapper_dup">Ya está asignado: presiona otro botón</string>
+    <string-array name="gamepad_mapper_labels">
+        <item>A — Clic izquierdo</item>
+        <item>B — Escape</item>
+        <item>X — Clic derecho</item>
+        <item>Y — R (rotar)</item>
+        <item>LB — Alejar</item>
+        <item>RB — Acercar</item>
+        <item>Select — Mostrar/ocultar teclado</item>
+        <item>Start — Pausa (Space)</item>
+        <item>L3 — Shift</item>
+        <item>R3 — Mostrar/ocultar controles</item>
+    </string-array>
+</resources>

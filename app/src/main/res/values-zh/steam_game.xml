@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="steam_install_consent">同意并安装</string>
+    <string name="steam_first_install_terms">登录 Steam 后安装《监狱建筑师》和已拥有的 DLC。继续即表示同意 &lt;a href="https://legal.paradoxplaza.com/eula?locale=zh"&gt;Paradox 用户协议&lt;/a&gt;。</string>
+    <string name="steam_play">开始游戏</string>
+    <string name="steam_downloading">正在下载《监狱建筑师》… %1$d%%</string>
+    <string name="steam_preprocessing_archive">正在预处理 %1$s…</string>
+    <string name="steam_preparing_game">正在准备游戏…</string>
+    <string name="steam_ready">游戏已就绪。</string>
+    <string name="steam_desktop_download_game">Steam 正在下载《监狱建筑师》…</string>
+    <string name="steam_install_preparing">正在准备安装文件…</string>
+    <string name="steam_install_verifying">Steam 正在校验游戏文件…</string>
+    <string name="steam_install_writing">Steam 正在写入游戏文件…</string>
+    <string name="steam_install_writing_percent">正在写入游戏文件… %1$d%%</string>
+    <string name="steam_install_finishing">Steam 正在完成安装…</string>
+    <string name="steam_install_syncing_saves">正在同步 Steam 云存档…</string>
+    <string name="steam_background_install">正在后台安装《监狱建筑师》和已拥有的 DLC。</string>
+    <string name="steam_startup_elapsed">已等待 %1$s</string>
+    <string name="steam_first_game_start_hint">首次启动通常需要更长时间。</string>
+    <plurals name="steam_startup_minutes">
+        <item quantity="other">预计剩余约 %d 分钟</item>
+    </plurals>
+    <plurals name="steam_startup_seconds">
+        <item quantity="other">预计剩余约 %d 秒</item>
+    </plurals>
+    <string name="steam_desktop_shutting_down">正在退出 Steam…</string>
+    <string name="steam_desktop_starting">正在启动 Steam…</string>
+    <string name="steam_desktop_updating">正在下载 Steam 客户端… %1$s%%</string>
+    <string name="steam_desktop_extracting">正在安装 Steam 客户端…</string>
+    <string name="steam_desktop_game_starting">正在启动《监狱建筑师》…</string>
+    <string name="steam_desktop_retrying">Steam 意外退出，正在重试…</string>
+    <string name="steam_desktop_start_failed">无法启动 Steam。</string>
+    <string name="steam_desktop_keyboard">键盘</string>
+    <string name="steam_desktop_preparing">正在下载并校验 Steam 运行环境… %1$d%%</string>
+    <string name="steam_workshop_web">创意工坊</string>
+    <string name="steam_workshop_opening">正在打开 Steam 创意工坊…</string>
+    <string name="steam_workshop_back">返回</string>
+    <string name="steam_existing_files_preparing">正在准备现有游戏文件，请稍候…</string>
+    <string name="steam_game_controls">游戏设置</string>
+    <string name="steam_show_fps">显示 FPS</string>
+    <string name="steam_max_fps">最大 FPS</string>
+    <string name="steam_max_fps_value">最大 FPS（%1$d）</string>
+    <string name="steam_fps_value">%1$d FPS</string>
+    <string name="steam_hide_fps">隐藏 FPS</string>
+    <string name="steam_render_quality">画质</string>
+    <string name="steam_render_smooth">流畅</string>
+    <string name="steam_render_balanced">均衡</string>
+    <string name="steam_render_sharp">清晰</string>
+    <string name="steam_render_restart">画质将在下次启动游戏时生效。</string>
+    <string name="steam_drag_to_pan">切换为拖动平移地图</string>
+    <string name="steam_drag_to_build">切换为拖动建造</string>
+    <string name="steam_toggle_controls">显示或隐藏屏幕按键</string>
+    <string name="steam_edit_controls">编辑屏幕按键</string>
+    <string name="editor_opacity_applied">已将不透明度应用到所有控件</string>
+    <string name="editor_button">按钮</string>
+    <string name="editor_mouse_stick">鼠标摇杆（光标）</string>
+    <string name="editor_camera_stick">镜头摇杆（按键）</string>
+    <string name="editor_size">大小</string>
+    <string name="editor_opacity">不透明度</string>
+    <string name="editor_apply_opacity">将不透明度应用到所有控件</string>
+    <string name="editor_action">操作</string>
+    <string name="editor_label">标签</string>
+    <string name="editor_round">圆形按钮</string>
+    <string name="editor_toggle">按一次切换开关</string>
+    <string name="editor_sensitivity">灵敏度</string>
+    <string name="editor_up">上</string>
+    <string name="editor_right">右</string>
+    <string name="editor_down">下</string>
+    <string name="editor_left">左</string>
+    <string name="editor_slider_value">%1$s  %2$d%%</string>
+    <string name="steam_desktop_game_failed">无法启动游戏。</string>
+</resources>

@@ -1,0 +1,154 @@
+package com.youfeng.pabox.input
+
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.view.MotionEvent
+import kotlin.math.abs
+
+/** A tappable binding that can act as a hold or a toggle. */
+class ButtonElement(view: InputControlsView, description: ControlElementDescription) : ControlElement(view, description) {
+    enum class Shape { RECT, CIRCLE }
+
+    var shape = if ("CIRCLE".equals(description.shape, ignoreCase = true)) Shape.CIRCLE else Shape.RECT
+    private var label = description.text.orEmpty()
+    private var icon = description.icon?.takeIf { it.isNotEmpty() }
+    var text: String?
+        get() = label
+        set(value) {
+            val next = value.orEmpty()
+            if (next != label) icon = null
+            label = next
+        }
+    var isToggle = description.isToggle
+        set(value) {
+            reset()
+            field = value
+        }
+    var binding = Binding.fromName(description.bindings?.firstOrNull(), Binding.MOUSE_LEFT)
+        set(value) {
+            reset()
+            field = value
+        }
+
+    private var pointerId = -1
+    private var toggledOn = false
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val rect = RectF()
+    private val iconRect = RectF()
+
+    private fun halfWidth(): Float = dp(if (shape == Shape.RECT) 60f else 46f) * scale
+    private fun halfHeight(): Float = dp(if (shape == Shape.RECT) 33f else 46f) * scale
+
+    override fun isPointOver(x: Float, y: Float): Boolean {
+        val dx = x - centerX()
+        val dy = y - centerY()
+        val slop = dp(12f)
+        if (shape == Shape.CIRCLE) {
+            val radius = halfWidth() + slop
+            return dx * dx + dy * dy <= radius * radius
+        }
+        return abs(dx) <= halfWidth() + slop && abs(dy) <= halfHeight() + slop
+    }
+
+    override fun handleTouch(event: MotionEvent): Boolean {
+        val index = event.actionIndex
+        val id = event.getPointerId(index)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                if (pointerId >= 0 || !isPointOver(event.getX(index), event.getY(index))) return false
+                pointerId = id
+                view.maybeHaptic()
+                if (isToggle) {
+                    toggledOn = !toggledOn
+                    view.inject(binding, toggledOn)
+                } else {
+                    view.inject(binding, true)
+                }
+                view.invalidate()
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
+                val cancel = event.actionMasked == MotionEvent.ACTION_CANCEL
+                if (!cancel && id != pointerId) return false
+                clearStalePointer()
+                view.invalidate()
+                return !cancel
+            }
+        }
+        return false
+    }
+
+    override fun reset() {
+        clearStalePointer()
+        if (isToggle && toggledOn) {
+            view.inject(binding, false)
+            toggledOn = false
+        }
+    }
+
+    /** Release a stale hold and keep an intentional toggle latch across gestures. */
+    override fun clearStalePointer() {
+        if (pointerId >= 0 && !isToggle) view.inject(binding, false)
+        pointerId = -1
+    }
+
+    override fun draw(canvas: Canvas) {
+        val cx = centerX()
+        val cy = centerY()
+        val halfWidth = halfWidth()
+        val halfHeight = halfHeight()
+        val active = pointerId >= 0 || (isToggle && toggledOn)
+        val fillAlpha = if (active) minOf(255, alpha + 60) else (alpha * 0.35f).toInt()
+        fill.color = WHITE or (fillAlpha shl 24)
+        stroke.color = if (highlighted) view.selectionColor else WHITE or (minOf(255, alpha + 40) shl 24)
+        stroke.strokeWidth = dp(if (highlighted) 3f else 2f)
+
+        if (shape == Shape.CIRCLE) {
+            canvas.drawCircle(cx, cy, halfWidth, fill)
+            canvas.drawCircle(cx, cy, halfWidth, stroke)
+        } else {
+            rect.set(cx - halfWidth, cy - halfHeight, cx + halfWidth, cy + halfHeight)
+            val radius = dp(10f) * scale
+            canvas.drawRoundRect(rect, radius, radius, fill)
+            canvas.drawRoundRect(rect, radius, radius, stroke)
+        }
+
+        val bitmap = icon?.let { ControlIcons.get(view.context, it) }
+        val labelAlpha = minOf(255, alpha + 75)
+        if (bitmap != null) {
+            iconPaint.alpha = labelAlpha
+            val half = minOf(halfWidth, halfHeight) * 0.62f
+            iconRect.set(cx - half, cy - half, cx + half, cy + half)
+            canvas.drawBitmap(bitmap, null, iconRect, iconPaint)
+        } else if (label.isNotEmpty()) {
+            textPaint.color = WHITE or (labelAlpha shl 24)
+            textPaint.textSize = minOf(halfHeight, halfWidth) * 0.7f
+            val maximumWidth = halfWidth * if (shape == Shape.CIRCLE) 1.4f else 1.7f
+            val labelWidth = textPaint.measureText(label)
+            if (labelWidth > maximumWidth && labelWidth > 0) {
+                textPaint.textSize *= maximumWidth / labelWidth
+            }
+            val baseline = cy - (textPaint.descent() + textPaint.ascent()) / 2f
+            canvas.drawText(label, cx, baseline, textPaint)
+        }
+    }
+
+    override fun describe() = baseDescribe(ControlElementDescription().also {
+        it.type = "BUTTON"
+        it.shape = shape.name
+        it.text = label
+        it.icon = icon
+        it.isToggle = isToggle
+        it.bindings = arrayOf(binding.name)
+    })
+
+    override fun editorLabel(): String = "Button: " + label.ifEmpty { binding.label }
+
+    companion object {
+        private const val WHITE = 0x00FFFFFF
+    }
+}

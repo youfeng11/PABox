@@ -1,0 +1,33 @@
+# PABox
+
+PABox 是一款基于 Box64 的安卓启动器，可在 ARM64 设备上本地运行 Steam Linux 版《监狱建筑师》，支持已拥有的 DLC、创意工坊订阅、触屏和手柄操作。
+
+## 安装与游玩
+
+1. 安装 APK，打开 PABox，点击 **同意并安装**。
+2. 登录已拥有《监狱建筑师》的 Steam 账号，按 Steam 提示完成验证。
+3. Steam 会安装 Linux 版游戏和账号已拥有的 DLC。首次安装完成后可直接进入游戏。此后打开 PABox 会先显示首页并预启动 Steam，点击 **开始游戏** 即可进入。
+
+如果设备上已有游戏文件，Steam 会先校验并复用匹配的文件，再下载缺少的内容。下载界面会分别显示准备、校验、下载和安装文件的状态。安装可以在后台继续进行。
+
+首次启动需要准备 Linux 运行环境，通常耗时更长。PABox 会用预设的 SHA-256 校验值验证运行环境文件。托管在 GitHub 上的公开运行组件可通过 gh-proxy.com 下载，镜像不可用时会切换到 GitHub Release API。
+
+## 创意工坊与操作
+
+可在首页或游戏自带的模组页面打开 **创意工坊**，使用容器中同一个 Steam 会话。PABox 内置工坊加速，为 Steam 社区和工坊资源选择连接线路。需要 HTTPS 转发时，临时证书只在 Steam 容器中生效。
+
+PABox 默认使用 SimpleFPEWrapper 兼容旧版 OpenGL，由 MobileGlues 通过设备的 OpenGL ES 驱动渲染。ANGLE 已禁用，游戏画面通过共享 GPU 缓冲区直接呈现。需要兼容回退时使用 Mesa 软件渲染。应用提供触屏和手柄映射、三档画质和可选的 FPS 显示。
+
+PABox 需要 Android 11 或更高版本，以及 ARM64 设备。Steam 在应用私有的 Linux 运行环境中管理登录、存档、订阅和 DLC。APK 提供启动器及其组件，游戏文件由 Steam 提供。
+
+## 许可证
+
+本项目采用 GPL-3.0 许可证。[许可证全文](LICENSE) · [第三方声明](NOTICE)
+
+## 致谢
+
+PABox 基于 udarmolota 和贡献者开发的 [PriDroid](https://github.com/udarmolota/pridroid)。
+
+感谢 [RimDroid](https://github.com/udarmolota/rimdroid)、[Zomdroid](https://github.com/udarmolota/zomdroid)、[Winlator](https://github.com/brunodev85/winlator)、[Box64](https://github.com/ptitSeb/box64)、[PRoot](https://github.com/termux/proot)、[X.Org](https://www.x.org/wiki/)、[NG-GL4ES](https://github.com/udarmolota/NG-GL4ES)、[GL4ES](https://github.com/ptitSeb/gl4es)、[glibc-worker](https://github.com/Eurya0x13/glibc-worker)、[MobileGlues](https://github.com/MobileGL-Dev/MobileGlues)、[SimpleFPEWrapper](https://github.com/MobileGL-Dev/SimpleFPEWrapper)、[Mesa](https://gitlab.freedesktop.org/mesa/mesa)、[VirGL](https://gitlab.freedesktop.org/virgl/virglrenderer) 和 [Prison Architect Android Mod](https://github.com/youfeng11/PrisonArchitectAndroidMod) 的贡献者。版权及许可证见 [NOTICE](NOTICE)。
+
+PABox 由独立开发者维护，与 Valve、Paradox Interactive 或 Introversion Software 无隶属关系。

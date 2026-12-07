@@ -1,0 +1,110 @@
+package com.youfeng.pabox
+
+import android.content.Context
+import android.util.Log
+import java.io.IOException
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
+
+/** Starts the shared Steam client without an Activity and hands it to the desktop on request. */
+internal object SteamPrelaunch {
+    val containerLock = ReentrantLock()
+
+    class Running(val session: SteamDesktopSession, val process: Process)
+
+    private class Attempt(val config: SteamDesktopConfig) {
+        @Volatile var cancelled = false
+        @Volatile var session: SteamDesktopSession? = null
+        var process: Process? = null // Guarded by containerLock.
+
+        fun cancel() {
+            cancelled = true
+            session?.close()
+        }
+    }
+
+    @Volatile private var pending: Attempt? = null
+    @Volatile private var launcherStopped = false
+
+    @Synchronized
+    fun start(context: Context, config: SteamDesktopConfig) {
+        if (pending != null || containerLock.isLocked) return
+        val attempt = Attempt(config)
+        pending = attempt
+        val app = context.applicationContext
+        Thread({
+            containerLock.withLock {
+                if (attempt.cancelled) return@withLock
+                try {
+                    val session = SteamDesktopSession.prepare(
+                        app, SteamDesktopSession.Mode.IDLE, { attempt.cancelled }, { _, _ -> }, {},
+                    )
+                    attempt.session = session
+                    session.configureDesktop()
+                    val worker = SteamDesktopSession.prepareDirectGraphics(app)
+                    attempt.process = session.start(config, worker) {}
+                    if (launcherStopped && !attempt.cancelled) session.prepareForShutdown()
+                    Log.i(TAG, "Steam prelaunch started at ${config.screenWidth}x${config.screenHeight}")
+                } catch (failure: IOException) {
+                    if (!attempt.cancelled) Log.w(TAG, "Steam prelaunch failed", failure)
+                    attempt.cancel()
+                } catch (_: InterruptedException) {
+                    attempt.cancel()
+                    Thread.currentThread().interrupt()
+                }
+            }
+        }, "steam-prelaunch").start()
+    }
+
+    fun setLauncherStopped(stopped: Boolean) {
+        launcherStopped = stopped
+        val session = pending?.session ?: return
+        if (stopped) session.prepareForShutdown() else session.releasePreparedShutdown()
+    }
+
+    /** Call with containerLock held so no replacement can start until an unused client has exited. */
+    fun claim(config: SteamDesktopConfig): Running? {
+        val attempt = takePending() ?: return null
+        val session = attempt.session
+        val process = attempt.process
+        if (!attempt.cancelled && session != null && process?.isAlive == true && attempt.config == config) {
+            session.releasePreparedShutdown()
+            Log.i(TAG, "Joined prelaunched Steam")
+            return Running(session, process)
+        }
+        if (process?.isAlive == true && attempt.config != config) {
+            Log.d(TAG, "Steam prelaunch viewport changed from ${attempt.config.screenWidth}x${attempt.config.screenHeight}" +
+                " to ${config.screenWidth}x${config.screenHeight}")
+        }
+        attempt.cancel()
+        session?.awaitShutdown()
+        return null
+    }
+
+    @Synchronized
+    private fun takePending(): Attempt? = pending.also { pending = null }
+
+    @Synchronized
+    fun cancel(): Boolean {
+        val attempt = pending ?: return false
+        attempt.cancel()
+        return true
+    }
+
+    /** Call with containerLock held after cancel. */
+    fun drainCancelled() {
+        val attempt = synchronized(this) {
+            pending?.takeIf { it.cancelled }?.also { pending = null }
+        }
+        attempt?.session?.awaitShutdown()
+    }
+
+    fun closeFromLauncher() {
+        if (!cancel()) return
+        Thread({
+            containerLock.withLock { drainCancelled() }
+        }, "steam-prelaunch-exit").start()
+    }
+
+    private const val TAG = "SteamPrelaunch"
+}

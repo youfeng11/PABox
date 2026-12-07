@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="launcher_github_summary">项目源代码</string>
+    <string name="launcher_github_open_error">没有可打开 GitHub 链接的应用。</string>
+    <string name="steam_game_title">监狱建筑师</string>
+    <string name="steam_linux_platform">Steam Linux</string>
+    <string name="steam_workshop_summary">浏览和订阅模组</string>
+    <string name="steam_wait">请耐心等待。</string>
+    <string name="steam_settings_input">操作</string>
+    <string name="steam_settings_display">显示</string>
+    <string name="editor_move_menu">拖动编辑菜单</string>
+    <string name="editor_more">更多编辑选项</string>
+    <string name="editor_preview_hint">点按或拖动控件，长按进行编辑。</string>
+    <string name="editor_bg_set">选择背景</string>
+    <string name="editor_bg_clear">移除背景</string>
+    <string name="editor_add">添加</string>
+    <string name="editor_reset">重置</string>
+    <string name="editor_done">完成</string>
+    <string name="editor_delete">删除控件</string>
+    <string name="editor_reset_confirm">将所有屏幕按键恢复为默认布局？</string>
+    <string name="gamepad_mapper_title">手柄映射</string>
+    <string name="gamepad_mapper_instructions">解决手柄按键位置不匹配的问题。点击开始后，按提示依次按下对应的实体按键。</string>
+    <string name="gamepad_mapper_start">开始</string>
+    <string name="gamepad_mapper_reset">恢复默认</string>
+    <string name="gamepad_mapper_reset_done">已恢复默认映射</string>
+    <string name="gamepad_mapper_step">请按下对应的实体按钮：\n%1$s</string>
+    <string name="gamepad_mapper_done">已保存手柄映射</string>
+    <string name="gamepad_mapper_dup">这个按键已分配，请按另一个按键</string>
+    <string name="gamepad_mapper_progress">第 %1$d 个，共 %2$d 个</string>
+    <string-array name="gamepad_mapper_labels">
+        <item>A · 左键点击</item>
+        <item>B · 返回（Esc）</item>
+        <item>X · 右键点击</item>
+        <item>Y · 旋转（R）</item>
+        <item>LB · 缩小</item>
+        <item>RB · 放大</item>
+        <item>Select · 显示或隐藏键盘</item>
+        <item>Start · 暂停（空格）</item>
+        <item>L3 · Shift</item>
+        <item>R3 · 显示或隐藏屏幕按键</item>
+    </string-array>
+</resources>

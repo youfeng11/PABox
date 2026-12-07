@@ -1,0 +1,457 @@
+package com.youfeng.pabox.input
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.util.Log
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
+import com.youfeng.pabox.InstanceSettings
+import com.youfeng.pabox.LauncherPreferences
+import com.youfeng.pabox.R
+import kotlin.math.abs
+
+/** Routes touch to the control layout and lets the editor select and position the same elements. */
+class InputControlsView @JvmOverloads constructor(
+    context: Context,
+    private val renderScale: Float,
+    private val instanceName: String? = null
+) : View(context) {
+    interface InputSink {
+        fun move(x: Int, y: Int)
+        fun binding(binding: Binding, pressed: Boolean, x: Int, y: Int)
+        fun tap(binding: Binding, x: Int, y: Int)
+        fun toggleKeyboard()
+    }
+
+    fun interface EditorListener {
+        fun onElementSelected(element: ControlElement?)
+    }
+
+    val elements = mutableListOf<ControlElement>()
+    internal val selectionColor = context.getColor(R.color.pabox_editor_selection)
+    private val density = resources.displayMetrics.density
+    private var inputSink: InputSink? = null
+    private var outputWidth = 0
+    private var outputHeight = 0
+    private var gameLeft = 0
+    private var gameTop = 0
+    private var gameWidth = 0
+    private var gameHeight = 0
+
+    private var cursorX = -1f
+    private var cursorY = -1f
+    private var lastCursorMovement = 0L
+    private var cursorVisible = false
+    private val hideIdleCursor = Runnable(::hideCursorIfIdle)
+    private var controlsHidden = false
+
+    private var editMode = false
+    private var selectedElement: ControlElement? = null
+    private var dragging: ControlElement? = null
+    private var lastTouchX = 0f
+    private var lastTouchY = 0f
+    private var editDownX = 0f
+    private var editDownY = 0f
+    private var editDownTime = 0L
+    private var editMoved = false
+    private var editorListener: EditorListener? = null
+    private val ui = Handler(Looper.getMainLooper())
+
+    private val cursorFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xFFFFFFFF.toInt()
+        alpha = 150
+    }
+    private val cursorStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f * density
+        color = 0xC0000000.toInt()
+    }
+    private val hapticEnabled: Boolean
+
+    init {
+        isFocusable = false
+        loadFromPrefsOrDefault()
+        hapticEnabled = if (instanceName != null) {
+            InstanceSettings(instanceName).isHapticFeedback()
+        } else {
+            LauncherPreferences.getSingleton()?.isHapticFeedback() == true
+        }
+    }
+
+    fun setInputSink(sink: InputSink?) {
+        inputSink = sink
+    }
+
+    fun maybeHaptic() {
+        if (!hapticEnabled) return
+        try {
+            val vibrator = if (Build.VERSION.SDK_INT >= 31) {
+                context.getSystemService(VibratorManager::class.java)?.defaultVibrator
+            } else {
+                context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator?
+            }
+            if (vibrator == null || !vibrator.hasVibrator()) {
+                hapticFallback()
+                return
+            }
+            vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
+        } catch (_: Throwable) {
+            runCatching { hapticFallback() }
+        }
+    }
+
+    private fun hapticFallback() = performHapticFeedback(
+        HapticFeedbackConstants.VIRTUAL_KEY, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
+    )
+
+    fun toggleControlsHidden() = setControlsHidden(!controlsHidden)
+
+    fun setControlsHidden(hidden: Boolean) {
+        if (controlsHidden == hidden) return
+        controlsHidden = hidden
+        resetAll()
+        invalidate()
+    }
+
+    private fun isControlsToggle(element: ControlElement): Boolean =
+        element is ButtonElement && element.binding == Binding.TOGGLE_CONTROLS
+
+    fun density(): Float = density
+
+    override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
+        if (cursorX < 0f) {
+            cursorX = width / 2f
+            cursorY = height / 2f
+        }
+    }
+
+    /** The game's position and size within the input overlay, in screen pixels. */
+    fun setGameRect(left: Int, top: Int, width: Int, height: Int) {
+        gameLeft = left
+        gameTop = top
+        gameWidth = width
+        gameHeight = height
+        if (cursorX < 0f && width > 0) {
+            cursorX = left + width / 2f
+            cursorY = top + height / 2f
+        }
+    }
+
+    fun setGameRect(left: Int, top: Int, width: Int, height: Int, outputWidth: Int, outputHeight: Int) {
+        setGameRect(left, top, width, height)
+        this.outputWidth = outputWidth
+        this.outputHeight = outputHeight
+    }
+
+    private fun gameX(): Int = gameCoordinate(cursorX, gameLeft, gameWidth, outputWidth)
+    private fun gameY(): Int = gameCoordinate(cursorY, gameTop, gameHeight, outputHeight)
+
+    private fun gameCoordinate(cursor: Float, offset: Int, gameSize: Int, outputSize: Int): Int {
+        if (gameSize > 0 && outputSize > 0) {
+            return ((cursor - offset) * outputSize / gameSize).toInt().coerceIn(0, outputSize - 1)
+        }
+        if (gameSize <= 0) return (cursor * renderScale).toInt()
+        val maximum = maxOf(1, Math.round(gameSize * renderScale)) - 1
+        return Math.round((cursor - offset) * renderScale).coerceIn(0, maximum)
+    }
+
+    fun moveCursorBy(dx: Float, dy: Float) = moveCursorTo(cursorX + dx, cursorY + dy)
+
+    fun moveCursorTo(x: Float, y: Float, showCursor: Boolean = true) {
+        if (!showCursor) hideCursor()
+        val minX = if (gameWidth > 0) gameLeft else 0
+        val maxX = if (gameWidth > 0) gameLeft + gameWidth - 1 else width - 1
+        val minY = if (gameHeight > 0) gameTop else 0
+        val maxY = if (gameHeight > 0) gameTop + gameHeight - 1 else height - 1
+        val nextX = maxOf(minX.toFloat(), minOf(maxX.toFloat(), x))
+        val nextY = maxOf(minY.toFloat(), minOf(maxY.toFloat(), y))
+        if (nextX != cursorX || nextY != cursorY) {
+            cursorX = nextX
+            cursorY = nextY
+            if (showCursor) revealCursor()
+        }
+        inputSink?.move(gameX(), gameY())
+    }
+
+    internal fun revealCursor() {
+        lastCursorMovement = SystemClock.uptimeMillis()
+        if (!cursorVisible) {
+            cursorVisible = true
+            postDelayed(hideIdleCursor, CURSOR_IDLE_MILLIS)
+        }
+        invalidate()
+    }
+
+    private fun hideCursorIfIdle() {
+        val remaining = CURSOR_IDLE_MILLIS - (SystemClock.uptimeMillis() - lastCursorMovement)
+        if (remaining > 0) {
+            postDelayed(hideIdleCursor, remaining)
+        } else {
+            hideCursor()
+        }
+    }
+
+    internal fun hideCursor() {
+        if (!cursorVisible) return
+        removeCallbacks(hideIdleCursor)
+        cursorVisible = false
+        invalidate()
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(hideIdleCursor)
+        cursorVisible = false
+        super.onDetachedFromWindow()
+    }
+
+    fun inject(binding: Binding?, pressed: Boolean) {
+        if (binding == null) return
+        if (binding.kind == Binding.Kind.SPECIAL) {
+            if (pressed && binding == Binding.TOGGLE_CONTROLS) toggleControlsHidden()
+            else if (pressed && binding == Binding.TOGGLE_KEYBOARD) inputSink?.toggleKeyboard()
+            return
+        }
+        inputSink?.binding(binding, pressed, gameX(), gameY())
+    }
+
+    fun tapCursor(binding: Binding) {
+        val sink = inputSink
+        if (sink != null && binding.kind != Binding.Kind.SPECIAL) {
+            sink.tap(binding, gameX(), gameY())
+            return
+        }
+        inject(binding, true)
+        ui.postDelayed({ inject(binding, false) }, 50)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (editMode) {
+            handleEditTouch(event)
+            return true
+        }
+        val action = event.actionMasked
+        val down = action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN
+        if (action == MotionEvent.ACTION_DOWN) elements.forEach(ControlElement::clearStalePointer)
+        var consumed = false
+        for (element in elements) {
+            if (controlsHidden && !isControlsToggle(element)) continue
+            if (element.handleTouch(event)) {
+                consumed = true
+                if (down) break
+            }
+        }
+        return consumed
+    }
+
+    fun resetAll() = elements.forEach(ControlElement::reset)
+
+    override fun onDraw(canvas: Canvas) {
+        for (element in elements) {
+            if (!editMode && controlsHidden && !isControlsToggle(element)) continue
+            element.draw(canvas)
+        }
+        if (!editMode && cursorVisible) drawCursor(canvas)
+    }
+
+    private fun drawCursor(canvas: Canvas) {
+        val width = 17 * density / 1.5f
+        val height = 25 * density / 1.5f
+        val path = Path().apply {
+            moveTo(cursorX, cursorY)
+            lineTo(cursorX + width, cursorY + height * 0.85f)
+            lineTo(cursorX + width * 0.55f, cursorY + height - width * 0.28f)
+            lineTo(cursorX + width * 0.15f, cursorY + height)
+            close()
+        }
+        canvas.drawPath(path, cursorStroke)
+        canvas.drawPath(path, cursorFill)
+    }
+
+    fun applyAlphaToAll(alpha: Int) {
+        elements.forEach { it.alpha = alpha }
+        invalidate()
+    }
+
+    fun setEditMode(edit: Boolean, listener: EditorListener?) {
+        editMode = edit
+        editorListener = listener
+        if (edit) {
+            resetAll()
+        } else {
+            selectedElement = null
+            dragging = null
+        }
+        invalidate()
+    }
+
+    fun isEditMode(): Boolean = editMode
+    fun getSelected(): ControlElement? = selectedElement
+
+    private fun handleEditTouch(event: MotionEvent) {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val x = event.x
+                val y = event.y
+                lastTouchX = x
+                lastTouchY = y
+                editDownX = x
+                editDownY = y
+                editDownTime = System.currentTimeMillis()
+                editMoved = false
+                val hit = elements.asReversed().firstOrNull { it.isPointOver(x, y) }
+                highlightSelection(hit)
+                if (hit == null) editorListener?.onElementSelected(null)
+                dragging = hit
+                invalidate()
+            }
+            MotionEvent.ACTION_MOVE -> dragging?.let { element ->
+                val x = event.x
+                val y = event.y
+                if (abs(x - editDownX) + abs(y - editDownY) > 10 * density) editMoved = true
+                element.moveCenterPx(x - lastTouchX, y - lastTouchY)
+                lastTouchX = x
+                lastTouchY = y
+                invalidate()
+            }
+            MotionEvent.ACTION_UP -> {
+                val selected = selectedElement
+                if (dragging != null && !editMoved && selected != null &&
+                    System.currentTimeMillis() - editDownTime >= EDIT_PANEL_TAP_MS
+                ) editorListener?.onElementSelected(selected)
+                dragging = null
+            }
+            MotionEvent.ACTION_CANCEL -> dragging = null
+        }
+    }
+
+    private fun highlightSelection(element: ControlElement?) {
+        selectedElement?.highlighted = false
+        selectedElement = element
+        element?.highlighted = true
+    }
+
+    private fun select(element: ControlElement?) {
+        highlightSelection(element)
+        editorListener?.onElementSelected(element)
+        invalidate()
+    }
+
+    fun addElement(description: ControlElementDescription?) {
+        val element = create(description) ?: return
+        elements.add(element)
+        select(element)
+        invalidate()
+    }
+
+    fun removeSelected() {
+        val element = selectedElement ?: return
+        element.reset()
+        elements.remove(element)
+        select(null)
+        invalidate()
+    }
+
+    private fun create(description: ControlElementDescription?): ControlElement? {
+        val type = description?.type ?: return null
+        return when (type) {
+            "BUTTON" -> ButtonElement(this, description)
+            "MOUSE_STICK" -> MouseStickElement(this, description)
+            "WASD_STICK" -> WasdStickElement(this, description)
+            else -> {
+                Log.w(TAG, "unknown element type: $type")
+                null
+            }
+        }
+    }
+
+    private fun applyDescriptions(descriptions: List<ControlElementDescription?>) {
+        resetAll()
+        elements.clear()
+        descriptions.mapNotNullTo(elements, ::create)
+        select(null)
+        invalidate()
+    }
+
+    private fun parse(json: String): List<ControlElementDescription?>? = try {
+        GSON.fromJson(json, LAYOUT_TYPE)
+    } catch (error: Exception) {
+        Log.w(TAG, "parse layout failed: ${error.message}")
+        null
+    }
+
+    fun loadFromPrefsOrDefault() {
+        val json = if (instanceName != null) {
+            InstanceSettings(instanceName).getControlsJson()
+        } else {
+            LauncherPreferences.getSingleton()?.getControlsJson()
+        }
+        val saved = json?.let(::parse)
+        val descriptions = if (saved.isNullOrEmpty()) readDefaultAsset() else saved.also(::addDefaultIcons)
+        applyDescriptions(descriptions)
+    }
+
+    /** Restore icons to older layouts when both the original button label and binding still match. */
+    private fun addDefaultIcons(descriptions: List<ControlElementDescription?>) {
+        val icons = mutableMapOf<String, String>()
+        for (description in readDefaultAsset()) {
+            val key = description?.let(::buttonIconKey) ?: continue
+            val icon = description.icon ?: continue
+            icons[key] = icon
+        }
+        for (description in descriptions) {
+            if (description == null || description.icon != null) continue
+            val key = buttonIconKey(description) ?: continue
+            description.icon = icons[key]
+        }
+    }
+
+    private fun buttonIconKey(description: ControlElementDescription): String? {
+        val label = description.text ?: return null
+        val bindings = description.bindings ?: return null
+        if (description.type != "BUTTON" || bindings.isEmpty()) return null
+        return "$label|${bindings[0]}"
+    }
+
+    fun loadDefault() = applyDescriptions(readDefaultAsset())
+
+    private fun readDefaultAsset(): List<ControlElementDescription?> = try {
+        context.assets.open(DEFAULT_ASSET).bufferedReader().use { input ->
+            parse(input.readText()).orEmpty()
+        }
+    } catch (error: Exception) {
+        Log.e(TAG, "default asset read failed: ${error.message}")
+        emptyList()
+    }
+
+    fun toJson(): String = GSON.toJson(elements.map(ControlElement::describe))
+
+    fun saveToPrefs() {
+        if (instanceName != null) {
+            InstanceSettings(instanceName).setControlsJson(toJson())
+        } else {
+            LauncherPreferences.getSingleton()?.setControlsJson(toJson())
+        }
+    }
+
+    companion object {
+        const val DEFAULT_ASSET = "default_controls.json"
+        private const val TAG = "PriDroid/Controls"
+        private const val CURSOR_IDLE_MILLIS = 3000L
+        private const val EDIT_PANEL_TAP_MS = 350L
+        private val GSON = Gson()
+        private val LAYOUT_TYPE = object : TypeToken<ArrayList<ControlElementDescription?>>() {}.type
+    }
+}

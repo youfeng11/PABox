@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="launcher_github" translatable="false">GitHub</string>
+    <string name="launcher_github_summary">Project source code</string>
+    <string name="launcher_github_open_error">No app can open the GitHub link.</string>
+    <string name="steam_game_title">Prison Architect</string>
+    <string name="steam_linux_platform">Steam Linux</string>
+    <string name="steam_workshop_summary">Browse and subscribe to mods</string>
+    <string name="steam_wait">Please wait.</string>
+    <string name="steam_settings_input">Controls</string>
+    <string name="steam_settings_display">Display</string>
+    <string name="editor_move_menu">Drag editing menu</string>
+    <string name="editor_more">More editing options</string>
+    <string name="editor_preview_hint">Tap or drag a control. Hold it to edit.</string>
+    <string name="gamepad_mapper_progress">Button %1$d of %2$d</string>
+    <color name='pabox_editor_selection'>#FFBC78</color>
+</resources>

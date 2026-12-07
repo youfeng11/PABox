@@ -1,0 +1,101 @@
+diff --git a/SimpleFPEWrapper/fpe/fpe_shadergen.cpp b/SimpleFPEWrapper/fpe/fpe_shadergen.cpp
+index 8432f68..15b9adc 100644
+--- a/SimpleFPEWrapper/fpe/fpe_shadergen.cpp
++++ b/SimpleFPEWrapper/fpe/fpe_shadergen.cpp
+@@ -2023,6 +2023,24 @@ void add_fs_body(const fixed_function_state_t& state, scratch_t& scratch, std::s
+     for (int i = 0; i < MAX_TEX; ++i) {
+         if (active_texture_target(state, i) == texture_target_kind_t::none) continue;
+ 
++        // In fixed-function texture environments, an alpha-only texture
++        // changes the fragment alpha and leaves the incoming vertex RGB intact.
++        if (state.fpe_bools.texture_alpha_only[i]) {
++            switch (state.texture_env_mode[i]) {
++            case GL_REPLACE:
++                fs += std::format("    color.a = texcolor{}.a;\n", i);
++                continue;
++            case GL_MODULATE:
++            case GL_BLEND:
++            case GL_ADD:
++                fs += std::format("    color.a *= texcolor{}.a;\n", i);
++                continue;
++            case GL_DECAL:
++            case GL_COMBINE:
++                break;
++            }
++        }
++
+         switch (state.texture_env_mode[i]) {
+         case GL_REPLACE:
+             fs += std::format("    color = texcolor{};\n", i);
+diff --git a/SimpleFPEWrapper/fpe/glstate.cpp b/SimpleFPEWrapper/fpe/glstate.cpp
+index 8ce7674..98f127d 100644
+--- a/SimpleFPEWrapper/fpe/glstate.cpp
++++ b/SimpleFPEWrapper/fpe/glstate.cpp
+@@ -452,6 +452,17 @@ program_key_t glstate_t::program_hash(const vertex_pointer_array_t& va) {
+     // normalization just to build the shader-program key.
+     resync_texture_shadow_sample();
+     resync_texture_lod_bias();
++    for (int i = 0; i < MAX_TEX; ++i) {
++        GLenum target = GL_NONE;
++        switch (active_texture_target(fpe_state, i)) {
++        case texture_target_kind_t::tex2d: target = GL_TEXTURE_2D; break;
++        case texture_target_kind_t::tex3d: target = GL_TEXTURE_3D; break;
++        case texture_target_kind_t::cube: target = GL_TEXTURE_CUBE_MAP; break;
++        case texture_target_kind_t::none: break;
++        }
++        fpe_state.fpe_bools.texture_alpha_only[i] = target != GL_NONE &&
++                sfpewTextureHasOnlyAlpha(sfpewLogicalTextureBindingForUnit(GL_TEXTURE0 + i, target), target);
++    }
+     const auto& sizes = fpe_state.fpe_draw.current_data.sizes;
+ 
+     // Canonical parameter values: a parameter the generator does not read under
+diff --git a/SimpleFPEWrapper/fpe/types.h b/SimpleFPEWrapper/fpe/types.h
+index 36d8190..a4fc1b5 100644
+--- a/SimpleFPEWrapper/fpe/types.h
++++ b/SimpleFPEWrapper/fpe/types.h
+@@ -252,6 +252,7 @@ struct fixed_function_bool_t {      // glEnable/glDisable
+     // Derived from per-texture-object state at the top of program_hash()
+     // (glstate.cpp) - see resync_texture_shadow_sample().
+     bool texture_shadow_sample[MAX_TEX] = {false};
++    bool texture_alpha_only[MAX_TEX] = {false};
+     // Unit i samples with a nonzero LOD bias (the texture-env bias plus, on
+     // GLES backends, the bound object's own). Only such a unit passes a bias
+     // to texture(): on Mali a plain lookup of an unmodified varying fuses the
+diff --git a/SimpleFPEWrapper/init.h b/SimpleFPEWrapper/init.h
+index 02925ff..1782bc2 100644
+--- a/SimpleFPEWrapper/init.h
++++ b/SimpleFPEWrapper/init.h
+@@ -208,6 +208,7 @@ void sfpewRememberTextureSize(GLuint texture, GLsizei width, GLsizei height);
+ // Drops texture's cached size/level metadata (texture_image.cpp's
+ // texture_metadata_cache_t). Called from glDeleteTextures (texture_binding.cpp).
+ void sfpewForgetTextureMetadata(GLuint texture);
++bool sfpewTextureHasOnlyAlpha(GLuint texture, GLenum target);
+ // GL_ARB_depth_texture's GL_DEPTH_TEXTURE_MODE swizzle (texture_image.cpp); a
+ // no-op unless `texture`'s current level-0 internalformat is a depth one.
+ void sfpewApplyDepthTextureModeSwizzle(GLenum target, GLuint texture);
+diff --git a/SimpleFPEWrapper/texture_image.cpp b/SimpleFPEWrapper/texture_image.cpp
+index 677e507..15125af 100644
+--- a/SimpleFPEWrapper/texture_image.cpp
++++ b/SimpleFPEWrapper/texture_image.cpp
+@@ -347,6 +347,21 @@ bool takeWrapperSwizzle(GLuint texture, GLenum target) {
+ }
+ } // namespace
+ 
++bool sfpewTextureHasOnlyAlpha(GLuint texture, GLenum target) {
++    const auto *level = texture ? findTextureLevel(texture, target, 0) : nullptr;
++    if (!level) return false;
++    switch (level->internal_format) {
++    case GL_ALPHA:
++    case GL_ALPHA4:
++    case GL_ALPHA8:
++    case GL_ALPHA12:
++    case GL_ALPHA16:
++        return true;
++    default:
++        return false;
++    }
++}
++
+ void sfpewRememberTextureSize(GLuint texture, GLsizei width, GLsizei height) {
+     if (texture != 0) textureMetadata().sizes[texture] = {width, height};
+ }

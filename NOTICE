@@ -1,0 +1,127 @@
+PABox
+Copyright (c) 2026 udarmolota
+
+PABox is derived from PriDroid by udarmolota and contributors.
+https://github.com/udarmolota/pridroid
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version. See the LICENSE file for the full GPL-3.0 text.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+PABox does NOT include or distribute Prison Architect or any of its assets.
+Prison Architect is a proprietary game published by Paradox Interactive and
+originally developed by Introversion Software; users supply their own copy of
+the x86_64 Linux build. PABox only translates and launches that copy. This
+project is not affiliated with, endorsed by or connected to either company.
+The launcher displays the official Steam header from the local Steam cache or Steam CDN.
+Steam and the Steam logo are trademarks of Valve Corporation.
+The GitHub link uses the Primer Octicons GitHub mark from GitHub, Inc.
+Source: https://github.com/primer/octicons/blob/main/icons/mark-github-16.svg
+MIT license: app/src/main/assets/licenses/octicons.txt
+
+================================================================================
+THIRD-PARTY COMPONENTS
+================================================================================
+
+PABox's own source code is licensed under GPL-3.0 (see LICENSE). It bundles
+and/or links the third-party components below. Their copyright notices are
+retained here as required; the GPL-3.0 of PABox does not relicense them.
+
+--- Steam Workshop acceleration ---
+
+The Workshop HTTPS bridge uses the unmodified Linux ARM64 Debian NSS
+certutil 3.110 to manage its temporary certificate in the Steam profile.
+Source: https://sources.debian.org/src/nss/2%3A3.110-1%2Bdeb13u5/
+
+--- Native components ---
+
+The direct game renderer uses two separately linked Android libraries from MobileGL-Dev:
+MobileGlues (LGPL-2.1), revision e341beb88fea57e9e4153d36efa0ba1333f77dc0
+https://github.com/MobileGL-Dev/MobileGlues/tree/e341beb88fea57e9e4153d36efa0ba1333f77dc0
+SimpleFPEWrapper (LGPL-3.0), revision 566fb5f1eafea84af5ede4938de87b886862b076
+https://github.com/MobileGL-Dev/SimpleFPEWrapper/tree/566fb5f1eafea84af5ede4938de87b886862b076
+Their licenses and dependency notices are in app/src/main/assets/licenses/mobile-renderer/.
+
+The direct GPU presenter uses glibc-worker v0.1.1 (GPL-3.0) and the matched
+GNU loader and libc from its published ARM64 SDK. The source revision is
+https://github.com/Eurya0x13/glibc-worker/tree/5698602be78f306dd38bc6abe6dfd58669dc4e7f.
+Its source tree provides the GNU runtime build recipes and patches. License
+texts are included in app/src/main/assets/licenses/steam-linux-runtime.
+The PABox-side bridge and its build are in tools/steam-graphics/glibc-worker.
+
+PRoot, talloc and libandroid-shmem bundled for the Steam Linux runtime
+are listed with their source and license files under
+app/src/main/assets/licenses/steam-linux-runtime.
+
+Box64                   MIT License          Copyright (c) 2020 ptitSeb
+                        The Linux build is provided by Debian's arm64 Box64 package.
+
+Mesa                   MIT License          Copyright (c) The Mesa 3D Graphics
+                                            Library contributors
+
+SDL2                   zlib License         Copyright (c) 1997-2024 Sam Lantinga
+                       (the bundled x86_64 libSDL2-2.0.so.0, and the copy statically
+                        linked inside some builds of the user-supplied game)
+
+GNU C Library (glibc)  LGPL v2.1 or later   Copyright (c) Free Software Foundation
+libc.so.6, libpthread.so.0, ld-linux-x86-64.so.2
+                       Bundled unmodified, as shared libraries, so that the guest
+                       binary can link against them at run time. Under the LGPL you
+                       may replace them with your own build: unpack
+                       app/src/main/assets/bundles/libs.tar.xz, drop in a
+                       replacement of the same soname and repack. Sources for the
+                       exact versions: https://sourceware.org/glibc/
+
+GCC runtime            GPL v3 with the      Copyright (c) Free Software Foundation
+libgcc_s.so.1,         GCC Runtime Library
+libstdc++.so.6         Exception
+
+X11 client libraries   MIT License          Copyright (c) X.Org Foundation and
+(libX11, libXext, libXi, libXrandr, libXcursor, libXfixes, libXcomposite,
+ libXinerama, libXrender, libXss, libXxf86vm, libXau, libXdmcp, libxcb*,
+ libxkbcommon*)                             contributors
+
+libbsd, libmd          BSD 3-Clause / ISC   Copyright (c) their respective authors
+libuuid                BSD 3-Clause License Copyright (c) util-linux contributors
+libresolv              LGPL v2.1 or later   Copyright (c) Free Software Foundation
+libGLU                 SGI Free Software    Copyright (c) Silicon Graphics, Inc.
+                       License B 2.0
+zlib (libz.so.1)       zlib License         Copyright (c) 1995-2024 Jean-loup Gailly
+                                            and Mark Adler
+
+--- Java / Gradle dependencies ---
+
+AndroidX libraries     Apache License 2.0   Copyright (c) The Android Open Source Project
+Material Components    Apache License 2.0   Copyright (c) Google LLC
+Apache Commons Compress Apache License 2.0  Copyright (c) The Apache Software Foundation
+Gson                   Apache License 2.0   Copyright (c) Google LLC
+OkHttp                 Apache License 2.0   Copyright (c) Square, Inc.
+Bouncy Castle          MIT-style license    Copyright (c) Legion of the Bouncy Castle Inc.
+protobuf-java          BSD 3-Clause License Copyright (c) Google LLC
+XZ for Java            Public Domain (0BSD) by Lasse Collin and contributors
+zstd-jni               BSD 2-Clause License Copyright (c) 2015-2024 Luben Karavelov
+7-Zip-JBinding-4Android LGPL v2.1 or later  Copyright (c) Boris Brodski and the
+                       (+ the unRAR         7-Zip / p7zip authors. Used to read the
+                       restriction on the   game's archives; the unRAR code may not
+                       RAR decoder)         be used to re-create the RAR compression
+                                            algorithm.
+
+--------------------------------------------------------------------------------
+ICONS
+--------------------------------------------------------------------------------
+
+The Android robot in the app icon is reproduced from work created and shared by
+Google and used according to terms described in the Creative Commons 3.0
+Attribution License.
+
+================================================================================
+Full license texts for the above are available from each project's repository.
+The LGPL shared libraries, including glibc, libresolv and 7-Zip-JBinding,
+can be replaced as described above. PABox uses GPL version 3 for
+compatibility with the Apache-2.0 components.
+================================================================================
