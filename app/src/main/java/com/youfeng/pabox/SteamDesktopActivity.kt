@@ -35,6 +35,8 @@ import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import com.youfeng.pabox.input.Binding
 import com.youfeng.pabox.input.GamepadHandler
 import com.youfeng.pabox.input.GamepadMapping
@@ -301,13 +303,13 @@ class SteamDesktopActivity : AppCompatActivity() {
         (gameVisible && hasWindowFocus() && gamepad.onMotion(event)) || super.dispatchGenericMotionEvent(event)
 
     private fun toggleGameKeyboard() {
-        val insets = desktop.rootWindowInsets
-        val manager = getSystemService(InputMethodManager::class.java) ?: return
-        if (insets?.isVisible(WindowInsets.Type.ime()) == true) {
-            manager.hideSoftInputFromWindow(desktop.windowToken, 0)
+        val controller = WindowCompat.getInsetsController(window, desktop)
+        val ime = WindowInsetsCompat.Type.ime()
+        if (desktop.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true) {
+            controller.hide(ime)
         } else {
             desktop.requestFocus()
-            manager.showSoftInput(desktop, InputMethodManager.SHOW_IMPLICIT)
+            controller.show(ime)
         }
     }
 
