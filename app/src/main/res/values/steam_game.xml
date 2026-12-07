@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name" translatable="false">PABox</string>
     <string name="steam_install_consent">Agree and install</string>
-    <string name="steam_first_install_terms">Sign in to Steam to install Prison Architect and the DLC you own. Continuing means you accept the &lt;a href="https://legal.paradoxplaza.com/eula?locale=en"&gt;Paradox user agreement&lt;/a&gt;.</string>
+    <string name="steam_first_install_terms">Sign in to Steam to install Prison Architect and the DLC you own. By choosing Agree and install, you accept the &lt;a href="https://legal.paradoxplaza.com/eula?locale=en"&gt;Paradox user agreement&lt;/a&gt; and confirm you have read its &lt;a href="https://legal.paradoxplaza.com/privacy?locale=en"&gt;privacy policy&lt;/a&gt;.</string>
     <string name="steam_play">Play</string>
     <string name="steam_downloading">Downloading Prison Architect… %1$d%%</string>
     <string name="steam_preprocessing_archive">Preprocessing %1$s…</string>

@@ -9,11 +9,13 @@ import android.util.AtomicFile
 import android.util.Log
 import com.youfeng.pabox.gamepatch.GamePatches
 import com.youfeng.pabox.workshop.SteamNetworkProxy
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.FileDescriptor
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.MappedByteBuffer
 import java.nio.channels.FileChannel
@@ -48,6 +50,8 @@ class SteamDesktopSession private constructor(
     private var shutdownPipe: FileDescriptor? = null
     private lateinit var installProgress: SteamInstallProgress
     private var cloudStart = 0L
+    private var steamLanguage = "english"
+    private val steamAgreementTitle by lazy(::readSteamAgreementTitle)
     @Volatile private var touchState: MappedByteBuffer? = null
 
     private fun isCancelled() = stopped || cancelled.asBoolean
@@ -116,6 +120,7 @@ class SteamDesktopSession private constructor(
         }
 
         val locale = SteamContainerLocale.prepare(context, runtimeDirectory, deviceLocale)
+        steamLanguage = locale.steamLanguage
         if (mode.runsGame()) syncLauncherResolution(runtimeDirectory, width, height)
 
         val builder = ProcessBuilder(
@@ -202,6 +207,33 @@ class SteamDesktopSession private constructor(
         SteamGameInstallation.isDownloadingCloudSaves(SteamGameInstallation.cloudLog(runtimeDirectory), cloudStart)
 
     fun installationStatus(): SteamInstallProgress.Status = installProgress.read()
+
+    internal fun pendingAgreementTitle(): String? {
+        return try {
+            val offset = directory.resolve("install-eula-offset").toFile().readText().trim().toLongOrNull() ?: return null
+            val log = runtimeDirectory.resolve("profile/Steam/logs/webhelper_js.txt")
+            RandomAccessFile(log.toFile(), "r").use { reader ->
+                // Only prompts emitted since this install request qualify.
+                if (offset < 0L || offset > reader.length()) return null
+                reader.seek(offset)
+                if (pendingPrisonArchitectAgreement(generateSequence { reader.readLine() })) steamAgreementTitle else null
+            }
+        } catch (_: IOException) {
+            null
+        }
+    }
+
+    private fun readSteamAgreementTitle(): String? {
+        return try {
+            val path = runtimeDirectory.resolve("profile/Steam/steamui/localization/steamui_$steamLanguage-json.js")
+            val quoted = EULA_TITLE.find(path.toFile().readText())?.groupValues?.get(1) ?: return null
+            JSONArray("[$quoted]").getString(0)
+        } catch (_: IOException) {
+            null
+        } catch (_: JSONException) {
+            null
+        }
+    }
 
     /** Open the command pipe without signalling Steam when the desktop leaves the screen. */
     @Synchronized
@@ -309,6 +341,7 @@ class SteamDesktopSession private constructor(
 
     companion object {
         private const val TAG = "SteamDesktop"
+        private val EULA_TITLE = Regex(""""EulaDialog_Header"\s*:\s*("(?:\\.|[^"\\])*")""")
         private const val TOUCH_STATE_SIZE = 4128
         private const val ROTATION_AVAILABLE = 16
         private const val ROTATION_READY = 32

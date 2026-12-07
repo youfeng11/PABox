@@ -390,6 +390,12 @@ launch_game() {
     # Steam manages the installation and applies the DLC owned by this session.
     if [ ! -f "$session/game-ready" ]; then
         printf 'install\n' > "$session/state"
+        ui_log="$steam/logs/webhelper_js.txt"
+        if [ -f "$ui_log" ]; then
+            wc -c < "$ui_log" > "$session/install-eula-offset"
+        else
+            printf '0\n' > "$session/install-eula-offset"
+        fi
         send_steam_command '+app_install 233450' || return 25
         manifest="$steam/steamapps/appmanifest_233450.acf"
         checks=0

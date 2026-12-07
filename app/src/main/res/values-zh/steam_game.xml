@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="steam_install_consent">同意并安装</string>
-    <string name="steam_first_install_terms">登录 Steam 后安装《监狱建筑师》和已拥有的 DLC。继续即表示同意 &lt;a href="https://legal.paradoxplaza.com/eula?locale=zh"&gt;Paradox 用户协议&lt;/a&gt;。</string>
+    <string name="steam_first_install_terms">登录 Steam 后安装《监狱建筑师》和已拥有的 DLC。点击「同意并安装」即表示同意 &lt;a href="https://legal.paradoxplaza.com/eula?locale=zh"&gt;Paradox 用户协议&lt;/a&gt;，并确认已阅读 &lt;a href="https://legal.paradoxplaza.com/privacy?locale=zh"&gt;隐私政策&lt;/a&gt;。</string>
     <string name="steam_play">开始游戏</string>
     <string name="steam_downloading">正在下载《监狱建筑师》… %1$d%%</string>
     <string name="steam_preprocessing_archive">正在预处理 %1$s…</string>

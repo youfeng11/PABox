@@ -184,6 +184,33 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : Cl
         return true
     }
 
+    @Throws(IOException::class)
+    internal fun acceptSteamAgreement(title: String, scale: Float): Boolean {
+        val ids = rootWindows()
+        for (index in (ids.limit() / Int.SIZE_BYTES - 1) downTo 0) {
+            val window = ids.getInt(index * Int.SIZE_BYTES)
+            if (readWindowString(window, WM_CLASS) != "steamwebhelper\u0000steam\u0000" || !isViewable(window)) continue
+            val name = readWindowString(window, WM_NAME, Charsets.UTF_8)
+            if (name.isEmpty()) continue
+            if (name != title) return false
+            val bounds = windowBounds(window) ?: return false
+            if (bounds.x < 0 || bounds.y < 0 || bounds.x + bounds.width > width ||
+                bounds.y + bounds.height > height
+            ) return false
+
+            // Use the actual foreground pixels so a changed layout falls back to Steam's own buttons.
+            val frame = captureFrame() ?: return false
+            val pixels = wrap(frame)
+            val target = steamAgreementButton(bounds.width, bounds.height, scale) { x, y ->
+                pixels.getInt(((bounds.y + y) * width + bounds.x + x) * 4)
+            } ?: return false
+            pointer(4, 1, bounds.x + target.x, bounds.y + target.y)
+            button(1, false)
+            return true
+        }
+        return false
+    }
+
     private data class WindowBounds(val x: Int, val y: Int, val width: Int, val height: Int)
 
     private fun windowBounds(window: Int): WindowBounds? {
@@ -231,7 +258,9 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : Cl
             readWindowString(window, WM_NAME).trim { it <= ' ' } == "Prison Architect"
     }
 
-    private fun readWindowString(window: Int, property: Int): String {
+    private fun readWindowString(
+        window: Int, property: Int, charset: java.nio.charset.Charset = Charsets.ISO_8859_1
+    ): String {
         val request = request(20, 0, 24) // GetProperty
         request.putInt(window).putInt(property).putInt(0).putInt(0).putInt(32)
         output.write(request.array())
@@ -241,7 +270,7 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : Cl
         input.readFully(value)
         val length = wrap(reply).getInt(16)
         if (reply[1] != 8.toByte() || length !in 0..bytes) return ""
-        return String(value, 0, length, Charsets.ISO_8859_1)
+        return String(value, 0, length, charset)
     }
 
     private fun queryExtension(name: String): Boolean {

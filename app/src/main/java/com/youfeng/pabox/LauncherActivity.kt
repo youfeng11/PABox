@@ -210,7 +210,7 @@ class LauncherActivity : AppCompatActivity() {
     private fun launchGame() {
         if (launchRequested) return
         launchRequested = true
-        openSteam()
+        openSteam(if (installed) null else SteamDesktopActivity.EXTRA_INSTALL_CONSENT)
     }
 
     private companion object {

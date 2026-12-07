@@ -79,6 +79,7 @@ class SteamDesktopActivity : AppCompatActivity() {
     @Volatile private var pendingWorkshopRequest = false
     @Volatile private var observedPhase = ""
     private val refreshDesktopControls = AtomicBoolean(false)
+    private val installConsent = AtomicBoolean(false)
     private var workshopReturnsToGame = false
     private var returningToLauncher = false
     private var returnWhenResumed = false
@@ -116,6 +117,7 @@ class SteamDesktopActivity : AppCompatActivity() {
         frameRateLimit = settings.getFrameRateLimit()
         mode = modeFrom(intent)
         gameRequested = mode.runsGame()
+        readInstallConsent(intent)
         if (mode != SteamDesktopSession.Mode.WORKSHOP &&
             !SteamGameInstallation.isInstalledInSteam(SteamRuntimeProvisioner.location(this))
         ) {
@@ -211,6 +213,11 @@ class SteamDesktopActivity : AppCompatActivity() {
         else -> SteamDesktopSession.Mode.GAME
     }
 
+    private fun readInstallConsent(intent: Intent) {
+        installConsent.set(modeFrom(intent).runsGame() && intent.getBooleanExtra(EXTRA_INSTALL_CONSENT, false))
+        intent.removeExtra(EXTRA_INSTALL_CONSENT)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -219,6 +226,7 @@ class SteamDesktopActivity : AppCompatActivity() {
             startActivity(Intent(intent).setFlags(0))
             return
         }
+        readInstallConsent(intent)
         returningToLauncher = false
         returnWhenResumed = false
         desktopUi.showPage(SteamPage.Desktop)
@@ -475,6 +483,7 @@ class SteamDesktopActivity : AppCompatActivity() {
     private fun returnToLauncher() {
         if (closed || returningToLauncher) return
         returningToLauncher = true
+        installConsent.set(false)
         if (runtimeFailed) {
             finish()
             return
@@ -554,7 +563,7 @@ class SteamDesktopActivity : AppCompatActivity() {
                         openFrameMonitor(socket).use { updates ->
                             controls.enableInput()
                             input = controls
-                            runCaptureLoop(session, process, capture, updates, config.screenWidth, config.screenHeight)
+                            runCaptureLoop(session, process, capture, updates, config)
                         }
                     }
                 }
@@ -611,8 +620,10 @@ class SteamDesktopActivity : AppCompatActivity() {
 
     private fun runCaptureLoop(
         session: SteamDesktopSession, process: Process, capture: SteamX11Display, updates: SteamX11Display?,
-        screenWidth: Int, screenHeight: Int,
+        config: SteamDesktopConfig,
     ) {
+        val (screenWidth, screenHeight) = config
+        val steamUiScale = config.steamUiScale.toFloatOrNull() ?: 1f
         var framebuffer = try {
             val pixels = capture.mapFramebuffer(session.directory.resolve("framebuffer/Xvfb_screen0"))
             MappedFrame(pixels, ByteBuffer.allocateDirect(pixels.capacity()))
@@ -631,6 +642,7 @@ class SteamDesktopActivity : AppCompatActivity() {
         var waitingForInstall = mode.runsGame() && !session.libraryReady
         var lastInstallStatus: SteamInstallProgress.Status? = null
         var nextInstallProgressCheck = 0L
+        var nextAgreementCheck = 0L
         var nextWindowCheck = 0L
         var lastCapture = 0L
         var canWaitForDamage = updates != null && framebuffer != null
@@ -699,6 +711,19 @@ class SteamDesktopActivity : AppCompatActivity() {
                         capture.foregroundSteam(prioritizeDialog = phase == "install-confirm")
                     game -> capture.foregroundGame()
                     else -> phase == "sign-in" && (visible || capture.hasVisibleClientWindow())
+                }
+                if (ready && !workshop && phase == "install-confirm" && installConsent.get() && now >= nextAgreementCheck) {
+                    nextAgreementCheck = now + 750
+                    session.pendingAgreementTitle()?.let { title ->
+                        submit { display ->
+                            if (resumed && !closed && observedPhase == "install-confirm" && installConsent.get() &&
+                                display.acceptSteamAgreement(title, steamUiScale)
+                            ) {
+                                installConsent.set(false)
+                                Log.i(TAG, "Confirmed Prison Architect agreement from the install request")
+                            }
+                        }
+                    }
                 }
                 if (phase != "game") hasShownGameWindow = false
                 else if (game && ready) hasShownGameWindow = true
@@ -1310,6 +1335,7 @@ class SteamDesktopActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_WORKSHOP = "com.youfeng.pabox.extra.WORKSHOP"
+        internal const val EXTRA_INSTALL_CONSENT = "com.youfeng.pabox.extra.INSTALL_CONSENT"
 
         private const val TAG = "SteamDesktop"
         private var activeDesktop: WeakReference<SteamDesktopActivity>? = null
