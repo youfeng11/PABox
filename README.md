@@ -20,6 +20,10 @@ PABox 默认使用 SimpleFPEWrapper 兼容旧版 OpenGL，由 MobileGlues 通过
 
 PABox 需要 Android 11 或更高版本，以及 ARM64 设备。Steam 在应用私有的 Linux 运行环境中管理登录、存档、订阅和 DLC。APK 提供启动器及其组件，游戏文件由 Steam 提供。
 
+## 游戏补丁
+
+PABox 会在启动时为匹配的 Steam Linux 版生成并应用补丁。建造菜单按可用屏幕高度展开，超出显示区域的物品可滚动查看。补丁副本保存在 PABox 的私有缓存中，Steam 安装目录中的原始文件保持原样。
+
 ## 许可证
 
 本项目采用 GPL-3.0 许可证。[许可证全文](LICENSE) · [第三方声明](NOTICE)

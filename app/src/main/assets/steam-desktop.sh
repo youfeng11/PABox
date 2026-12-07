@@ -334,10 +334,10 @@ open_workshop() {
 
 run_game() {
     set -- /system/bin/env -u LD_PRELOAD "GCONV_PATH=$session/game-gconv${GCONV_PATH:+:$GCONV_PATH}" "$@"
-    if [ -s "$session/fast-archives" ]; then
+    if [ -s "$session/game-bindings" ]; then
         while IFS= read -r binding; do
             set -- -b "$binding" "$@"
-        done < "$session/fast-archives"
+        done < "$session/game-bindings"
     fi
     run_proot --sysvipc --link2symlink --kill-on-exit -r / \
         -b "$session:/tmp" -b "$session/shm:/dev/shm" \

@@ -7,6 +7,7 @@ import android.system.Os
 import android.system.OsConstants
 import android.util.AtomicFile
 import android.util.Log
+import com.youfeng.pabox.gamepatch.GamePatches
 import com.youfeng.pabox.workshop.SteamWorkshopProxy
 import org.json.JSONException
 import org.json.JSONObject
@@ -51,11 +52,19 @@ class SteamDesktopSession private constructor(
         RuntimeLibraries.prepare(context)
         val archives = DatRepacker.prepare(context, gameDirectory, BooleanSupplier(::isCancelled), archiveProgress)
         if (isCancelled()) return
-        if (archives.isNotEmpty()) {
-            val bindings = archives.map { (name, archive) ->
-                "${archive.toFile().canonicalPath}:${gameDirectory.resolve(name)}"
+        val patches = try {
+            GamePatches.prepare(gameDirectory, context.cacheDir.toPath().resolve("game-patches"))
+        } catch (failure: IOException) {
+            Log.w(TAG, "Game patches unavailable; using the Steam executable", failure)
+            emptyMap()
+        }
+        if (isCancelled()) return
+        val overlays = archives + patches
+        if (overlays.isNotEmpty()) {
+            val bindings = overlays.map { (name, overlay) ->
+                "${overlay.toFile().canonicalPath}:${gameDirectory.resolve(name)}"
             }
-            Files.write(directory.resolve("fast-archives"), bindings, Charsets.UTF_8)
+            Files.write(directory.resolve("game-bindings"), bindings, Charsets.UTF_8)
         }
         Files.createFile(directory.resolve("game-ready"))
     }
