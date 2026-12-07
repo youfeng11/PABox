@@ -27,6 +27,8 @@ enum {
     WINDOW_SCALE_Y = 0x38,
     MOUSE_X = 0x154,
     MOUSE_Y = 0x158,
+    MOUSE_WHEEL_DELTA = 0x168,
+    INPUT_MOUSE_WHEEL = 4,
     SDL_KEY_DOWN = 0x300,
     SDL_MOUSE_MOVE = 0x400,
     SDL_MOUSE_DOWN = 0x401,
@@ -38,6 +40,8 @@ typedef _Bool (*WindowAt)(void *, int, int, int);
 typedef _Bool (*SpecialAt)(float, float);
 typedef const unsigned char *(*GetObject)(int);
 typedef _Bool (*ObjectPredicate)(int);
+typedef void (*InputEventConstructor)(void *, int, int, int, int);
+typedef void (*MouseWheel)(void *, void *);
 
 typedef struct { int x, y; } ScreenPoint;
 typedef struct {
@@ -67,6 +71,8 @@ static GameTouchState *touch_state;
 static ScreenToWorld screen_to_world;
 static WindowAt window_at;
 static SpecialAt special_at;
+static InputEventConstructor make_input_event;
+static MouseWheel handle_mouse_wheel;
 static GetObject get_object;
 static ObjectPredicate is_bridge, is_stepping_stones;
 static ObjectPredicate can_object_rotate, is_pipe, is_cable;
@@ -94,6 +100,8 @@ static void clear_preview(void) {
 void initialize_placement(GameTouchState *state, ScreenToWorld transform) {
     screen_to_world = transform;
     window_at = (WindowAt)dlsym(NULL, "_ZN13DialogManager21IsWindowUnderPositionEiii");
+    make_input_event = (InputEventConstructor)dlsym(NULL, "_ZN10InputEventC1Eiiii");
+    handle_mouse_wheel = (MouseWheel)dlsym(NULL, "_ZN13DialogManager16HandleMouseWheelEP10InputEvent");
     special_at = (SpecialAt)dlsym(NULL, "_ZN12BuildToolbar23IsPointInSpecialButtonsEff");
     get_object = (GetObject)dlsym(NULL, "_ZN15MaterialLibrary9GetObjectEi");
     is_bridge = (ObjectPredicate)dlsym(NULL, "_ZN11WorldObject8IsBridgeEi");
@@ -129,11 +137,37 @@ static _Bool select_single_object(const unsigned char *interface, const unsigned
     return object && !object[OBJECT_RECTANGLE];
 }
 
-static _Bool over_map(ScreenPoint point) {
-    return point.x >= 0 && point.y >= 0 &&
+static _Bool point_in_window(ScreenPoint point) {
+    return window_manager && *window_manager && point.x >= 0 && point.y >= 0 &&
         point.x < int_at(*window_manager, WINDOW_WIDTH) &&
-        point.y < int_at(*window_manager, WINDOW_HEIGHT) &&
-        window_at(*dialog_manager, -1, point.x, point.y) && !special_at(point.x, point.y);
+        point.y < int_at(*window_manager, WINDOW_HEIGHT);
+}
+
+_Bool is_game_menu_at(int x, int y) {
+    return window_at && special_at && dialog_manager && *dialog_manager &&
+        point_in_window((ScreenPoint){x, y}) &&
+        (!window_at(*dialog_manager, -1, x, y) || special_at(x, y));
+}
+
+static _Bool over_map(ScreenPoint point) {
+    return point_in_window(point) && !is_game_menu_at(point.x, point.y);
+}
+
+void scroll_game_menu(int x, int y, int steps) {
+    if (!make_input_event || !handle_mouse_wheel || !input_manager || !*input_manager ||
+        !is_game_menu_at(x, y)) return;
+
+    const ScreenPoint original = {int_at(*input_manager, MOUSE_X), int_at(*input_manager, MOUSE_Y)};
+    int *wheel = (int *)(*input_manager + MOUSE_WHEEL_DELTA);
+    const int previous_wheel = *wheel;
+    uint64_t event[8] = {0};
+    make_input_event(event, INPUT_MOUSE_WHEEL, -1, x, y);
+    set_mouse((ScreenPoint){x, y});
+    *wheel = steps;
+    // Dispatch only to the dialogs so this swipe cannot also zoom the world.
+    handle_mouse_wheel(*dialog_manager, event);
+    *wheel = previous_wheel;
+    set_mouse(original);
 }
 
 static ScreenPoint preview_on_screen(unsigned char *interface) {

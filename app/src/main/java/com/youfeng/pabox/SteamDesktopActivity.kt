@@ -1002,7 +1002,8 @@ class SteamDesktopActivity : AppCompatActivity() {
             override fun canPanDirectly(): Boolean = runtimeSession?.panState() != null
             override fun singlePlacementActive(): Boolean =
                 controlOverlay.hasPlacementButton() && runtimeSession?.placementState(PLACE_ARMED) != null
-            override fun pan(dx: Float, dy: Float) = panMap(dx, dy)
+            override fun drag(gesture: Int, x: Float, y: Float, dx: Float, dy: Float) =
+                dragMapOrMenu(gesture, x, y, dx, dy)
 
             override fun hold(binding: Binding, pressed: Boolean, x: Float, y: Float) =
                 holdBinding(binding, pressed, gameX(x), gameY(y))
@@ -1145,13 +1146,15 @@ class SteamDesktopActivity : AppCompatActivity() {
         }
 
         @Synchronized
-        private fun panMap(dx: Float, dy: Float) {
+        private fun dragMapOrMenu(gesture: Int, x: Float, y: Float, dx: Float, dy: Float) {
             val state = runtimeSession?.panState() ?: return
             val current = frame ?: return
             if (bounds.isEmpty) return
             val horizontal = (dx * current.width / bounds.width() * TOUCH_PAN_SUBPIXELS).roundToInt()
             val vertical = (dy * current.height / bounds.height() * TOUCH_PAN_SUBPIXELS).roundToInt()
-            if (horizontal != 0 || vertical != 0) queueTouchPan(state, horizontal, vertical)
+            if (horizontal != 0 || vertical != 0) {
+                queueTouchDrag(state, gesture, gameX(x), gameY(y), horizontal, vertical)
+            }
         }
 
         private fun scrollAt(steps: Int, x: Float, y: Float) {
@@ -1345,7 +1348,7 @@ class SteamDesktopActivity : AppCompatActivity() {
         private external fun queueTouchZoom(buffer: ByteBuffer, logScale: Int, x: Int, y: Int)
 
         @JvmStatic
-        private external fun queueTouchPan(buffer: ByteBuffer, dx: Int, dy: Int)
+        private external fun queueTouchDrag(buffer: ByteBuffer, gesture: Int, x: Int, y: Int, dx: Int, dy: Int)
 
         @JvmStatic
         private external fun queueTouchPlacement(buffer: ByteBuffer, command: Int, x: Int, y: Int)

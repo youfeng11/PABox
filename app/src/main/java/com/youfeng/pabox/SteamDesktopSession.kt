@@ -308,7 +308,7 @@ class SteamDesktopSession private constructor(
 
     companion object {
         private const val TAG = "SteamDesktop"
-        private const val TOUCH_STATE_SIZE = 32
+        private const val TOUCH_STATE_SIZE = 4128
         private const val ROTATION_AVAILABLE = 16
         private const val ROTATION_READY = 32
         private val STEAM_SHUTDOWN = "steam -shutdown\n".toByteArray(Charsets.US_ASCII)

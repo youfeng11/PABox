@@ -13,7 +13,7 @@ class SteamTouchControls(private val view: View, private val actions: Actions) {
         fun inCharacterMode(): Boolean
         fun canPanDirectly(): Boolean
         fun singlePlacementActive(): Boolean
-        fun pan(dx: Float, dy: Float)
+        fun drag(gesture: Int, x: Float, y: Float, dx: Float, dy: Float)
         fun hold(binding: Binding, pressed: Boolean, x: Float, y: Float)
         fun tap(binding: Binding, x: Float, y: Float)
         fun move(x: Float, y: Float)
@@ -31,6 +31,7 @@ class SteamTouchControls(private val view: View, private val actions: Actions) {
     private var lastX = 0f
     private var lastY = 0f
     private var directPan = false
+    private var dragGesture = 0
 
     private var pinchSpan = 0f
     private var wheelZoom = 0f
@@ -43,6 +44,7 @@ class SteamTouchControls(private val view: View, private val actions: Actions) {
         if (action == MotionEvent.ACTION_DOWN) {
             cancel()
             gesture = Gesture.PENDING
+            dragGesture++
             downX = x
             downY = y
             lastX = x
@@ -81,7 +83,7 @@ class SteamTouchControls(private val view: View, private val actions: Actions) {
                         view.performClick()
                     }
                 }
-                if (gesture == Gesture.PAN) actions.pan(x - lastX, y - lastY)
+                if (gesture == Gesture.PAN) sendDrag(x, y)
                 lastX = x
                 lastY = y
                 cancel()
@@ -125,13 +127,16 @@ class SteamTouchControls(private val view: View, private val actions: Actions) {
         }
 
         when (gesture) {
-            Gesture.PAN -> actions.pan(x - lastX, y - lastY)
+            Gesture.PAN -> sendDrag(x, y)
             Gesture.LEFT_DRAG, Gesture.MIDDLE_DRAG -> actions.move(x, y)
             else -> return
         }
         lastX = x
         lastY = y
     }
+
+    private fun sendDrag(x: Float, y: Float) =
+        actions.drag(dragGesture, downX, downY, x - lastX, y - lastY)
 
     private fun pointerButton(): Binding? = when (gesture) {
         Gesture.LEFT_DRAG -> Binding.MOUSE_LEFT

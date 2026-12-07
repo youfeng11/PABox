@@ -31,6 +31,7 @@ enum {
     CAMERA_SCALE = 0x2c,
     CAMERA_TRACKED_OBJECT = 0xd0,
     CAMERA_TARGET_SCALE = 0x1d8,
+    MENU_WHEEL_STEP = 24 * PABOX_PAN_SUBPIXELS,
 };
 
 typedef struct { float left, right, top, bottom, min_scale, max_scale; } CameraLimits;
@@ -52,6 +53,9 @@ static SetCameraTrack set_camera_track;
 static unsigned char **game_app;
 static GameTouchState *touch_state;
 static int initialized;
+static uint32_t active_drag;
+static _Bool scroll_drag;
+static int32_t scroll_remainder;
 
 static void initialize(void) {
     upstream_swap = (SwapWindow)dlsym((void *)-1, "SDL_GL_SwapWindow");
@@ -89,7 +93,7 @@ static unsigned char *unlocked_app(void) {
     return campaign && camera_locked(campaign) ? NULL : app;
 }
 
-static void apply_pan(uint64_t command) {
+static void apply_pan(int32_t dx, int32_t dy) {
     unsigned char *app = unlocked_app();
     if (!app || avatar_active(*(unsigned char **)(app + APP_WORLD))) return;
 
@@ -100,9 +104,39 @@ static void apply_pan(uint64_t command) {
         const int32_t no_object[] = {-1, -1};
         set_camera_track(interface, no_object);
     }
-    *(float *)(interface + CAMERA_X) -= (float)(int32_t)command * scale / PABOX_PAN_SUBPIXELS;
-    *(float *)(interface + CAMERA_Y) -= (float)(int32_t)(command >> 32) * scale / PABOX_PAN_SUBPIXELS;
+    *(float *)(interface + CAMERA_X) -= (float)dx * scale / PABOX_PAN_SUBPIXELS;
+    *(float *)(interface + CAMERA_Y) -= (float)dy * scale / PABOX_PAN_SUBPIXELS;
     clamp_camera(interface);
+}
+
+static void apply_drags(void) {
+    uint32_t read = __atomic_load_n(&touch_state->drag_read, __ATOMIC_RELAXED);
+    const uint32_t write = __atomic_load_n(&touch_state->drag_write, __ATOMIC_ACQUIRE);
+    if (read == write) return;
+    while (read != write) {
+        TouchDrag drag = touch_state->drags[read++ % PABOX_DRAG_QUEUE_CAPACITY];
+        while (read != write) {
+            const TouchDrag next = touch_state->drags[read % PABOX_DRAG_QUEUE_CAPACITY];
+            if (next.gesture != drag.gesture) break;
+            drag.dx += next.dx;
+            drag.dy += next.dy;
+            read++;
+        }
+        if (drag.gesture != active_drag) {
+            active_drag = drag.gesture;
+            scroll_drag = is_game_menu_at(drag.x, drag.y);
+            scroll_remainder = 0;
+        }
+        if (scroll_drag) {
+            scroll_remainder += drag.dy;
+            const int steps = scroll_remainder / MENU_WHEEL_STEP;
+            scroll_remainder %= MENU_WHEEL_STEP;
+            if (steps) scroll_game_menu(drag.x, drag.y, steps);
+        } else if (drag.dx || drag.dy) {
+            apply_pan(drag.dx, drag.dy);
+        }
+    }
+    __atomic_store_n(&touch_state->drag_read, read, __ATOMIC_RELEASE);
 }
 
 static void apply_zoom(uint64_t command) {
@@ -140,9 +174,7 @@ int SDL_PollEvent(void *event) {
     if (result) observe_placement_input(event);
     if (!result && event && touch_state) {
         // Drain touch updates before the game renders the next frame.
-        if (touch_state->pan_ready && __atomic_load_n(&touch_state->pending_pan, __ATOMIC_RELAXED)) {
-            apply_pan(__atomic_exchange_n(&touch_state->pending_pan, 0, __ATOMIC_ACQUIRE));
-        }
+        if (touch_state->pan_ready) apply_drags();
         if (touch_state->zoom_ready && __atomic_load_n(&touch_state->pending_zoom, __ATOMIC_RELAXED)) {
             apply_zoom(__atomic_exchange_n(&touch_state->pending_zoom, 0, __ATOMIC_ACQUIRE));
         }

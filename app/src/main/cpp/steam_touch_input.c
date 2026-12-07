@@ -17,18 +17,17 @@ Java_com_youfeng_pabox_SteamDesktopActivity_queueTouchZoom(
 }
 
 JNIEXPORT void JNICALL
-Java_com_youfeng_pabox_SteamDesktopActivity_queueTouchPan(
-        JNIEnv *env, jclass type, jobject buffer, jint dx, jint dy) {
+Java_com_youfeng_pabox_SteamDesktopActivity_queueTouchDrag(
+        JNIEnv *env, jclass type, jobject buffer, jint gesture, jint x, jint y, jint dx, jint dy) {
     (void) type;
     GameTouchState *state = (*env)->GetDirectBufferAddress(env, buffer);
-    uint64_t before = __atomic_load_n(&state->pending_pan, __ATOMIC_RELAXED);
-    uint64_t after;
-    do {
-        const uint32_t horizontal = (uint32_t)before + (uint32_t)dx;
-        const uint32_t vertical = (uint32_t)(before >> 32) + (uint32_t)dy;
-        after = ((uint64_t)vertical << 32) | horizontal;
-    } while (!__atomic_compare_exchange_n(&state->pending_pan, &before, after, 1,
-                                           __ATOMIC_RELEASE, __ATOMIC_RELAXED));
+    const uint32_t write = __atomic_load_n(&state->drag_write, __ATOMIC_RELAXED);
+    const uint32_t read = __atomic_load_n(&state->drag_read, __ATOMIC_ACQUIRE);
+    if (write - read >= PABOX_DRAG_QUEUE_CAPACITY) return;
+    state->drags[write % PABOX_DRAG_QUEUE_CAPACITY] = (TouchDrag){
+        (uint32_t)gesture, (uint16_t)x, (uint16_t)y, dx, dy,
+    };
+    __atomic_store_n(&state->drag_write, write + 1, __ATOMIC_RELEASE);
 }
 
 JNIEXPORT void JNICALL
