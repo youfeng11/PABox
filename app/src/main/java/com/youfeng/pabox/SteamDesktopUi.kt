@@ -1,7 +1,11 @@
 package com.youfeng.pabox
 
 import android.content.Context
+import android.view.KeyEvent
 import android.view.View
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,6 +57,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.ui.NavDisplay
 import java.util.function.IntConsumer
 
 data class SteamStatusCard(
@@ -61,6 +69,8 @@ data class SteamStatusCard(
     val progress: Float? = null,
     val waiting: Boolean = true,
 )
+
+internal enum class SteamPage : NavKey { Desktop, Controls, Gamepad }
 
 /** Keeps Compose chrome separate from the native Steam and game frame surfaces. */
 internal class SteamDesktopUi {
@@ -78,6 +88,21 @@ internal class SteamDesktopUi {
     private var backVisible by mutableStateOf(false)
     private var displayedFps by mutableStateOf<Int?>(null)
     private var options by mutableStateOf<Options?>(null)
+    private val backStack = mutableStateListOf(SteamPage.Desktop)
+    private var mapperKeyHandler: ((KeyEvent) -> Boolean)? = null
+
+    val page: SteamPage get() = backStack.last()
+    val isDesktop: Boolean get() = page == SteamPage.Desktop
+
+    fun showPage(destination: SteamPage) {
+        if (page == destination) return
+        if (!isDesktop) backStack.removeAt(backStack.lastIndex)
+        options = null
+        if (destination != SteamPage.Desktop) backStack.add(destination)
+    }
+
+    fun handleToolKey(event: KeyEvent): Boolean =
+        page == SteamPage.Gamepad && mapperKeyHandler?.invoke(event) == true
 
     fun setStatus(value: SteamStatusCard?) { startupStatus = value }
     fun setFps(value: Int?) { displayedFps = value }
@@ -98,40 +123,63 @@ internal class SteamDesktopUi {
     fun create(
         context: Context, screen: View, keyboard: Runnable, settings: Runnable, back: Runnable,
         preferences: InstanceSettings,
+        onToolBack: () -> Unit,
+        onControlsSaved: () -> Unit,
     ): ComposeView =
         ComposeView(context).apply {
             setContent {
                 PABoxTheme {
                     var settingsPosition by remember { mutableStateOf(preferences.getSettingsButtonPosition()) }
                     var fpsPosition by remember { mutableStateOf(preferences.getFpsPosition()) }
-                    DesktopScreen(
-                        startupStatus, gameVisible, keyboardEnabled, backVisible,
-                        keyboard::run, settings::run, back::run,
-                        settingsPosition = settingsPosition,
-                        onSettingsMoved = {
-                            settingsPosition = it
-                            preferences.setSettingsButtonPosition(it)
-                        },
-                        fps = displayedFps,
-                        fpsPosition = fpsPosition,
-                        onFpsMoved = {
-                            fpsPosition = it
-                            preferences.setFpsPosition(it)
-                        },
-                    ) {
-                        AndroidView(factory = { screen }, modifier = Modifier.fillMaxSize())
-                    }
-                    options?.let { shown ->
-                        key(shown.title) {
-                            OptionDialog(
-                                shown.title, shown.labels, { options = null },
-                                onSelect = { index ->
-                                    options = null
-                                    shown.action.accept(index)
-                                },
-                                selected = shown.selected,
-                                sections = shown.sections,
-                            )
+                    Box(Modifier.fillMaxSize()) {
+                        // Keep the render surface attached while navigating through the tools.
+                        DesktopScreen(
+                            startupStatus.takeIf { isDesktop },
+                            gameVisible && isDesktop, keyboardEnabled && isDesktop, backVisible && isDesktop,
+                            keyboard::run, settings::run, back::run,
+                            settingsPosition = settingsPosition,
+                            onSettingsMoved = {
+                                settingsPosition = it
+                                preferences.setSettingsButtonPosition(it)
+                            },
+                            fps = displayedFps,
+                            fpsPosition = fpsPosition,
+                            onFpsMoved = {
+                                fpsPosition = it
+                                preferences.setFpsPosition(it)
+                            },
+                        ) {
+                            AndroidView(factory = { screen }, modifier = Modifier.fillMaxSize())
+                        }
+                        NavDisplay(
+                            backStack = backStack,
+                            onBack = onToolBack,
+                            modifier = Modifier.fillMaxSize(),
+                            transitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
+                            popTransitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
+                            predictivePopTransitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
+                            entryProvider = { route ->
+                                NavEntry(route) {
+                                    when (route) {
+                                        SteamPage.Desktop -> Unit
+                                        SteamPage.Controls -> ControlsEditorRoute(onToolBack, onControlsSaved)
+                                        SteamPage.Gamepad -> GamepadMapperRoute(onToolBack) { mapperKeyHandler = it }
+                                    }
+                                }
+                            },
+                        )
+                        if (isDesktop) options?.let { shown ->
+                            key(shown.title) {
+                                OptionDialog(
+                                    shown.title, shown.labels, { options = null },
+                                    onSelect = { index ->
+                                        options = null
+                                        shown.action.accept(index)
+                                    },
+                                    selected = shown.selected,
+                                    sections = shown.sections,
+                                )
+                            }
                         }
                     }
                 }

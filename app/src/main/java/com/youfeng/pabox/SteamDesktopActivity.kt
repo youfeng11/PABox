@@ -119,9 +119,9 @@ class SteamDesktopActivity : AppCompatActivity() {
             downloadServiceSession = DownloadKeepAliveService.start(this)
         }
         workshopOpen = !mode.runsGame()
+        SteamPage.entries.firstOrNull { it.name == state?.getString(SAVED_TOOL_PAGE) }?.let(desktopUi::showPage)
         onBackPressedDispatcher.addCallback(this, launcherBack)
         onBackPressedDispatcher.addCallback(this, gameBack)
-        workshopBackCallback.isEnabled = !mode.runsGame()
         onBackPressedDispatcher.addCallback(this, workshopBackCallback)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes = window.attributes.apply { preferredRefreshRate = FrameRateLimit.DEFAULT.fps.toFloat() }
@@ -177,7 +177,10 @@ class SteamDesktopActivity : AppCompatActivity() {
         startup = SteamStartupStatus(this, desktopUi::setStatus, mode.runsGame())
         startup.show(SteamStartupStatus.Stage.RUNTIME, R.string.steam_desktop_starting)
         desktopUi.setControls(false, false, workshopOpen)
-        val screen = desktopUi.create(this, contents, ::toggleGameKeyboard, ::showControlSettings, ::closeWorkshop, settings)
+        val screen = desktopUi.create(
+            this, contents, ::toggleGameKeyboard, ::showControlSettings, ::closeWorkshop, settings,
+            onToolBack = ::closeToolPage, onControlsSaved = ::reloadControlLayout,
+        )
         SteamWindowInsets.prepareFullscreen(window, screen)
         desktop.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
             override fun onLayoutChange(
@@ -192,6 +195,12 @@ class SteamDesktopActivity : AppCompatActivity() {
             }
         })
         setContentView(screen)
+        refreshGameInput()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString(SAVED_TOOL_PAGE, desktopUi.page.name)
+        super.onSaveInstanceState(outState)
     }
 
     private fun modeFrom(intent: Intent): SteamDesktopSession.Mode = when {
@@ -209,10 +218,10 @@ class SteamDesktopActivity : AppCompatActivity() {
         }
         returningToLauncher = false
         returnWhenResumed = false
+        desktopUi.showPage(SteamPage.Desktop)
         workshopReturnsToGame = false
         val play = modeFrom(intent).runsGame()
         workshopOpen = !play
-        workshopBackCallback.isEnabled = !play
         if (play) {
             pendingWorkshopRequest = false
             if (!gameRequested) {
@@ -264,15 +273,14 @@ class SteamDesktopActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         resumed = true
-        if (returnWhenResumed) {
+        if (returnWhenResumed && desktopUi.isDesktop) {
             returnWhenResumed = false
             returnToLauncher()
             return
         }
         refreshDesktopControls.set(true)
         GamepadMapping.load(this)
-        controlOverlay.loadFromPrefsOrDefault()
-        if (!controlOverlay.hasPlacementButton()) requestPlacement(PLACE_CANCEL, PLACE_PREVIEW)
+        reloadControlLayout()
         refreshGameInput()
         refreshFpsDisplay()
     }
@@ -284,9 +292,41 @@ class SteamDesktopActivity : AppCompatActivity() {
         super.onPause()
     }
 
+    private fun reloadControlLayout() {
+        if (closed || isDestroyed) return
+        controlOverlay.loadFromPrefsOrDefault()
+        if (!controlOverlay.hasPlacementButton()) requestPlacement(PLACE_CANCEL, PLACE_PREVIEW)
+    }
+
+    private fun openToolPage(page: SteamPage) {
+        WindowCompat.getInsetsController(window, desktop).hide(WindowInsetsCompat.Type.ime())
+        desktopUi.showPage(page)
+        refreshGameInput()
+        refreshFpsDisplay()
+    }
+
+    private fun closeToolPage() {
+        if (desktopUi.isDesktop) return
+        desktopUi.showPage(SteamPage.Desktop)
+        if (returnWhenResumed && resumed) {
+            returnWhenResumed = false
+            returnToLauncher()
+        } else {
+            refreshGameInput()
+            refreshFpsDisplay()
+        }
+    }
+
     private fun refreshGameInput() {
         if (!::gamepad.isInitialized) return
-        if (resumed && gameVisible && hasWindowFocus()) {
+        val nativePage = desktopUi.isDesktop
+        launcherBack.isEnabled = nativePage
+        gameBack.isEnabled = nativePage && gameVisible
+        workshopBackCallback.isEnabled = nativePage && workshopOpen
+        controlOverlay.visibility = if (nativePage && gameVisible) View.VISIBLE else View.GONE
+        desktop.isFocusableInTouchMode = nativePage
+        desktop.isFocusable = nativePage
+        if (nativePage && resumed && gameVisible && hasWindowFocus()) {
             desktop.requestFocus()
             gamepad.start()
         } else {
@@ -305,10 +345,13 @@ class SteamDesktopActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =
-        (gameVisible && hasWindowFocus() && gamepad.onKey(event)) || super.dispatchKeyEvent(event)
+        desktopUi.handleToolKey(event) ||
+            (desktopUi.isDesktop && gameVisible && hasWindowFocus() && gamepad.onKey(event)) ||
+            super.dispatchKeyEvent(event)
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
-        (gameVisible && hasWindowFocus() && gamepad.onMotion(event)) || super.dispatchGenericMotionEvent(event)
+        (desktopUi.isDesktop && gameVisible && hasWindowFocus() && gamepad.onMotion(event)) ||
+            super.dispatchGenericMotionEvent(event)
 
     private fun toggleGameKeyboard() {
         val controller = WindowCompat.getInsetsController(window, desktop)
@@ -338,9 +381,8 @@ class SteamDesktopActivity : AppCompatActivity() {
         desktopUi.showOptions(getString(R.string.steam_game_controls), options, -1, sections) { choice ->
             when (choice) {
                 0 -> controlOverlay.toggleControlsHidden()
-                1 -> startActivity(Intent(this, ControlsEditorActivity::class.java)
-                    .putExtra(ControlsEditorActivity.EXTRA_INSTANCE_NAME, SteamGameInstallation.DIRECTORY))
-                2 -> startActivity(Intent(this, GamepadMapperActivity::class.java))
+                1 -> openToolPage(SteamPage.Controls)
+                2 -> openToolPage(SteamPage.Gamepad)
                 3 -> desktop.post(::toggleGameKeyboard)
                 4 -> showRenderQuality()
                 5 -> {
@@ -355,7 +397,7 @@ class SteamDesktopActivity : AppCompatActivity() {
     private fun refreshFpsDisplay() {
         val showFps = gameVisible && settings.isFpsVisible()
         if (!showFps) desktopUi.setFps(null)
-        val sample = showFps && resumed
+        val sample = showFps && resumed && desktopUi.isDesktop
         if (samplingFps == sample) return
         if (sample) {
             gameFrames.set(0)
@@ -407,14 +449,13 @@ class SteamDesktopActivity : AppCompatActivity() {
         if (closed || workshopOpen || !gameVisible || returningToLauncher) return
         workshopReturnsToGame = true
         workshopOpen = true
-        workshopBackCallback.isEnabled = true
         showDesktop(false, false, "workshop")
     }
 
     private fun closeWorkshop() {
         getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(desktop.windowToken, 0)
         workshopOpen = false
-        workshopBackCallback.isEnabled = false
+        refreshGameInput()
         if (workshopReturnsToGame && gameRequested) {
             workshopReturnsToGame = false
             desktopUi.setControls(false, false, false)
@@ -601,7 +642,7 @@ class SteamDesktopActivity : AppCompatActivity() {
                     if (phase == "idle" && !workshopOpen) {
                         runOnUiThread {
                             if (!closed && !pendingGameRequest && !gameRequested && !workshopOpen && !returningToLauncher) {
-                                if (resumed) returnToLauncher() else returnWhenResumed = true
+                                if (resumed && desktopUi.isDesktop) returnToLauncher() else returnWhenResumed = true
                             }
                         }
                     }
@@ -792,14 +833,12 @@ class SteamDesktopActivity : AppCompatActivity() {
         desktop.visibility = if (visible) View.VISIBLE else View.INVISIBLE
         desktop.invalidate()
         gameVisible = visible && startingGame
-        gameBack.isEnabled = gameVisible
         desktop.pointerIcon = if (gameVisible || (visible && phase == "workshop")) {
             PointerIcon.getSystemIcon(this, PointerIcon.TYPE_NULL)
         } else {
             null
         }
         desktopUi.setControls(gameVisible, visible, workshopOpen)
-        controlOverlay.visibility = if (gameVisible) View.VISIBLE else View.GONE
         refreshGameInput()
         refreshFpsDisplay()
         when {
@@ -1129,7 +1168,9 @@ class SteamDesktopActivity : AppCompatActivity() {
         }
 
         override fun onGenericMotionEvent(event: MotionEvent): Boolean {
-            if (!event.isFromSource(InputDevice.SOURCE_MOUSE)) return super.onGenericMotionEvent(event)
+            if (!desktopUi.isDesktop || !event.isFromSource(InputDevice.SOURCE_MOUSE)) {
+                return super.onGenericMotionEvent(event)
+            }
             updateMouse(event)
             if (event.actionMasked == MotionEvent.ACTION_SCROLL) {
                 val wheel = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
@@ -1142,6 +1183,7 @@ class SteamDesktopActivity : AppCompatActivity() {
         }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
+            if (!desktopUi.isDesktop) return false
             val action = event.actionMasked
             if (action == MotionEvent.ACTION_DOWN) requestFocus()
             if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
@@ -1225,6 +1267,7 @@ class SteamDesktopActivity : AppCompatActivity() {
         }
 
         override fun onKeyDown(code: Int, event: KeyEvent): Boolean {
+            if (!desktopUi.isDesktop) return super.onKeyDown(code, event)
             val physical = event.flags and KeyEvent.FLAG_SOFT_KEYBOARD == 0 &&
                 event.deviceId != KeyCharacterMap.VIRTUAL_KEYBOARD
             val keysym = getKeysym(code, event, physical)
@@ -1241,6 +1284,7 @@ class SteamDesktopActivity : AppCompatActivity() {
         }
 
         override fun onKeyUp(code: Int, event: KeyEvent): Boolean {
+            if (!desktopUi.isDesktop) return super.onKeyUp(code, event)
             val keysym = keyboardHolds[code]
             if (keysym == 0) return super.onKeyUp(code, event)
             keyboardHolds.delete(code)
@@ -1275,6 +1319,7 @@ class SteamDesktopActivity : AppCompatActivity() {
         }
         private const val FPS_SAMPLE_MILLIS = 1000L
         private const val WINDOW_CHECK_MILLIS = 250L
+        private const val SAVED_TOOL_PAGE = "steam_tool_page"
         private const val TOUCH_ZOOM_LOG_UNITS = 1 shl 20
         private const val TOUCH_PAN_SUBPIXELS = 256
         private const val PLACE_TAP = 1

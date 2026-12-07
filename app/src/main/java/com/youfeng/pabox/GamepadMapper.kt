@@ -1,12 +1,8 @@
 package com.youfeng.pabox
 
-import android.os.Bundle
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.widget.Toast
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -37,12 +33,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -52,93 +53,71 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.youfeng.pabox.input.GamepadMapping
 
-class GamepadMapperActivity : AppCompatActivity() {
-    private var step by mutableIntStateOf(0)
-    private var mapping: IntArray? = null
-    private lateinit var labels: Array<String>
-    private var prompt by mutableStateOf("")
-    private var mappingActive by mutableStateOf(false)
+@Composable
+internal fun GamepadMapperRoute(
+    onBack: () -> Unit,
+    setKeyHandler: (((KeyEvent) -> Boolean)?) -> Unit,
+) {
+    val context = LocalContext.current
+    val labels = stringArrayResource(R.array.gamepad_mapper_labels)
+    var mapping by rememberSaveable { mutableStateOf<IntArray?>(null) }
+    var step by rememberSaveable { mutableStateOf(0) }
+    var completed by rememberSaveable { mutableStateOf(false) }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        SteamWindowInsets.hideStatusBar(window)
-        GamepadMapping.load(this)
-        labels = resources.getStringArray(R.array.gamepad_mapper_labels)
-        mapping = savedInstanceState?.getIntArray(SAVED_MAPPING)?.takeIf { it.size == GamepadMapping.COUNT }
-        step = (savedInstanceState?.getInt(SAVED_STEP) ?: 0).coerceIn(labels.indices)
-        mappingActive = mapping != null
-        if (mappingActive) showStep() else prompt = getString(R.string.gamepad_mapper_instructions)
-        setContent {
-            PABoxTheme {
-                GamepadMapperScreen(prompt, mappingActive, ::finish, ::beginMapping, ::reset, step)
-            }
-        }
-    }
+    LaunchedEffect(context) { GamepadMapping.load(context) }
 
-    override fun onSaveInstanceState(outState: Bundle) {
-        mapping?.let { outState.putIntArray(SAVED_MAPPING, it.clone()) }
-        outState.putInt(SAVED_STEP, step)
-        super.onSaveInstanceState(outState)
-    }
-
-    private fun reset() {
-        GamepadMapping.reset(this)
-        mapping = null
-        mappingActive = false
-        prompt = getString(R.string.gamepad_mapper_instructions)
-        Toast.makeText(this, R.string.gamepad_mapper_reset_done, Toast.LENGTH_SHORT).show()
-    }
-
-    private fun beginMapping() {
-        mapping = GamepadMapping.get().clone()
-        step = 0
-        mappingActive = true
-        showStep()
-    }
-
-    private fun showStep() {
-        prompt = getString(R.string.gamepad_mapper_step, labels[step])
-    }
-
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    val handleKey by rememberUpdatedState<(KeyEvent) -> Boolean> { event ->
         val keys = mapping
-        if (mappingActive && keys != null && isGamepad(event) && event.action == KeyEvent.ACTION_DOWN &&
-            event.repeatCount == 0
-        ) {
-            handlePress(event.keyCode, keys)
-            return true
-        }
-        return super.dispatchKeyEvent(event)
-    }
-
-    private fun handlePress(keyCode: Int, keys: IntArray) {
-        val order = GamepadMapping.WIZARD_ORDER
-        if ((0 until step).any { keys[order[it]] == keyCode }) {
-            Toast.makeText(this, R.string.gamepad_mapper_dup, Toast.LENGTH_SHORT).show()
-            return
-        }
-        keys[order[step++]] = keyCode
-        if (step == order.size) {
-            GamepadMapping.save(this, keys)
-            mapping = null
-            mappingActive = false
-            prompt = getString(R.string.gamepad_mapper_done)
-            Toast.makeText(this, R.string.gamepad_mapper_done, Toast.LENGTH_SHORT).show()
+        if (keys == null || !isGamepad(event) || event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) {
+            false
         } else {
-            showStep()
+            val order = GamepadMapping.WIZARD_ORDER
+            if ((0 until step).any { keys[order[it]] == event.keyCode }) {
+                Toast.makeText(context, R.string.gamepad_mapper_dup, Toast.LENGTH_SHORT).show()
+            } else {
+                keys[order[step++]] = event.keyCode
+                if (step == order.size) {
+                    GamepadMapping.save(context, keys)
+                    mapping = null
+                    completed = true
+                    Toast.makeText(context, R.string.gamepad_mapper_done, Toast.LENGTH_SHORT).show()
+                }
+            }
+            true
         }
     }
-
-    private fun isGamepad(event: KeyEvent): Boolean =
-        event.isFromSource(InputDevice.SOURCE_GAMEPAD) ||
-            event.isFromSource(InputDevice.SOURCE_JOYSTICK) || event.isFromSource(InputDevice.SOURCE_DPAD)
-
-    companion object {
-        private const val SAVED_MAPPING = "mapper_keys"
-        private const val SAVED_STEP = "mapper_step"
+    DisposableEffect(Unit) {
+        setKeyHandler { handleKey(it) }
+        onDispose { setKeyHandler(null) }
     }
+
+    val prompt = when {
+        mapping != null -> stringResource(R.string.gamepad_mapper_step, labels[step.coerceIn(labels.indices)])
+        completed -> stringResource(R.string.gamepad_mapper_done)
+        else -> stringResource(R.string.gamepad_mapper_instructions)
+    }
+    GamepadMapperScreen(
+        prompt = prompt,
+        mappingActive = mapping != null,
+        onBack = onBack,
+        onStart = {
+            step = 0
+            completed = false
+            mapping = GamepadMapping.get().clone()
+        },
+        onReset = {
+            GamepadMapping.reset(context)
+            mapping = null
+            completed = false
+            Toast.makeText(context, R.string.gamepad_mapper_reset_done, Toast.LENGTH_SHORT).show()
+        },
+        step = step,
+    )
 }
+
+private fun isGamepad(event: KeyEvent): Boolean =
+    event.isFromSource(InputDevice.SOURCE_GAMEPAD) ||
+        event.isFromSource(InputDevice.SOURCE_JOYSTICK) || event.isFromSource(InputDevice.SOURCE_DPAD)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

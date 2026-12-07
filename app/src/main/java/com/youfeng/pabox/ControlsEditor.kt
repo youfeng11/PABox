@@ -2,10 +2,9 @@ package com.youfeng.pabox
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.os.Bundle
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -59,7 +58,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -70,6 +69,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.youfeng.pabox.input.Binding
 import com.youfeng.pabox.input.ButtonElement
 import com.youfeng.pabox.input.ControlElement
@@ -81,15 +82,20 @@ import java.io.File
 import java.io.IOException
 import kotlin.math.roundToInt
 
-class ControlsEditorActivity : AppCompatActivity() {
-    private var controls: InputControlsView? = null
-    private var selected by mutableStateOf<ControlElement?>(null)
-    private var referenceImage by mutableStateOf<Bitmap?>(null)
-    private val backgroundFile get() = File(filesDir, "editor_bg.png")
-    private val pickBackground = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+@Composable
+internal fun ControlsEditorRoute(onBack: () -> Unit, onControlsSaved: () -> Unit) {
+    val context = LocalContext.current
+    val instance = SteamGameInstallation.DIRECTORY
+    val settings = remember { InstanceSettings(instance) }
+    val backgroundFile = remember(context) { File(context.filesDir, "editor_bg.png") }
+    var referenceImage by remember(backgroundFile) { mutableStateOf(BitmapFactory.decodeFile(backgroundFile.path)) }
+    var menuPosition by remember { mutableStateOf(settings.getEditorMenuPosition()) }
+    var selected by remember { mutableStateOf<ControlElement?>(null) }
+    var controls by remember { mutableStateOf<InputControlsView?>(null) }
+    val pickBackground = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             val image = try {
-                contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                context.contentResolver.openInputStream(uri)?.use(BitmapFactory::decodeStream)
             } catch (_: IOException) {
                 null
             }
@@ -98,105 +104,68 @@ class ControlsEditorActivity : AppCompatActivity() {
                     backgroundFile.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
                     referenceImage = image
                 } catch (_: IOException) {
-                    // The prior editor background may still be in use.
+                    // Keep the current background if the new image cannot be stored.
                 }
             }
         }
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        val instanceName = intent.getStringExtra(EXTRA_INSTANCE_NAME)
-        val editorSettings = InstanceSettings(instanceName ?: SteamGameInstallation.DIRECTORY)
-        val bounds = windowManager.currentWindowMetrics.bounds
-        val width = maxOf(bounds.width(), bounds.height())
-        val height = minOf(bounds.width(), bounds.height())
-        val renderScale = if (instanceName != null) {
-            editorSettings.getEffectiveRenderScale(width, height)
-        } else {
-            LauncherPreferences.getSingleton()?.getEffectiveRenderScale(width, height) ?: 0.72f
-        }
-        referenceImage = BitmapFactory.decodeFile(backgroundFile.path)
-        val host = ComposeView(this).apply {
-            setContent {
-                PABoxTheme {
-                    var menuPosition by remember { mutableStateOf(editorSettings.getEditorMenuPosition()) }
-                    ControlsEditorScreen(
-                        menuPosition = menuPosition,
-                        onMenuMoved = {
-                            menuPosition = it
-                            editorSettings.setEditorMenuPosition(it)
-                        },
-                        background = referenceImage,
-                        selected = selected,
-                        controlsLayer = {
-                            AndroidView(
-                                modifier = Modifier.fillMaxSize(),
-                                factory = { context ->
-                                    InputControlsView(context, renderScale, instanceName).also {
-                                        controls = it
-                                        it.setEditMode(true) { element -> selected = element }
-                                    }
-                                },
-                            )
-                        },
-                        onAdd = ::addControl,
-                        onDismissPanel = { selected = null },
-                        onReset = {
-                            controls?.loadDefault()
-                            selected = null
-                        },
-                        onBackground = { pickBackground.launch("image/*") },
-                        onClear = {
-                            backgroundFile.delete()
-                            referenceImage = null
-                        },
-                        onDone = {
-                            controls?.saveToPrefs()
-                            finish()
-                        },
-                        onDelete = {
-                            controls?.removeSelected()
-                            selected = null
-                        },
-                        onInvalidate = { controls?.invalidate() },
-                        onApplyAlpha = {
-                            controls?.applyAlphaToAll(it)
-                            Toast.makeText(this@ControlsEditorActivity,
-                                R.string.editor_opacity_applied, Toast.LENGTH_SHORT).show()
-                        },
-                    )
-                }
-            }
-        }
-        setContentView(host)
-        SteamWindowInsets.prepareFullscreen(window, host)
-    }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { controls?.saveToPrefs() }
 
-    private fun addControl(index: Int) {
-        val description = when (index) {
-            1 -> ControlElementDescription.mouseStick(0.5f, 0.5f)
-            2 -> ControlElementDescription.wasdStick(
-                Binding.KEY_W, Binding.KEY_D, Binding.KEY_S, Binding.KEY_A, 0.5f, 0.5f,
+    ControlsEditorScreen(
+        menuPosition = menuPosition,
+        onMenuMoved = {
+            menuPosition = it
+            settings.setEditorMenuPosition(it)
+        },
+        background = referenceImage,
+        selected = selected,
+        controlsLayer = {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { viewContext ->
+                    InputControlsView(viewContext, settings.getEffectiveRenderScale(0, 0), instance).also {
+                        controls = it
+                        it.setEditMode(true) { element -> selected = element }
+                    }
+                },
+                onRelease = {
+                    it.saveToPrefs()
+                    onControlsSaved()
+                },
             )
-            else -> ControlElementDescription.button("BTN", Binding.MOUSE_LEFT, "CIRCLE", 0.5f, 0.5f)
-        }
-        controls?.addElement(description)
-    }
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) SteamWindowInsets.hideSystemBars(window)
-    }
-
-    override fun onPause() {
-        controls?.saveToPrefs()
-        super.onPause()
-    }
-
-    companion object {
-        const val EXTRA_INSTANCE_NAME = "instance_name"
-    }
+        },
+        onAdd = { index ->
+            val description = when (index) {
+                1 -> ControlElementDescription.mouseStick(0.5f, 0.5f)
+                2 -> ControlElementDescription.wasdStick(
+                    Binding.KEY_W, Binding.KEY_D, Binding.KEY_S, Binding.KEY_A, 0.5f, 0.5f,
+                )
+                else -> ControlElementDescription.button("BTN", Binding.MOUSE_LEFT, "CIRCLE", 0.5f, 0.5f)
+            }
+            controls?.addElement(description)
+        },
+        onDismissPanel = { selected = null },
+        onReset = {
+            controls?.loadDefault()
+            selected = null
+        },
+        onBackground = { pickBackground.launch("image/*") },
+        onClear = {
+            backgroundFile.delete()
+            referenceImage = null
+        },
+        onDone = onBack,
+        onDelete = {
+            controls?.removeSelected()
+            selected = null
+        },
+        onInvalidate = { controls?.invalidate() },
+        onApplyAlpha = {
+            controls?.applyAlphaToAll(it)
+            Toast.makeText(context, R.string.editor_opacity_applied, Toast.LENGTH_SHORT).show()
+        },
+    )
 }
 
 private enum class EditorDialog { ADD, RESET }

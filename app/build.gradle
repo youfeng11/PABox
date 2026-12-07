@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace 'com.youfeng.pabox'
-    compileSdk 35
+    compileSdk 36
     // Pin the exact NDK the working build used; r27 supports 16 KB page size when
     // opted in via ANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES below (Android 15+ requirement).
     ndkVersion "27.0.12077973"
@@ -84,7 +84,9 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
 
     implementation 'androidx.appcompat:appcompat:1.6.1'
-    implementation 'androidx.activity:activity-compose:1.10.1'
+    implementation 'androidx.activity:activity-compose:1.12.0'
+    implementation libs.navigation3.runtime
+    implementation libs.navigation3.ui
     def composeBom = platform('androidx.compose:compose-bom:2025.05.01')
     implementation composeBom
     implementation 'androidx.compose.material3:material3'

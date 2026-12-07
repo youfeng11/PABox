@@ -46,8 +46,6 @@
             android:screenOrientation="landscape"
             android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
 
-        <activity android:name=".ControlsEditorActivity" android:screenOrientation="landscape" />
-        <activity android:name=".GamepadMapperActivity" android:screenOrientation="landscape" />
 
         <service
             android:name=".DownloadKeepAliveService"
