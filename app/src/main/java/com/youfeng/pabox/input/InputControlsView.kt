@@ -57,6 +57,7 @@ class InputControlsView @JvmOverloads constructor(
     private var cursorVisible = false
     private val hideIdleCursor = Runnable(::hideCursorIfIdle)
     private var controlsHidden = false
+    private var touchAdaptation = true
     private var showPlacementConfirm = false
     private var showRotation = false
     var inCharacterMode = false
@@ -142,16 +143,17 @@ class InputControlsView @JvmOverloads constructor(
     private fun isRotationButton(element: ControlElement): Boolean =
         element is ButtonElement && element.isRotationButton()
 
-    private fun isVisible(element: ControlElement): Boolean =
-        (inCharacterMode || !isStick(element)) &&
-            (showRotation || !isRotationButton(element)) &&
-            (showPlacementConfirm || !isPlacementButton(element)) &&
-            (!controlsHidden || isControlsToggle(element))
+    private fun isVisible(element: ControlElement): Boolean {
+        if (controlsHidden && !isControlsToggle(element)) return false
+        if (isPlacementButton(element)) return touchAdaptation && showPlacementConfirm
+        return !touchAdaptation || ((inCharacterMode || !isStick(element)) &&
+            (showRotation || !isRotationButton(element)))
+    }
 
     private fun isPlacementButton(element: ControlElement): Boolean =
         element is ButtonElement && element.binding == Binding.CONFIRM_PLACEMENT
 
-    fun hasPlacementButton(): Boolean = elements.any(::isPlacementButton)
+    fun hasPlacementButton(): Boolean = touchAdaptation && elements.any(::isPlacementButton)
 
     fun setRotationVisible(visible: Boolean) {
         if (showRotation == visible) return
@@ -445,6 +447,12 @@ class InputControlsView @JvmOverloads constructor(
 
     fun loadFromPrefsOrDefault() {
         val instance = instanceName?.let(::InstanceSettings)
+        touchAdaptation = instance?.usesTouchAdaptation() ?: true
+        if (!touchAdaptation) {
+            val saved = instance?.getClassicControlsJson()?.let(::parse)
+            applyDescriptions(saved?.also(::addDefaultIcons) ?: classicLayout)
+            return
+        }
         val launcher = LauncherPreferences.getSingleton()
         val saved = (instance?.getControlsJson() ?: launcher?.getControlsJson())?.let(::parse)
         if (saved == null) {
@@ -488,7 +496,7 @@ class InputControlsView @JvmOverloads constructor(
         return "$label|${bindings[0]}"
     }
 
-    fun loadDefault() = applyDescriptions(defaultLayout)
+    fun loadDefault() = applyDescriptions(if (touchAdaptation) defaultLayout else classicLayout)
 
     private fun readLayout(asset: String): List<ControlElementDescription?> = try {
         context.assets.open(asset).bufferedReader().use { input ->
@@ -503,7 +511,9 @@ class InputControlsView @JvmOverloads constructor(
 
     fun saveToPrefs() {
         if (instanceName != null) {
-            InstanceSettings(instanceName).setControlsJson(toJson())
+            val settings = InstanceSettings(instanceName)
+            if (touchAdaptation) settings.setControlsJson(toJson())
+            else settings.setClassicControlsJson(toJson())
         } else {
             LauncherPreferences.getSingleton()?.setControlsJson(toJson())
         }

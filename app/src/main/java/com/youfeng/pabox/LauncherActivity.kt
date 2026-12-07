@@ -47,6 +47,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -68,9 +69,16 @@ import androidx.compose.ui.text.fromHtml
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.ui.NavDisplay
+
+private enum class LauncherPage : NavKey { Home, Settings }
 
 class LauncherActivity : AppCompatActivity() {
     private val installation = SteamGameInstallation()
+    private val settings = InstanceSettings(SteamGameInstallation.DIRECTORY)
+    private val pages = mutableStateListOf(LauncherPage.Home)
     private var installed by mutableStateOf(false)
     private var launchRequested = false
     private var prelaunchLifecycle = false
@@ -78,8 +86,13 @@ class LauncherActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState?.getBoolean(SAVED_SETTINGS_PAGE) == true) openSettings()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (pages.last() == LauncherPage.Settings) {
+                    closeSettings()
+                    return
+                }
                 if (closingSteam) return
                 closingSteam = true
                 SteamDesktopActivity.closeActiveSession {
@@ -99,13 +112,29 @@ class LauncherActivity : AppCompatActivity() {
                         onKeyboard = {}, onSettings = {}, onBack = {},
                     ) {}
                 } else {
-                    val artwork by rememberSteamCover()
-                    LauncherScreen(
-                        installed = installed,
-                        onPlay = ::launchGame,
-                        onWorkshop = { openSteam(SteamDesktopActivity.EXTRA_WORKSHOP) },
-                        onGitHub = ::openGitHub,
-                        artwork = artwork,
+                    NavDisplay(
+                        backStack = pages,
+                        modifier = Modifier.fillMaxSize(),
+                        onBack = ::closeSettings,
+                        entryProvider = { page ->
+                            NavEntry(page) {
+                                when (page) {
+                                    LauncherPage.Home -> {
+                                        val artwork by rememberSteamCover()
+                                        LauncherScreen(
+                                            installed = installed,
+                                            onPlay = ::launchGame,
+                                            onWorkshop = { openSteam(SteamDesktopActivity.EXTRA_WORKSHOP) },
+                                            onGitHub = ::openGitHub,
+                                            onSettings = ::openSettings,
+                                            artwork = artwork,
+                                        )
+                                    }
+
+                                    LauncherPage.Settings -> LauncherSettingsScreen(settings, ::closeSettings)
+                                }
+                            }
+                        },
                     )
                 }
             }
@@ -119,7 +148,6 @@ class LauncherActivity : AppCompatActivity() {
         SteamPrelaunch.setLauncherStopped(false)
         // A new installation still starts through the explicit install action.
         if (SteamRuntimeProvisioner.isPrepared(SteamRuntimeProvisioner.location(this))) {
-            val settings = InstanceSettings(SteamGameInstallation.DIRECTORY)
             SteamPrelaunch.start(this, SteamDesktopConfig.forLauncher(windowManager.currentWindowMetrics, settings))
         }
     }
@@ -149,6 +177,19 @@ class LauncherActivity : AppCompatActivity() {
         if (hasFocus) SteamWindowInsets.hideStatusBar(window)
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean(SAVED_SETTINGS_PAGE, pages.last() == LauncherPage.Settings)
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun openSettings() {
+        if (pages.last() == LauncherPage.Home) pages.add(LauncherPage.Settings)
+    }
+
+    private fun closeSettings() {
+        if (pages.last() == LauncherPage.Settings) pages.removeAt(pages.lastIndex)
+    }
+
     private fun openSteam(extra: String? = null) {
         val launch = Intent(this, SteamDesktopActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
@@ -171,6 +212,10 @@ class LauncherActivity : AppCompatActivity() {
         launchRequested = true
         openSteam()
     }
+
+    private companion object {
+        const val SAVED_SETTINGS_PAGE = "launcher_settings_page"
+    }
 }
 
 @Composable
@@ -179,6 +224,7 @@ internal fun LauncherScreen(
     onPlay: () -> Unit,
     onWorkshop: () -> Unit,
     onGitHub: () -> Unit,
+    onSettings: () -> Unit = {},
     artwork: ImageBitmap? = null,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -212,13 +258,13 @@ internal fun LauncherScreen(
                     ) {
                         GameCover(artwork, Modifier.weight(1.2f))
                         LauncherActions(
-                            installed, onPlay, onWorkshop, onGitHub,
+                            installed, onPlay, onWorkshop, onGitHub, onSettings,
                             Modifier.weight(1f),
                         )
                     }
                 } else {
                     GameCover(artwork, Modifier.fillMaxWidth())
-                    LauncherActions(installed, onPlay, onWorkshop, onGitHub)
+                    LauncherActions(installed, onPlay, onWorkshop, onGitHub, onSettings)
                 }
             }
         }
@@ -262,6 +308,7 @@ private fun LauncherActions(
     onPlay: () -> Unit,
     onWorkshop: () -> Unit,
     onGitHub: () -> Unit,
+    onSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -312,6 +359,13 @@ private fun LauncherActions(
                 onClick = onWorkshop,
             ) { iconModifier ->
                 Image(painterResource(R.drawable.ic_steam), null, iconModifier)
+            }
+            LauncherLinkCard(
+                title = stringResource(R.string.launcher_settings),
+                summary = stringResource(R.string.launcher_settings_summary),
+                onClick = onSettings,
+            ) { iconModifier ->
+                Icon(painterResource(R.drawable.ic_game_settings), null, iconModifier)
             }
             LauncherLinkCard(
                 title = stringResource(R.string.launcher_github),

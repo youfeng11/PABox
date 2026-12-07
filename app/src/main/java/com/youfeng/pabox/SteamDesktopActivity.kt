@@ -85,6 +85,7 @@ class SteamDesktopActivity : AppCompatActivity() {
     private var runtimeFailed = false
     private lateinit var gamepad: GamepadHandler
     private val settings = InstanceSettings(SteamGameInstallation.DIRECTORY)
+    @Volatile private var touchAdaptation = settings.usesTouchAdaptation()
     @Volatile private var frameRateLimit = FrameRateLimit.DEFAULT
     private val inputUi = Handler(Looper.getMainLooper())
     private val holds = EnumMap<Binding, Int>(Binding::class.java)
@@ -100,7 +101,9 @@ class SteamDesktopActivity : AppCompatActivity() {
     }
     private val gameBack = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
-            if (!requestPlacement(PLACE_CANCEL, PLACE_PREVIEW)) tapBinding(Binding.KEY_ESCAPE, -1, -1)
+            if (!touchAdaptation || !requestPlacement(PLACE_CANCEL, PLACE_PREVIEW)) {
+                tapBinding(Binding.KEY_ESCAPE, -1, -1)
+            }
         }
     }
     private val workshopBackCallback = object : OnBackPressedCallback(false) {
@@ -168,7 +171,7 @@ class SteamDesktopActivity : AppCompatActivity() {
                 override fun tap(binding: Binding, x: Int, y: Int) = tapBinding(binding, x, y)
                 override fun toggleKeyboard() = toggleGameKeyboard()
                 override fun confirmPlacement() {
-                    requestPlacement(PLACE_CONFIRM, PLACE_CAN_CONFIRM)
+                    if (touchAdaptation) requestPlacement(PLACE_CONFIRM, PLACE_CAN_CONFIRM)
                 }
             })
         }
@@ -279,6 +282,8 @@ class SteamDesktopActivity : AppCompatActivity() {
             return
         }
         refreshDesktopControls.set(true)
+        touchAdaptation = settings.usesTouchAdaptation()
+        frameRateLimit = settings.getFrameRateLimit()
         GamepadMapping.load(this)
         reloadControlLayout()
         refreshGameInput()
@@ -365,32 +370,34 @@ class SteamDesktopActivity : AppCompatActivity() {
     }
 
     private fun showControlSettings() {
-        val options = arrayOf(
-            getString(R.string.steam_toggle_controls),
-            getString(R.string.steam_edit_controls),
-            getString(R.string.gamepad_mapper_title),
-            getString(R.string.steam_desktop_keyboard),
-            getString(R.string.steam_render_quality),
-            getString(if (settings.isFpsVisible()) R.string.steam_hide_fps else R.string.steam_show_fps),
-            getString(R.string.steam_max_fps_value, frameRateLimit.fps),
+        val inputOptions = buildList<Pair<String, () -> Unit>> {
+            add(getString(R.string.steam_toggle_controls) to controlOverlay::toggleControlsHidden)
+            add(getString(R.string.steam_edit_controls) to { openToolPage(SteamPage.Controls) })
+            add(getString(R.string.gamepad_mapper_title) to { openToolPage(SteamPage.Gamepad) })
+            add(getString(R.string.steam_desktop_keyboard) to { desktop.post(::toggleGameKeyboard) })
+            if (!touchAdaptation) {
+                val dragPan = settings.isDragPan()
+                val label = getString(if (dragPan) R.string.steam_drag_to_build else R.string.steam_drag_to_pan)
+                add(label to { settings.setDragPan(!dragPan) })
+            }
+        }
+        val displayOptions = listOf<Pair<String, () -> Unit>>(
+            getString(R.string.steam_render_quality) to ::showRenderQuality,
+            getString(if (settings.isFpsVisible()) R.string.steam_hide_fps else R.string.steam_show_fps) to {
+                settings.setFpsVisible(!settings.isFpsVisible())
+                refreshFpsDisplay()
+            },
+            getString(R.string.steam_max_fps_value, frameRateLimit.fps) to ::showFrameRateLimit,
         )
+        val options = inputOptions + displayOptions
         val sections = mapOf(
             0 to getString(R.string.steam_settings_input),
-            4 to getString(R.string.steam_settings_display),
+            inputOptions.size to getString(R.string.steam_settings_display),
         )
-        desktopUi.showOptions(getString(R.string.steam_game_controls), options, -1, sections) { choice ->
-            when (choice) {
-                0 -> controlOverlay.toggleControlsHidden()
-                1 -> openToolPage(SteamPage.Controls)
-                2 -> openToolPage(SteamPage.Gamepad)
-                3 -> desktop.post(::toggleGameKeyboard)
-                4 -> showRenderQuality()
-                5 -> {
-                    settings.setFpsVisible(!settings.isFpsVisible())
-                    refreshFpsDisplay()
-                }
-                6 -> showFrameRateLimit()
-            }
+        desktopUi.showOptions(
+            getString(R.string.steam_game_controls), options.map { it.first }.toTypedArray(), -1, sections
+        ) { choice ->
+            options.getOrNull(choice)?.second?.invoke()
         }
     }
 
@@ -667,17 +674,18 @@ class SteamDesktopActivity : AppCompatActivity() {
                 if (workshop && !lastWorkshop && phase == "game") session.openWorkshop()
 
                 val game = !workshop && phase == "game"
-                val canConfirmPlacement = game && session.placementState(PLACE_CAN_CONFIRM) != null
+                val adaptedGame = game && touchAdaptation
+                val canConfirmPlacement = adaptedGame && session.placementState(PLACE_CAN_CONFIRM) != null
                 if (canConfirmPlacement != lastCanConfirmPlacement) {
                     lastCanConfirmPlacement = canConfirmPlacement
                     runOnUiThread { controlOverlay.setPlacementConfirmVisible(canConfirmPlacement) }
                 }
-                val canRotate = game && session.showsRotationButton()
+                val canRotate = adaptedGame && session.showsRotationButton()
                 if (canRotate != lastCanRotate) {
                     lastCanRotate = canRotate
                     runOnUiThread { controlOverlay.setRotationVisible(canRotate) }
                 }
-                val inCharacterMode = game && session.characterMode()
+                val inCharacterMode = adaptedGame && session.characterMode()
                 if (inCharacterMode != lastCharacterMode) {
                     lastCharacterMode = inCharacterMode
                     runOnUiThread { controlOverlay.setCharacterMode(inCharacterMode) }
@@ -989,7 +997,7 @@ class SteamDesktopActivity : AppCompatActivity() {
             }
         }).apply { setIsLongpressEnabled(false) }
 
-        private val touchControls = SteamTouchControls(this, object : SteamTouchControls.Actions {
+        private val touchActions = object : SteamTouchControls.Actions {
             override fun inCharacterMode(): Boolean = controlOverlay.inCharacterMode
             override fun canPanDirectly(): Boolean = runtimeSession?.panState() != null
             override fun singlePlacementActive(): Boolean =
@@ -1002,7 +1010,7 @@ class SteamDesktopActivity : AppCompatActivity() {
             override fun tap(binding: Binding, x: Float, y: Float) {
                 val tapX = gameX(x)
                 val tapY = gameY(y)
-                if (binding != Binding.MOUSE_LEFT || !controlOverlay.hasPlacementButton() ||
+                if (!touchAdaptation || binding != Binding.MOUSE_LEFT || !controlOverlay.hasPlacementButton() ||
                     !requestPlacement(PLACE_TAP, PLACE_TOOLBAR, tapX, tapY)
                 ) {
                     tapBinding(binding, tapX, tapY)
@@ -1018,7 +1026,9 @@ class SteamDesktopActivity : AppCompatActivity() {
 
             override fun scroll(steps: Int, x: Float, y: Float) = scrollAt(steps, x, y)
             override fun confirmRightClick() = controlOverlay.maybeHaptic()
-        })
+        }
+        private val touchControls = SteamTouchControls(this, touchActions)
+        private val classicTouchControls = ClassicSteamTouchControls(this, touchActions, settings::isDragPan)
 
         init {
             isFocusable = true
@@ -1027,6 +1037,7 @@ class SteamDesktopActivity : AppCompatActivity() {
 
         fun cancelInput() {
             touchControls.cancel()
+            classicTouchControls.cancel()
             for (index in MOUSE_MASKS.indices) {
                 if (mouseButtons and MOUSE_MASKS[index] != 0) {
                     holdBinding(MOUSE_BINDINGS[index], false, -1, -1)
@@ -1196,7 +1207,7 @@ class SteamDesktopActivity : AppCompatActivity() {
                 val directTouch = event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN) ||
                     event.isFromSource(InputDevice.SOURCE_STYLUS)
                 if (beginsTouch && directTouch) controlOverlay.hideCursor()
-                return touchControls.onTouch(event)
+                return if (touchAdaptation) touchControls.onTouch(event) else classicTouchControls.onTouch(event)
             }
             if (workshopOpen) return workshopTouch.onTouchEvent(event)
             val x = gameX(event.x)

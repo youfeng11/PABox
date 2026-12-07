@@ -8,6 +8,18 @@ class InstanceSettings(instanceName: String) {
     private val preferences = global.getSharedPrefs()
     private val prefix = "inst:$instanceName:"
 
+    fun usesTouchAdaptation(): Boolean = preferences.getBoolean(prefix + "touch_adaptation", true)
+
+    fun setTouchAdaptation(enabled: Boolean) {
+        preferences.edit().putBoolean(prefix + "touch_adaptation", enabled).apply()
+    }
+
+    fun isDragPan(): Boolean = preferences.getBoolean(prefix + "drag_pan", false)
+
+    fun setDragPan(enabled: Boolean) {
+        preferences.edit().putBoolean(prefix + "drag_pan", enabled).apply()
+    }
+
     fun isFpsVisible(): Boolean = preferences.getBoolean(prefix + "show_fps", false)
 
     fun setFpsVisible(visible: Boolean) {
@@ -84,8 +96,20 @@ class InstanceSettings(instanceName: String) {
         if (preferences.contains(prefix + "controls")) preferences.getInt(prefix + "controls_version", 1)
         else global.getControlsLayoutVersion()
 
+    internal fun getClassicControlsJson(): String? =
+        preferences.getString(prefix + "classic_controls", null)
+            ?: getControlsJson()?.takeIf { getControlsLayoutVersion() < LauncherPreferences.CONTROLS_LAYOUT_VERSION }
+
+    internal fun setClassicControlsJson(json: String) {
+        preferences.edit().putString(prefix + "classic_controls", json).apply()
+    }
+
     fun setControlsJson(json: String) {
-        preferences.edit().putString(prefix + "controls", json)
+        val edit = preferences.edit()
+        if (!preferences.contains(prefix + "classic_controls")) {
+            getClassicControlsJson()?.let { edit.putString(prefix + "classic_controls", it) }
+        }
+        edit.putString(prefix + "controls", json)
             .putInt(prefix + "controls_version", LauncherPreferences.CONTROLS_LAYOUT_VERSION).apply()
     }
 }

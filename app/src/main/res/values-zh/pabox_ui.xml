@@ -39,4 +39,8 @@
         <item>L3 · Shift</item>
         <item>R3 · 显示或隐藏屏幕按键</item>
     </string-array>
+    <string name="launcher_settings">设置</string>
+    <string name="launcher_settings_summary">画质和帧率</string>
+    <string name="launcher_touch_adaptation">移动端触控适配</string>
+    <string name="launcher_touch_adaptation_summary">拖动平移、连续缩放与物品放置预览</string>
 </resources>

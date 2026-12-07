@@ -14,4 +14,8 @@
     <string name="editor_preview_hint">Tap or drag a control. Hold it to edit.</string>
     <string name="gamepad_mapper_progress">Button %1$d of %2$d</string>
     <color name='pabox_editor_selection'>#FFBC78</color>
+    <string name="launcher_settings">Settings</string>
+    <string name="launcher_settings_summary">Render quality and frame rate</string>
+    <string name="launcher_touch_adaptation">Mobile touch controls</string>
+    <string name="launcher_touch_adaptation_summary">Drag to pan, continuous zoom, and item placement previews</string>
 </resources>
