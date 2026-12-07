@@ -17,6 +17,7 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
@@ -51,11 +52,15 @@ object SteamRuntimeProvisioner {
     private const val DEBIAN_POOL = "https://deb.debian.org/debian/pool/"
     private const val USTC_DEBIAN_POOL = "https://mirrors.ustc.edu.cn/debian/pool/"
     private const val DOWNLOAD_WORKERS = 6
+    private const val PACKAGE_CHECKPOINT = ".pabox-runtime-packages"
+    private const val SHARED_LIBRARIES_MARKER = ".pabox-shared-libraries-v1"
+    private const val SHARED_LIBRARIES_DIRECTORY = ".pabox-library-data"
     private const val GITHUB_MIN_WINDOW_BYTES = 15 * 64 * 1024
     private const val GITHUB_PROBE_BYTES = 256 * 1024
     private const val DOWNLOAD_WINDOW_SECONDS = 15L
     private const val VALVE_MIN_WINDOW_BYTES = 1024 * 1024
     private const val OWNER_EXECUTE = 64
+    private val sharedLibraryName = Regex("""lib[A-Za-z0-9_+.-]+\.so(?:\.[A-Za-z0-9_+.-]+)?""")
 
     @JvmStatic
     fun location(context: Context): Path = context.filesDir.toPath().resolve("steam-runtime")
@@ -111,7 +116,9 @@ object SteamRuntimeProvisioner {
         val stage = if (existing) target else parent.resolve("steam-runtime-staging")
 
         try {
-            val manifest = context.assets.open(MANIFEST).use { JSONObject(it.readBytes().toString(Charsets.UTF_8)) }
+            val manifestBytes = context.assets.open(MANIFEST).use { it.readBytes() }
+            val manifest = JSONObject(manifestBytes.toString(Charsets.UTF_8))
+            val manifestKey = hexDigest(MessageDigest.getInstance("SHA-256").digest(manifestBytes))
             val allPackages = manifest.getJSONArray("packages")
             val packages = mutableListOf<JSONObject>()
             for (i in 0 until allPackages.length()) {
@@ -132,12 +139,16 @@ object SteamRuntimeProvisioner {
                     packages.add(entry)
                 }
             }
-            if (existing && packages.isEmpty()) return target
+            if (existing && packages.isEmpty()) {
+                shareInstalledLibraries(target, allPackages, manifestKey, cancelled)
+                return target
+            }
             Files.createDirectories(downloads)
             Files.createDirectories(stage)
             val links = manifest.getJSONObject("links")
             val useDebianMirror = prefersDebianMirror(context)
-            val installed = preparePackages(packages, downloads, stage, useDebianMirror, cancelled, progress)
+            val installationKey = manifestKey.takeUnless { existing }
+            val installed = preparePackages(packages, downloads, stage, useDebianMirror, cancelled, progress, installationKey)
 
             checkCancelled(cancelled)
             if (!existing) {
@@ -146,14 +157,10 @@ object SteamRuntimeProvisioner {
                 if (!isPrepared(stage)) throw IOException("Incomplete Steam runtime")
                 if (Files.exists(target)) throw IOException("Existing Steam runtime is incomplete")
                 Files.move(stage, target, ATOMIC_MOVE)
+                removeCachedArchive(target.resolve(PACKAGE_CHECKPOINT))
             }
-            for (archive in installed) {
-                try {
-                    Files.deleteIfExists(archive)
-                } catch (_: IOException) {
-                    Log.w(TAG, "Unable to remove a verified package cache")
-                }
-            }
+            installed.forEach(::removeCachedArchive)
+            shareInstalledLibraries(target, allPackages, manifestKey, cancelled)
             return target
         } catch (error: JSONException) {
             throw IOException("Cannot prepare Steam runtime", error)
@@ -177,14 +184,21 @@ object SteamRuntimeProvisioner {
         stage: Path,
         useDebianMirror: Boolean,
         cancelled: BooleanSupplier,
-        progress: Progress
+        progress: Progress,
+        installationKey: String?
     ): List<Path> {
         val total = packages.sumOf { it.getLong("size") }
+        val checkpoint = stage.resolve(PACKAGE_CHECKPOINT)
+        val first = installationKey?.let { completedPackages(checkpoint, it, packages.size) } ?: 0
+        for (index in 0 until first) {
+            removeCachedArchive(downloads.resolve(packages[index].getString("sha256")))
+        }
         val transfers = Executors.newFixedThreadPool(DOWNLOAD_WORKERS)
         val pending = arrayOfNulls<Future<Path>>(packages.size)
         val installed = ArrayList<Path>(packages.size)
         val progressLock = Any()
-        var complete = 0L
+        var complete = packages.take(first).sumOf { it.getLong("size") }
+        if (complete > 0) progress.update(complete, total)
         val advance = Progress { amount, _ ->
             synchronized(progressLock) {
                 complete += amount
@@ -193,14 +207,19 @@ object SteamRuntimeProvisioner {
         }
         try {
             // Start the large Steam archive alongside the Debian dependencies.
-            val downloadOrder = packages.indices.sortedBy { packages[it].getString("format") != "valve-zip" }
-            for (index in downloadOrder) {
+            val downloadOrder = (first until packages.size).sortedBy { packages[it].getString("format") != "valve-zip" }
+            var next = 0
+            fun scheduleDownload() {
+                if (next >= downloadOrder.size) return
+                val index = downloadOrder[next++]
                 pending[index] = transfers.submit(Callable {
                     download(packages[index], downloads, useDebianMirror, cancelled, advance)
                 })
             }
-            for ((index, entry) in packages.withIndex()) {
+            repeat(DOWNLOAD_WORKERS * 2) { scheduleDownload() }
+            for (index in first until packages.size) {
                 checkCancelled(cancelled)
+                val entry = packages[index]
                 val archive = try {
                     checkNotNull(pending[index]).get()
                 } catch (error: ExecutionException) {
@@ -209,7 +228,14 @@ object SteamRuntimeProvisioner {
                     throw IOException("Cannot download Steam runtime component $index", cause)
                 }
                 extract(archive, entry, stage, cancelled)
-                installed.add(archive)
+                if (installationKey != null) {
+                    // Record the extracted prefix before releasing its verified archive.
+                    writeRuntimeMarker(checkpoint, "$installationKey:${index + 1}")
+                    removeCachedArchive(archive)
+                } else {
+                    installed.add(archive)
+                }
+                scheduleDownload()
             }
         } finally {
             pending.forEach { it?.cancel(true) }
@@ -443,12 +469,113 @@ object SteamRuntimeProvisioner {
                 sha.update(bytes, 0, count)
             }
         }
-        val hash = sha.digest()
+        return hexDigest(sha.digest())
+    }
+
+    private fun hexDigest(hash: ByteArray): String = buildString(hash.size * 2) {
         val hex = "0123456789abcdef"
-        return buildString(hash.size * 2) {
-            for (value in hash) {
-                append(hex[(value.toInt() and 255) ushr 4])
-                append(hex[value.toInt() and 15])
+        for (value in hash) {
+            append(hex[(value.toInt() and 255) ushr 4])
+            append(hex[value.toInt() and 15])
+        }
+    }
+
+    private fun completedPackages(checkpoint: Path, key: String, total: Int): Int {
+        val marker = readRuntimeMarker(checkpoint) ?: return 0
+        if (marker.substringBefore(':') != key) return 0
+        return marker.substringAfter(':', "").toIntOrNull()?.takeIf { it in 0..total } ?: 0
+    }
+
+    private fun readRuntimeMarker(path: Path): String? = try {
+        if (Files.isRegularFile(path, NOFOLLOW_LINKS) && Files.size(path) <= 128) path.toFile().readText() else null
+    } catch (_: IOException) {
+        null
+    }
+
+    private fun writeRuntimeMarker(path: Path, value: String) {
+        val temporary = Files.createTempFile(path.parent, ".pabox-runtime-", ".part")
+        try {
+            Files.write(temporary, value.toByteArray(Charsets.US_ASCII))
+            Files.move(temporary, path, ATOMIC_MOVE, REPLACE_EXISTING)
+        } finally {
+            Files.deleteIfExists(temporary)
+        }
+    }
+
+    private fun removeCachedArchive(archive: Path) {
+        try {
+            Files.deleteIfExists(archive)
+        } catch (_: IOException) {
+            Log.w(TAG, "Unable to remove runtime cache file ${archive.fileName}")
+        }
+    }
+
+    private fun shareInstalledLibraries(root: Path, packages: JSONArray, key: String, cancelled: BooleanSupplier) {
+        val marker = root.resolve(SHARED_LIBRARIES_MARKER)
+        if (readRuntimeMarker(marker) == key) return
+        try {
+            for (i in 0 until packages.length()) {
+                checkCancelled(cancelled)
+                val files = packages.getJSONObject(i).optJSONArray("files") ?: continue
+                val outputs = mutableMapOf<Pair<String, Int>, MutableList<Path>>()
+                for (j in 0 until files.length()) {
+                    val item = files.getJSONArray(j)
+                    val name = item.getString(1)
+                    if (!sharedLibraryName.matches(name.substringAfterLast('/'))) continue
+                    val output = destination(root, name)
+                    if (Files.isRegularFile(output, NOFOLLOW_LINKS)) {
+                        outputs.getOrPut(item.getString(0) to item.getInt(2)) { mutableListOf() }.add(output)
+                    }
+                }
+                for (copies in outputs.values) {
+                    if (copies.size > 1) shareLibraryCopies(root, copies)
+                }
+            }
+            writeRuntimeMarker(marker, key)
+        } catch (failure: IOException) {
+            Log.w(TAG, "Could not consolidate duplicated runtime libraries", failure)
+        } catch (failure: UnsupportedOperationException) {
+            Log.w(TAG, "Runtime filesystem does not support library sharing", failure)
+        }
+    }
+
+    private fun shareLibraryCopies(root: Path, copies: List<Path>) {
+        val source = copies.first()
+        val size = Files.size(source)
+        val permissions = Files.getPosixFilePermissions(source, NOFOLLOW_LINKS)
+        val hash by lazy { digest(source) }
+        val identical = copies.drop(1).filter { copy ->
+            !Files.isSameFile(source, copy) && Files.size(copy) == size &&
+                Files.getPosixFilePermissions(copy, NOFOLLOW_LINKS) == permissions && digest(copy) == hash
+        }
+        if (identical.isEmpty()) return
+
+        val mode = permissions.sumOf { 1 shl it.ordinal }
+        val shared = destination(root, "$SHARED_LIBRARIES_DIRECTORY/$hash-$mode/${source.fileName}")
+        if (Files.exists(shared, NOFOLLOW_LINKS)) {
+            if (!Files.isRegularFile(shared, NOFOLLOW_LINKS) || Files.size(shared) != size ||
+                Files.getPosixFilePermissions(shared, NOFOLLOW_LINKS) != permissions || digest(shared) != hash
+            ) return
+        } else {
+            Files.createDirectories(shared.parent)
+            val temporary = Files.createTempFile(shared.parent, ".pabox-library-", ".part")
+            try {
+                Files.copy(source, temporary, REPLACE_EXISTING)
+                Files.setPosixFilePermissions(temporary, permissions)
+                Files.move(temporary, shared, ATOMIC_MOVE)
+            } finally {
+                Files.deleteIfExists(temporary)
+            }
+        }
+        // Each dependency keeps its original path while the shared file is immutable across updates.
+        for (copy in listOf(source) + identical) {
+            val temporary = Files.createTempFile(copy.parent, ".pabox-library-", ".link")
+            try {
+                Files.delete(temporary)
+                Files.createSymbolicLink(temporary, copy.parent.relativize(shared))
+                Files.move(temporary, copy, ATOMIC_MOVE, REPLACE_EXISTING)
+            } finally {
+                Files.deleteIfExists(temporary)
             }
         }
     }
