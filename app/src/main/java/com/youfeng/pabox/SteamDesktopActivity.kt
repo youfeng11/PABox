@@ -568,6 +568,7 @@ class SteamDesktopActivity : AppCompatActivity() {
         }
         var visible = false
         var startingGame = false
+        var hasShownGameWindow = false
         var lastPhase = ""
         var lastWorkshop = false
         var waitingForInstall = mode.runsGame() && !session.libraryReady
@@ -618,12 +619,15 @@ class SteamDesktopActivity : AppCompatActivity() {
                 val game = !workshop && phase == "game"
                 val steamWindow = (workshop && (phase == "workshop" || phase == "game")) ||
                     (waitingForInstall && phase == "install-confirm")
+                val isResumed = resumed
                 val ready = when {
-                    !resumed -> false
+                    !isResumed -> false
                     steamWindow -> (lastWorkshop && visible && lastPhase == phase) || capture.foregroundSteam()
                     game -> capture.foregroundGame()
                     else -> phase == "sign-in" && (visible || capture.hasVisibleClientWindow())
                 }
+                if (phase != "game") hasShownGameWindow = false
+                else if (game && ready) hasShownGameWindow = true
                 // Xvfb includes its cursor in the mapped framebuffer.
                 capture.setCursorHidden(ready && workshop && steamWindow && phase != "install-confirm")
                 if (refreshDesktopControls.getAndSet(false) || visible != ready || game != startingGame ||
@@ -636,6 +640,7 @@ class SteamDesktopActivity : AppCompatActivity() {
                     val displayPhase = when {
                         phase == "install" -> if (waitingForInstall) "install" else "preparing"
                         steamWindow && phase != "install-confirm" -> "workshop"
+                        isResumed && game && !ready && hasShownGameWindow -> "game-exiting"
                         !workshop && gameRequested && (phase == "idle" || phase == "workshop") -> "preparing"
                         else -> phase
                     }
@@ -774,7 +779,8 @@ class SteamDesktopActivity : AppCompatActivity() {
         refreshGameInput()
         refreshFpsDisplay()
         when {
-            visible -> startup.hide()
+            visible || phase == "idle" -> startup.hide()
+            phase == "game-exiting" -> startup.showMessage(R.string.steam_desktop_game_exiting)
             phase == "workshop" -> startup.showMessage(R.string.steam_workshop_opening)
             phase == "shutdown" -> startup.showMessage(R.string.steam_desktop_shutting_down)
             phase == "retrying" -> startup.showMessage(R.string.steam_desktop_retrying)

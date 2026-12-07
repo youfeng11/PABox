@@ -28,6 +28,7 @@
     <string name="steam_desktop_updating">正在下载 Steam 客户端… %1$s%%</string>
     <string name="steam_desktop_extracting">正在安装 Steam 客户端…</string>
     <string name="steam_desktop_game_starting">正在启动《监狱建筑师》…</string>
+    <string name="steam_desktop_game_exiting">正在退出游戏…</string>
     <string name="steam_desktop_retrying">Steam 意外退出，正在重试…</string>
     <string name="steam_desktop_start_failed">无法启动 Steam。</string>
     <string name="steam_desktop_keyboard">键盘</string>

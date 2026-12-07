@@ -31,6 +31,7 @@
     <string name="steam_desktop_updating">Downloading Steam client… %1$s%%</string>
     <string name="steam_desktop_extracting">Installing the Steam client…</string>
     <string name="steam_desktop_game_starting">Starting Prison Architect…</string>
+    <string name="steam_desktop_game_exiting">Exiting the game…</string>
     <string name="steam_desktop_retrying">Steam closed unexpectedly. Trying again…</string>
     <string name="steam_desktop_start_failed">Steam could not start.</string>
     <string name="steam_desktop_keyboard">Keyboard</string>
