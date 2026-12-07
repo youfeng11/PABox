@@ -8,7 +8,7 @@ import android.system.OsConstants
 import android.util.AtomicFile
 import android.util.Log
 import com.youfeng.pabox.gamepatch.GamePatches
-import com.youfeng.pabox.workshop.SteamWorkshopProxy
+import com.youfeng.pabox.workshop.SteamNetworkProxy
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.FileDescriptor
@@ -43,7 +43,7 @@ class SteamDesktopSession private constructor(
     }
 
     private var process: Process? = null
-    private var workshopProxy: SteamWorkshopProxy? = null
+    private var steamNetworkProxy: SteamNetworkProxy? = null
     @Volatile private var stopped = false
     private var shutdownPipe: FileDescriptor? = null
     private lateinit var installProgress: SteamInstallProgress
@@ -129,17 +129,18 @@ class SteamDesktopSession private constructor(
         environment["PRIDROID_STEAM_LANGUAGE"] = locale.steamLanguage
         environment["PRIDROID_STEAM_UI_SCALE"] = steamUiScale
         try {
-            val proxy = SteamWorkshopProxy.start(context, directory)
+            val proxy = SteamNetworkProxy.start(context, directory)
             synchronized(this) {
                 if (isCancelled()) {
                     proxy.close()
                     throw InterruptedException("Steam launch was cancelled")
                 }
-                workshopProxy = proxy
+                steamNetworkProxy = proxy
             }
             environment["PRIDROID_WORKSHOP_PROXY_PAC"] = proxy.pacUrl
+            environment["PRIDROID_STEAM_UPDATE_URL"] = proxy.updateUrl
         } catch (failure: IOException) {
-            Log.w(TAG, "Workshop acceleration unavailable; Steam will connect directly", failure)
+            Log.w(TAG, "Steam acceleration unavailable; Steam will connect directly", failure)
         }
         if (isCancelled()) throw InterruptedException("Steam launch was cancelled")
 
@@ -220,8 +221,8 @@ class SteamDesktopSession private constructor(
     override fun close() {
         if (stopped) return
         stopped = true
-        workshopProxy?.close()
-        workshopProxy = null
+        steamNetworkProxy?.close()
+        steamNetworkProxy = null
         val launched = process
         if (launched?.isAlive == true) {
             val prepared = shutdownPipe

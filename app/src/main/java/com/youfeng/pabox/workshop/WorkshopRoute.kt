@@ -45,7 +45,7 @@ internal class WorkshopRoute(private val host: String) {
             }
             validated(addresses, seen)?.let { return remember(it) }
         }
-        throw IOException("No reachable Steam Community address passed TLS validation")
+        throw IOException("No reachable Steam address passed TLS validation")
     }
 
     private fun remember(address: InetAddress): InetAddress {
@@ -93,6 +93,7 @@ internal class WorkshopRoute(private val host: String) {
         private const val COMMUNITY_EDGE = "steamcommunity.rmbgame.net"
 
         private const val COMMUNITY_HOST = "steamcommunity.com"
+        private val proxyHosts = setOf(COMMUNITY_HOST, "store.steampowered.com", "help.steampowered.com")
         private val proxySuffixes = listOf(".$COMMUNITY_HOST", ".steamstatic.com", ".steamusercontent.com")
 
         private fun isCommunity(host: String) =
@@ -100,10 +101,10 @@ internal class WorkshopRoute(private val host: String) {
 
         fun accepts(host: String): Boolean =
             host.length in 1..253 && host.all { it in 'a'..'z' || it in '0'..'9' || it == '.' || it == '-' } &&
-                (host == COMMUNITY_HOST || proxySuffixes.any(host::endsWith))
+                (host in proxyHosts || proxySuffixes.any(host::endsWith))
 
         fun pacHostCondition(): String =
-            (listOf("host === '$COMMUNITY_HOST'") + proxySuffixes.map { "dnsDomainIs(host, '$it')" })
+            (proxyHosts.map { "host === '$it'" } + proxySuffixes.map { "dnsDomainIs(host, '$it')" })
                 .joinToString(" || ")
 
         fun resolve(host: String): List<InetAddress> =

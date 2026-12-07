@@ -246,6 +246,9 @@ elif [ -s "$steam/config/loginusers.vdf" ] &&
     set -- "$@" -silent
 fi
 start_native_steam() {
+    if [ -n "${PRIDROID_STEAM_UPDATE_URL:-}" ]; then
+        set -- "$@" -overridepackageurl "$PRIDROID_STEAM_UPDATE_URL"
+    fi
     run_proot --link2symlink --kill-on-exit -r "$root" -w "$steam" \
         -b "$app_data:$app_data" -b "$app_data:$app_alias" -b "$native:$native" \
         -b /system:/system -b /system/bin:/bin -b /apex:/apex \
@@ -258,12 +261,29 @@ start_native_steam() {
         > "$session/steam.log" 2>&1 &
     steam_pid=$!
 }
+remove_applied_steam_archives() (
+    packages=$steam/package
+    installed=$packages/steam_client_linuxarm64.installed
+    manifest=$packages/steam_client_linuxarm64.manifest
+    [ -s "$installed" ] && [ -s "$manifest" ] || return 0
+    [ ! -e "$packages/steam_client_linuxarm64" ] || return 0
+
+    # Steam can cold-start from the installed files without the applied update archives.
+    sed -nE 's/^[[:space:]]*"(file|zipvz)"[[:space:]]+"([A-Za-z0-9_][A-Za-z0-9_.-]*\.zip\.(vz\.)?[0-9a-f]{40}(_[0-9]+)?)"[[:space:]]*$/\2/p' \
+        "$manifest" | while IFS= read -r name; do
+        archive=$packages/$name
+        # A newer archive may belong to an update that has not been applied yet.
+        [ -f "$archive" ] && [ ! "$archive" -nt "$installed" ] || continue
+        rm -f -- "$archive" || true
+    done
+)
+
 wait_for_steam_sign_in() {
     last_update=
     while ! grep -q "steamwebhelper.sh: No such file" "$session/steam.log"; do
         kill -0 "$steam_pid" 2>/dev/null || return 22
         update=$(tail -n 30 "$session/steam.log" |
-            sed -n -e 's/^.*Set percent complete: \([0-9][0-9]*\)$/update:\1/p' \
+            sed -n -e 's/^.*Set percent complete: \([0-9][0-9]*\)[[:space:]]*$/update:\1/p' \
                 -e 's/^.*Set status message: Extracting package.*$/extracting/p' | tail -n 1)
         if [ -n "$update" ] && [ "$update" != "$last_update" ]; then
             printf '%s\n' "$update" > "$session/state.new"
@@ -287,6 +307,7 @@ wait_for_steam_sign_in() {
         mv -f "$client/.pridroid-helper.new" "$helper" || return 23
 
     printf 'sign-in\n' > "$session/state"
+    remove_applied_steam_archives
     while kill -0 "$steam_pid" 2>/dev/null; do
         # Steam logs Success after the connection, library and user session are initialized.
         if [ -f "$login_log" ]; then

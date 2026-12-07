@@ -1,6 +1,7 @@
 package com.youfeng.pabox
 
 import android.content.Context
+import android.telephony.TelephonyManager
 import android.util.Base64
 import android.util.Log
 import com.github.luben.zstd.ZstdInputStream
@@ -20,13 +21,19 @@ import java.nio.file.Path
 import java.nio.file.Paths
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.nio.file.StandardOpenOption.APPEND
+import java.nio.file.StandardOpenOption.CREATE
+import java.nio.file.StandardOpenOption.TRUNCATE_EXISTING
+import java.nio.file.StandardOpenOption.WRITE
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit.SECONDS
 import java.util.function.BooleanSupplier
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
@@ -41,7 +48,13 @@ object SteamRuntimeProvisioner {
     private const val MANIFEST = "steam-runtime-1.json"
     private const val CLIENT = "profile/Steam/steamrtarm64/"
     private const val DIRECT_GRAPHICS = "steam-worker-v4"
+    private const val DEBIAN_POOL = "https://deb.debian.org/debian/pool/"
+    private const val USTC_DEBIAN_POOL = "https://mirrors.ustc.edu.cn/debian/pool/"
     private const val DOWNLOAD_WORKERS = 6
+    private const val GITHUB_MIN_WINDOW_BYTES = 15 * 64 * 1024
+    private const val GITHUB_PROBE_BYTES = 256 * 1024
+    private const val DOWNLOAD_WINDOW_SECONDS = 15L
+    private const val VALVE_MIN_WINDOW_BYTES = 1024 * 1024
     private const val OWNER_EXECUTE = 64
 
     @JvmStatic
@@ -123,7 +136,8 @@ object SteamRuntimeProvisioner {
             Files.createDirectories(downloads)
             Files.createDirectories(stage)
             val links = manifest.getJSONObject("links")
-            val installed = preparePackages(packages, downloads, stage, cancelled, progress)
+            val useDebianMirror = prefersDebianMirror(context)
+            val installed = preparePackages(packages, downloads, stage, useDebianMirror, cancelled, progress)
 
             checkCancelled(cancelled)
             if (!existing) {
@@ -148,12 +162,26 @@ object SteamRuntimeProvisioner {
         }
     }
 
+    private fun prefersDebianMirror(context: Context): Boolean {
+        val networkCountry = try {
+            context.getSystemService(TelephonyManager::class.java)?.networkCountryIso.orEmpty()
+        } catch (_: UnsupportedOperationException) {
+            ""
+        }
+        return networkCountry.ifEmpty { Locale.getDefault().country }.equals("CN", ignoreCase = true)
+    }
+
     private fun preparePackages(
-        packages: List<JSONObject>, downloads: Path, stage: Path, cancelled: BooleanSupplier, progress: Progress
+        packages: List<JSONObject>,
+        downloads: Path,
+        stage: Path,
+        useDebianMirror: Boolean,
+        cancelled: BooleanSupplier,
+        progress: Progress
     ): List<Path> {
         val total = packages.sumOf { it.getLong("size") }
         val transfers = Executors.newFixedThreadPool(DOWNLOAD_WORKERS)
-        val pending = ArrayList<Future<Path>>(packages.size)
+        val pending = arrayOfNulls<Future<Path>>(packages.size)
         val installed = ArrayList<Path>(packages.size)
         val progressLock = Any()
         var complete = 0L
@@ -164,29 +192,39 @@ object SteamRuntimeProvisioner {
             }
         }
         try {
-            for (entry in packages) {
-                pending.add(transfers.submit(Callable { download(entry, downloads, cancelled, advance) }))
+            // Start the large Steam archive alongside the Debian dependencies.
+            val downloadOrder = packages.indices.sortedBy { packages[it].getString("format") != "valve-zip" }
+            for (index in downloadOrder) {
+                pending[index] = transfers.submit(Callable {
+                    download(packages[index], downloads, useDebianMirror, cancelled, advance)
+                })
             }
-            for ((index, future) in pending.withIndex()) {
+            for ((index, entry) in packages.withIndex()) {
                 checkCancelled(cancelled)
                 val archive = try {
-                    future.get()
+                    checkNotNull(pending[index]).get()
                 } catch (error: ExecutionException) {
                     val cause = error.cause
                     if (cause is InterruptedException) throw cause
                     throw IOException("Cannot download Steam runtime component $index", cause)
                 }
-                extract(archive, packages[index], stage, cancelled)
+                extract(archive, entry, stage, cancelled)
                 installed.add(archive)
             }
         } finally {
-            pending.forEach { it.cancel(true) }
+            pending.forEach { it?.cancel(true) }
             transfers.shutdownNow()
         }
         return installed
     }
 
-    private fun download(entry: JSONObject, cache: Path, cancelled: BooleanSupplier, progress: Progress): Path {
+    private fun download(
+        entry: JSONObject,
+        cache: Path,
+        useDebianMirror: Boolean,
+        cancelled: BooleanSupplier,
+        progress: Progress
+    ): Path {
         val hash = entry.getString("sha256")
         val size = entry.getLong("size")
         val archive = cache.resolve(hash)
@@ -203,65 +241,195 @@ object SteamRuntimeProvisioner {
             }
         }
         val origin = entry.getString("url")
+        if (origin.startsWith(SteamDownloadRoutes.ORIGIN) && entry.getString("format") == "valve-zip") {
+            return downloadSteamArchive(origin, archive, size, cancelled, report)
+        }
         val accept = entry.optString("accept")
-        val mirror = entry.optString("mirror")
-        if (mirror.isEmpty()) return downloadFrom(origin, accept, archive, size, cancelled, report)
+        val github = githubDownloadSources(origin, accept, entry.optString("publicUrl"))
+        if (github.isNotEmpty()) {
+            val partial = resumeFile(archive, size)
+            val probeBytes = minOf(size, GITHUB_PROBE_BYTES.toLong()).toInt()
+            val cached = if (Files.isRegularFile(partial)) Files.size(partial) else 0L
+            val offset = minOf(cached, size - probeBytes)
+            val fastest = fastestDownloadSource(github, offset, probeBytes, requireRange = offset > 0)
+            val ordered = listOfNotNull(fastest) + github.filter { it != fastest }
+            Log.i(TAG, "Selected GitHub download source ${URL(ordered.first().address).host}")
+            return downloadFromSources(
+                ordered, archive, size, cancelled, report, partial, minimumWindowBytes = GITHUB_MIN_WINDOW_BYTES
+            )
+        }
+        if (useDebianMirror && origin.startsWith(DEBIAN_POOL)) {
+            val mirror = USTC_DEBIAN_POOL + origin.removePrefix(DEBIAN_POOL)
+            return downloadFromSources(
+                listOf(PublicDownloadSource(mirror), PublicDownloadSource(origin, accept)),
+                archive, size, cancelled, report
+            )
+        }
+        return downloadFrom(origin, accept, archive, size, cancelled, report)
+    }
 
-        try {
-            val verified = downloadFrom(mirror, "", archive, size, cancelled, report)
-            Log.i(TAG, "Verified public runtime component from gh-proxy.com")
-            return verified
-        } catch (mirrorFailure: IOException) {
-            checkCancelled(cancelled)
-            Log.w(TAG, "GitHub mirror unavailable, using the official release API")
-            try {
-                return downloadFrom(origin, accept, archive, size, cancelled, report)
-            } catch (originFailure: IOException) {
-                originFailure.addSuppressed(mirrorFailure)
-                throw originFailure
+    private fun downloadSteamArchive(
+        origin: String, archive: Path, size: Long, cancelled: BooleanSupplier, progress: Progress
+    ): Path {
+        val partial = resumeFile(archive, size)
+        val filename = origin.removePrefix(SteamDownloadRoutes.ORIGIN)
+        val cached = if (Files.isRegularFile(partial)) Files.size(partial) else 0L
+        val offset = minOf(maxOf(cached, 12L * 1024 * 1024), (size - SteamDownloadRoutes.PROBE_BYTES).coerceAtLeast(0))
+        val sources = SteamDownloadRoutes.addresses(filename, offset).map { PublicDownloadSource(it) }
+        return downloadFromSources(
+            sources, archive, size, cancelled, progress, partial, minimumWindowBytes = VALVE_MIN_WINDOW_BYTES,
+            onVerified = SteamDownloadRoutes::rememberSuccessfulAddress
+        )
+    }
+
+    private fun resumeFile(archive: Path, size: Long): Path {
+        val partial = archive.resolveSibling("${archive.fileName}.part")
+        if (!Files.exists(partial)) {
+            // Older builds used a random suffix after the hash.
+            Files.newDirectoryStream(archive.parent, "${archive.fileName}[0-9]*.part").use { files ->
+                val prior = files.filter { Files.isRegularFile(it) && Files.size(it) in 1..size }
+                    .maxByOrNull(Files::size)
+                if (prior != null) Files.move(prior, partial, ATOMIC_MOVE)
             }
         }
+        return partial
+    }
+
+    private class SlowTransfer(host: String, val bytesPerSecond: Long) :
+        IOException("Runtime download from $host slowed to ${bytesPerSecond / 1024} KiB/s")
+    private class RangeUnavailable : IOException("Runtime source does not support resuming")
+
+    private fun downloadFromSources(
+        sources: List<PublicDownloadSource>,
+        archive: Path,
+        size: Long,
+        cancelled: BooleanSupplier,
+        progress: Progress,
+        partial: Path? = null,
+        minimumWindowBytes: Int = 0,
+        onVerified: (String) -> Unit = {}
+    ): Path {
+        var firstFailure: IOException? = null
+        var slowSource: PublicDownloadSource? = null
+        var bestSlowRate = -1L
+        var restartSource: PublicDownloadSource? = null
+        for (source in sources) {
+            checkCancelled(cancelled)
+            try {
+                return downloadFrom(
+                    source.address, source.accept, archive, size, cancelled, progress, partial,
+                    allowRestart = partial == null,
+                    minimumWindowBytes = minimumWindowBytes
+                ).also { onVerified(source.address) }
+            } catch (failure: IOException) {
+                when {
+                    failure is SlowTransfer && failure.bytesPerSecond > bestSlowRate -> {
+                        slowSource = source
+                        bestSlowRate = failure.bytesPerSecond
+                    }
+                    failure is RangeUnavailable && restartSource == null -> restartSource = source
+                }
+                val previous = firstFailure
+                if (previous == null) firstFailure = failure else previous.addSuppressed(failure)
+                Log.w(TAG, "Runtime download from ${URL(source.address).host} failed: ${failure.message}")
+            }
+        }
+        (slowSource ?: restartSource)?.let { source ->
+            // Keep making progress on the fastest available slow route.
+            return downloadFrom(source.address, source.accept, archive, size, cancelled, progress, partial)
+                .also { onVerified(source.address) }
+        }
+        throw checkNotNull(firstFailure)
     }
 
     private fun downloadFrom(
-        address: String, accept: String, archive: Path, size: Long, cancelled: BooleanSupplier, progress: Progress
+        address: String,
+        accept: String,
+        archive: Path,
+        size: Long,
+        cancelled: BooleanSupplier,
+        progress: Progress,
+        partial: Path? = null,
+        allowRestart: Boolean = true,
+        minimumWindowBytes: Int = 0
     ): Path {
         val url = URL(address)
         if (url.protocol != "https") throw IOException("Invalid runtime package URL")
         val hash = archive.fileName.toString()
+        val temporary = partial ?: Files.createTempFile(archive.parent, hash, ".part")
+        var received = if (partial != null && Files.isRegularFile(partial)) Files.size(partial) else 0L
+        if (received == size && digest(temporary) == hash) {
+            checkCancelled(cancelled)
+            Files.move(temporary, archive, ATOMIC_MOVE, REPLACE_EXISTING)
+            progress.update(size, size)
+            return archive
+        }
+        if (received >= size) {
+            Files.deleteIfExists(temporary)
+            received = 0
+        }
         val connection = (url.openConnection() as HttpURLConnection).apply {
             connectTimeout = 20_000
             readTimeout = 20_000
             setRequestProperty("Accept-Encoding", "identity")
             if (accept.isNotEmpty()) setRequestProperty("Accept", accept)
+            if (received > 0) setRequestProperty("Range", "bytes=$received-")
         }
-        val temporary = Files.createTempFile(archive.parent, hash, ".part")
         try {
             checkCancelled(cancelled)
-            if (connection.responseCode != HttpURLConnection.HTTP_OK || connection.url.protocol != "https") {
+            val code = connection.responseCode
+            val range = connection.getHeaderField("Content-Range")
+            val resumed = received > 0 && code == HttpURLConnection.HTTP_PARTIAL &&
+                range == "bytes $received-${size - 1}/$size"
+            if (connection.url.protocol != "https" || (code != HttpURLConnection.HTTP_OK && !resumed)) {
                 throw IOException("Cannot retrieve ${url.host} runtime package")
             }
-            var received = 0L
+            if (!resumed && received > 0 && !allowRestart) {
+                throw RangeUnavailable()
+            }
+            if (!resumed) received = 0
+            val length = connection.contentLengthLong
+            if (length >= 0 && length != size - received) throw IOException("Unexpected runtime archive length")
+            progress.update(received, size)
+            val mode = if (resumed) APPEND else TRUNCATE_EXISTING
             val buffer = ByteArray(64 * 1024)
+            var lastBytes = received
+            var lastCheck = System.nanoTime()
             connection.inputStream.use { content ->
-                Files.newOutputStream(temporary).use { file ->
+                Files.newOutputStream(temporary, WRITE, CREATE, mode).use { file ->
                     while (true) {
                         val count = content.read(buffer)
                         if (count == -1) break
                         checkCancelled(cancelled)
-                        received += count
-                        if (received > size) throw IOException("Unexpected runtime archive size")
+                        if (count > size - received) throw IOException("Unexpected runtime archive size")
                         file.write(buffer, 0, count)
+                        received += count
                         progress.update(received, size)
+                        if (minimumWindowBytes > 0 && size - received > 64 * 1024) {
+                            val now = System.nanoTime()
+                            val elapsed = now - lastCheck
+                            if (elapsed >= SECONDS.toNanos(DOWNLOAD_WINDOW_SECONDS)) {
+                                val rate = (received - lastBytes) * 1_000 / (elapsed / 1_000_000)
+                                if (rate * DOWNLOAD_WINDOW_SECONDS < minimumWindowBytes) {
+                                    throw SlowTransfer(url.host, rate)
+                                }
+                                lastBytes = received
+                                lastCheck = now
+                            }
+                        }
                     }
                 }
             }
-            if (received != size || digest(temporary) != hash) throw IOException("Steam runtime archive checksum mismatch")
+            if (received != size) throw IOException("Incomplete Steam runtime archive from ${url.host}")
+            if (digest(temporary) != hash) {
+                Files.deleteIfExists(temporary)
+                throw IOException("Steam runtime archive checksum mismatch")
+            }
             Files.move(temporary, archive, ATOMIC_MOVE, REPLACE_EXISTING)
             return archive
         } finally {
             connection.disconnect()
-            Files.deleteIfExists(temporary)
+            if (partial == null) Files.deleteIfExists(temporary)
         }
     }
 

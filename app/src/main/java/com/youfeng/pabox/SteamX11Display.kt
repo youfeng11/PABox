@@ -119,15 +119,8 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : Cl
         for (index in (ids.limit() / Int.SIZE_BYTES - 1) downTo 0) {
             val window = ids.getInt(index * Int.SIZE_BYTES)
             if (!isViewable(window) || readWindowString(window, WM_NAME).isEmpty()) continue
-            val geometry = request(14, 0, 8).putInt(window)
-            output.write(geometry.array())
-            val bytes = readReply(windowMayClose = true)
-            if (bytes < 0) continue
-            if (bytes != 0) throw IOException("Invalid X11 window geometry")
-            val info = wrap(reply)
-            if (info.getShort(16).toInt() and 0xffff >= 160 && info.getShort(18).toInt() and 0xffff >= 100) {
-                return true
-            }
+            val bounds = windowBounds(window) ?: continue
+            if (bounds.width >= 160 && bounds.height >= 100) return true
         }
         return false
     }
@@ -155,25 +148,61 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : Cl
     }
 
     @Throws(IOException::class)
-    fun foregroundSteam(): Boolean {
+    fun foregroundSteam(prioritizeDialog: Boolean = false): Boolean {
         val ids = rootWindows()
+        var desktop = 0
         for (index in (ids.limit() / Int.SIZE_BYTES - 1) downTo 0) {
             val window = ids.getInt(index * Int.SIZE_BYTES)
-            if (readWindowString(window, WM_CLASS) != "steamwebhelper\u0000steam\u0000" ||
-                readWindowString(window, WM_NAME) != "Steam"
-            ) continue
+            if (readWindowString(window, WM_CLASS) != "steamwebhelper\u0000steam\u0000") continue
 
-            val size = request(12, 0, 28) // ConfigureWindow: X, Y, Width, Height
-            size.putInt(window).putShort(15).putShort(0)
-            size.putInt(0).putInt(0).putInt(width).putInt(height)
-            output.write(size.array())
+            val title = readWindowString(window, WM_NAME)
+            if (title == "Steam") {
+                if (desktop == 0) desktop = window
+                if (!prioritizeDialog) break
+                continue
+            }
+            if (!prioritizeDialog || title.isEmpty() || !isViewable(window)) continue
+            val bounds = windowBounds(window) ?: continue
+            if (bounds.width < 320 || bounds.height < 180) continue
 
-            // A silent Steam launch can leave the desktop window unmapped.
-            output.write(request(8, 0, 8).putInt(window).array())
+            val dialogWidth = bounds.width.coerceAtMost(width)
+            val dialogHeight = bounds.height.coerceAtMost(height)
+            val x = bounds.x.coerceIn(0, width - dialogWidth)
+            val y = bounds.y.coerceIn(0, height - dialogHeight)
+            if (bounds != WindowBounds(x, y, dialogWidth, dialogHeight)) {
+                configureWindow(window, x, y, dialogWidth, dialogHeight)
+            }
             raiseAndFocus(window)
             return true
         }
-        return false
+
+        if (desktop == 0) return false
+        configureWindow(desktop, 0, 0, width, height)
+        // A silent Steam launch can leave the desktop window unmapped.
+        output.write(request(8, 0, 8).putInt(desktop).array())
+        raiseAndFocus(desktop)
+        return true
+    }
+
+    private data class WindowBounds(val x: Int, val y: Int, val width: Int, val height: Int)
+
+    private fun windowBounds(window: Int): WindowBounds? {
+        output.write(request(14, 0, 8).putInt(window).array()) // GetGeometry
+        val bytes = readReply(windowMayClose = true)
+        if (bytes < 0) return null
+        if (bytes != 0) throw IOException("Invalid X11 window geometry")
+        val info = wrap(reply)
+        return WindowBounds(
+            info.getShort(12).toInt(), info.getShort(14).toInt(),
+            info.getShort(16).toInt() and 0xffff, info.getShort(18).toInt() and 0xffff
+        )
+    }
+
+    private fun configureWindow(window: Int, x: Int, y: Int, windowWidth: Int, windowHeight: Int) {
+        val request = request(12, 0, 28) // ConfigureWindow: X, Y, Width, Height
+        request.putInt(window).putShort(15).putShort(0)
+        request.putInt(x).putInt(y).putInt(windowWidth).putInt(windowHeight)
+        output.write(request.array())
     }
 
     private fun raiseAndFocus(window: Int) {

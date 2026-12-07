@@ -695,7 +695,8 @@ class SteamDesktopActivity : AppCompatActivity() {
                 val isResumed = resumed
                 val ready = when {
                     !isResumed -> false
-                    steamWindow -> (lastWorkshop && visible && lastPhase == phase) || capture.foregroundSteam()
+                    steamWindow -> (lastWorkshop && visible && lastPhase == phase) ||
+                        capture.foregroundSteam(prioritizeDialog = phase == "install-confirm")
                     game -> capture.foregroundGame()
                     else -> phase == "sign-in" && (visible || capture.hasVisibleClientWindow())
                 }

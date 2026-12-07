@@ -16,8 +16,8 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
-/** Loopback transport for Steam's in-container browser. */
-internal class SteamWorkshopProxy private constructor(
+/** Loopback transport for Steam updates and the in-container browser. */
+internal class SteamNetworkProxy private constructor(
     private val server: ServerSocket,
     private val bridge: WorkshopHttpBridge?,
 ) : AutoCloseable {
@@ -48,6 +48,9 @@ internal class SteamWorkshopProxy private constructor(
         }
     }
 
+    val updateUrl: String
+        get() = "http://127.0.0.1:${server.localPort}${SteamUpdateRelay.PATH}"
+
     val pacUrl: String
         get() {
             val script = """
@@ -68,6 +71,12 @@ internal class SteamWorkshopProxy private constructor(
             val output = browser.getOutputStream()
             val line = input.readWorkshopLine().split(' ')
             val authority = line.getOrNull(1).orEmpty()
+            if (line.size == 3 && line[2] in workshopHttpVersions &&
+                (line[0] == "GET" || line[0] == "HEAD") && SteamUpdateRelay.handles(authority)
+            ) {
+                SteamUpdateRelay.serve(line[0], authority, input, output)
+                return
+            }
             val host = authority.removeSuffix(":${WorkshopRoute.PORT}")
             if (line.size != 3 || line[0] != "CONNECT" || authority == host || !WorkshopRoute.accepts(host) ||
                 line[2] !in workshopHttpVersions
@@ -140,7 +149,7 @@ internal class SteamWorkshopProxy private constructor(
         private val unavailable = "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
             .toByteArray(Charsets.US_ASCII)
 
-        fun start(context: Context, session: Path): SteamWorkshopProxy {
+        fun start(context: Context, session: Path): SteamNetworkProxy {
             val bridge = try {
                 Files.deleteIfExists(session.resolve("workshop-trusted"))
                 val tls = WorkshopTls.prepare(session.resolve("workshop-ca.der"))
@@ -152,7 +161,7 @@ internal class SteamWorkshopProxy private constructor(
                 Log.w(TAG, "Workshop HTTPS forwarding unavailable: ${failure.javaClass.simpleName}")
                 null
             }
-            return SteamWorkshopProxy(ServerSocket(0, 32, InetAddress.getByName("127.0.0.1")), bridge)
+            return SteamNetworkProxy(ServerSocket(0, 32, InetAddress.getByName("127.0.0.1")), bridge)
         }
     }
 }
