@@ -5,7 +5,9 @@
 #include "graphics-commands.h"
 #include <stdbool.h>
 
-enum { PRIDROID_PRESENT_FRAME = -1 };
+enum { PRIDROID_PRESENT_FRAME = -1, PRIDROID_GRAPHICS_BATCH = -2 };
+
+struct graphics_batch;
 
 struct gpu_frame_request {
     int width, height;
@@ -24,6 +26,7 @@ struct egl_bridge {
     int android_tid;
     int guest_tid;
     uintptr_t guest_tp;
+    struct graphics_batch *batch;
 };
 
 void pridroid_egl_attach(struct egl_bridge *bridge);

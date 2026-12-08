@@ -21,13 +21,19 @@ struct buffer_api {
 };
 
 struct import {
+    EGLDisplay display;
+    EGLContext context;
     EGLImageKHR image;
     GLuint texture;
     GLuint framebuffer;
 };
 
-static struct buffer_api resolve_buffer_api(void) {
-    return (struct buffer_api) {
+static struct buffer_api buffer_api;
+static bool buffer_api_resolved;
+
+static const struct buffer_api *resolve_buffer_api(void) {
+    if (buffer_api_resolved) return &buffer_api;
+    buffer_api = (struct buffer_api) {
         .client_buffer = (void *)eglGetProcAddress("eglGetNativeClientBufferANDROID"),
         .create_image = (void *)eglGetProcAddress("eglCreateImageKHR"),
         .destroy_image = (void *)eglGetProcAddress("eglDestroyImageKHR"),
@@ -36,6 +42,18 @@ static struct buffer_api resolve_buffer_api(void) {
         .destroy_sync = (void *)eglGetProcAddress("eglDestroySyncKHR"),
         .fence_fd = (void *)eglGetProcAddress("eglDupNativeFenceFDANDROID"),
     };
+    buffer_api_resolved = true;
+    return &buffer_api;
+}
+
+static void release_buffer(const struct buffer_api *api, struct import *image) {
+    if (image->context != EGL_NO_CONTEXT && image->context == eglGetCurrentContext() &&
+            image->display == eglGetCurrentDisplay()) {
+        glDeleteFramebuffers(1, &image->framebuffer);
+        glDeleteTextures(1, &image->texture);
+    }
+    if (image->image != EGL_NO_IMAGE_KHR) api->destroy_image(image->display, image->image);
+    *image = (struct import){0};
 }
 
 static bool import_buffer(const struct buffer_api *api, EGLDisplay display,
@@ -43,6 +61,8 @@ static bool import_buffer(const struct buffer_api *api, EGLDisplay display,
     if (!api->client_buffer || !api->create_image || !api->destroy_image || !api->bind_image) return false;
     EGLClientBuffer client = api->client_buffer(buffer);
     if (!client) return false;
+    image->display = display;
+    image->context = eglGetCurrentContext();
     image->image = api->create_image(display, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID, client, NULL);
     if (image->image == EGL_NO_IMAGE_KHR) return false;
 
@@ -54,14 +74,20 @@ static bool import_buffer(const struct buffer_api *api, EGLDisplay display,
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     api->bind_image(GL_TEXTURE_2D, image->image);
     glBindTexture(GL_TEXTURE_2D, binding);
+    GLint draw;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
     glGenFramebuffers(1, &image->framebuffer);
-    return glGetError() == GL_NO_ERROR;
-}
-
-static void release_buffer(const struct buffer_api *api, EGLDisplay display, struct import *image) {
-    glDeleteFramebuffers(1, &image->framebuffer);
-    glDeleteTextures(1, &image->texture);
-    if (image->image != EGL_NO_IMAGE_KHR) api->destroy_image(display, image->image);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, image->framebuffer);
+    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, image->texture, 0);
+    const GLenum status = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw);
+    const GLenum error = glGetError();
+    if (status != GL_FRAMEBUFFER_COMPLETE || error != GL_NO_ERROR) {
+        fprintf(stderr, "GPU frame import failed (0x%x, framebuffer status 0x%x)\n", error, status);
+        release_buffer(api, image);
+        return false;
+    }
+    return true;
 }
 
 static bool frame_has_color(int width, int height) {
@@ -77,6 +103,9 @@ static bool frame_has_color(int width, int height) {
 
 struct buffer_slot {
     AHardwareBuffer *buffer;
+    struct import image;
+    uint64_t generation;
+    bool registered;
     uint32_t width;
     uint32_t height;
     bool in_flight;
@@ -86,10 +115,12 @@ struct buffer_slot {
 
 static struct buffer_slot pool[GPU_BUFFER_POOL_SIZE];
 static bool logged_reuse;
+static uint64_t next_generation;
 
 void clear_gpu_buffer_pool(void) {
     for (int i = 0; i < GPU_BUFFER_POOL_SIZE; ++i) {
         struct buffer_slot *slot = &pool[i];
+        release_buffer(&buffer_api, &slot->image);
         if (slot->buffer) AHardwareBuffer_release(slot->buffer);
         if (slot->has_release_fence) close(slot->release_fence);
         *slot = (struct buffer_slot){0};
@@ -106,7 +137,8 @@ static bool slot_available(struct buffer_slot *slot) {
     return true;
 }
 
-static struct buffer_slot *available_buffer(const AHardwareBuffer_Desc *description) {
+static struct buffer_slot *available_buffer(const struct buffer_api *api,
+                                            const AHardwareBuffer_Desc *description) {
     struct buffer_slot *free_slot = NULL;
     for (int i = 0; i < GPU_BUFFER_POOL_SIZE; ++i) {
         struct buffer_slot *slot = &pool[i];
@@ -121,9 +153,12 @@ static struct buffer_slot *available_buffer(const AHardwareBuffer_Desc *descript
         if (!free_slot) free_slot = slot;
     }
     if (!free_slot) return NULL;
+    release_buffer(api, &free_slot->image);
     if (free_slot->buffer) AHardwareBuffer_release(free_slot->buffer);
     free_slot->buffer = NULL;
     if (AHardwareBuffer_allocate(description, &free_slot->buffer) != 0) return NULL;
+    free_slot->generation = ++next_generation;
+    free_slot->registered = false;
     free_slot->width = description->width;
     free_slot->height = description->height;
     return free_slot;
@@ -131,12 +166,17 @@ static struct buffer_slot *available_buffer(const AHardwareBuffer_Desc *descript
 
 static bool await_frame_reply(int socket, enum gpu_surface_state *surface_state) {
     struct pollfd pending = {.fd = socket, .events = POLLIN};
-    uint8_t released;
+    struct gpu_buffer_key released;
     int fence;
     if (poll(&pending, 1, 5000) != 1 || !receive_gpu_reply(socket, &released, &fence, surface_state)) return false;
-    if (!released) return true;
+    if (!released.slot) return true;
 
-    struct buffer_slot *slot = &pool[released - 1];
+    struct buffer_slot *slot = &pool[released.slot - 1];
+    // A surface callback can release an older buffer after this slot has been replaced.
+    if (slot->generation != released.generation) {
+        if (fence >= 0) close(fence);
+        return true;
+    }
     if (!slot->in_flight) {
         if (fence >= 0) close(fence);
         return false;
@@ -176,7 +216,8 @@ enum gpu_frame_status present_gpu_buffer(int socket, int width, int height, bool
         .usage = AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER | AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE,
     };
     // Keep startup probing and any frames with all slots in use on the one-shot path.
-    struct buffer_slot *slot = verify_content ? NULL : available_buffer(&description);
+    const struct buffer_api *api = resolve_buffer_api();
+    struct buffer_slot *slot = verify_content ? NULL : available_buffer(api, &description);
     AHardwareBuffer *buffer = slot ? slot->buffer : NULL;
     int allocated = slot ? 0 : AHardwareBuffer_allocate(&description, &buffer);
     if (allocated != 0) {
@@ -184,60 +225,58 @@ enum gpu_frame_status present_gpu_buffer(int socket, int width, int height, bool
         return GPU_FRAME_FAILED;
     }
 
-    const struct buffer_api api = resolve_buffer_api();
-    struct import image = {0};
+    struct import temporary_image = {0};
+    struct import *image = slot ? &slot->image : &temporary_image;
+    if (image->image != EGL_NO_IMAGE_KHR &&
+            (image->display != display || image->context != eglGetCurrentContext())) {
+        release_buffer(api, image);
+    }
     enum gpu_frame_status status = GPU_FRAME_FAILED;
     int fence = -1;
-    if (import_buffer(&api, display, buffer, &image)) {
+    if (image->image != EGL_NO_IMAGE_KHR || import_buffer(api, display, buffer, image)) {
         GLint draw;
         glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
         const GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
         if (scissor) glDisable(GL_SCISSOR_TEST);
         // The GLX bridge selects the read framebuffer before entering this callback.
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, image.framebuffer);
-        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, image.texture, 0);
-        GLenum target_status = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
-        if (target_status == GL_FRAMEBUFFER_COMPLETE) {
-            glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-            GLenum copy_error = glGetError();
-            bool copied = copy_error == GL_NO_ERROR;
-            if (!copied) {
-                GLint read;
-                glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
-                fprintf(stderr, "GPU frame copy failed (0x%x, read framebuffer %d, status 0x%x)\n",
-                        copy_error, read, glCheckFramebufferStatus(GL_READ_FRAMEBUFFER));
-            }
-            if (copied && verify_content) {
-                GLint read;
-                glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
-                glBindFramebuffer(GL_READ_FRAMEBUFFER, image.framebuffer);
-                bool has_color = frame_has_color(width, height);
-                glBindFramebuffer(GL_READ_FRAMEBUFFER, read);
-                GLenum read_error = glGetError();
-                copied = has_color && read_error == GL_NO_ERROR;
-                if (read_error != GL_NO_ERROR) {
-                    fprintf(stderr, "GPU frame verification failed (0x%x)\n", read_error);
-                } else if (!has_color) {
-                    status = GPU_FRAME_PENDING;
-                    static unsigned int pending_frames;
-                    if ((pending_frames++ % 30) == 0) {
-                        bool source_color = frame_has_color(width, height);
-                        fprintf(stderr, "GPU startup color check: %dx%d, source=%s (0x%x)\n",
-                                width, height, source_color ? "colored" : "black", glGetError());
-                    }
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, image->framebuffer);
+        glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        GLenum copy_error = glGetError();
+        bool copied = copy_error == GL_NO_ERROR;
+        if (!copied) {
+            GLint read;
+            glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+            fprintf(stderr, "GPU frame copy failed (0x%x, read framebuffer %d, status 0x%x)\n",
+                    copy_error, read, glCheckFramebufferStatus(GL_READ_FRAMEBUFFER));
+        }
+        if (copied && verify_content) {
+            GLint read;
+            glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, image->framebuffer);
+            bool has_color = frame_has_color(width, height);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, read);
+            GLenum read_error = glGetError();
+            copied = has_color && read_error == GL_NO_ERROR;
+            if (read_error != GL_NO_ERROR) {
+                fprintf(stderr, "GPU frame verification failed (0x%x)\n", read_error);
+            } else if (!has_color) {
+                status = GPU_FRAME_PENDING;
+                static unsigned int pending_frames;
+                if ((pending_frames++ % 30) == 0) {
+                    bool source_color = frame_has_color(width, height);
+                    fprintf(stderr, "GPU startup color check: %dx%d, source=%s (0x%x)\n",
+                            width, height, source_color ? "colored" : "black", glGetError());
                 }
             }
-            if (copied && api.create_sync && api.destroy_sync && api.fence_fd) {
-                EGLSyncKHR sync = api.create_sync(display, EGL_SYNC_NATIVE_FENCE_ANDROID, NULL);
-                if (sync != EGL_NO_SYNC_KHR) {
-                    glFlush();
-                    fence = api.fence_fd(display, sync);
-                    api.destroy_sync(display, sync);
-                }
-                if (fence < 0) fprintf(stderr, "GPU frame fence creation failed (0x%x)\n", eglGetError());
+        }
+        if (copied && api->create_sync && api->destroy_sync && api->fence_fd) {
+            EGLSyncKHR sync = api->create_sync(display, EGL_SYNC_NATIVE_FENCE_ANDROID, NULL);
+            if (sync != EGL_NO_SYNC_KHR) {
+                glFlush();
+                fence = api->fence_fd(display, sync);
+                api->destroy_sync(display, sync);
             }
-        } else {
-            fprintf(stderr, "GPU frame destination is incomplete (0x%x)\n", target_status);
+            if (fence < 0) fprintf(stderr, "GPU frame fence creation failed (0x%x)\n", eglGetError());
         }
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw);
         if (scissor) glEnable(GL_SCISSOR_TEST);
@@ -245,9 +284,16 @@ enum gpu_frame_status present_gpu_buffer(int socket, int width, int height, bool
         fprintf(stderr, "GPU frame EGL image import failed (0x%x)\n", eglGetError());
     }
     if (fence >= 0) {
-        const uint8_t slot_id = slot ? (uint8_t)(slot - pool + 1) : 0;
-        if (send_gpu_frame(socket, buffer, fence, slot_id)) {
-            if (slot) slot->in_flight = true;
+        const struct gpu_buffer_key key = {
+            .slot = slot ? (uint8_t)(slot - pool + 1) : 0,
+            .generation = slot ? slot->generation : 0,
+        };
+        const AHardwareBuffer *registration = slot && slot->registered ? NULL : buffer;
+        if (send_gpu_frame(socket, registration, fence, key)) {
+            if (slot) {
+                slot->in_flight = true;
+                slot->registered = true;
+            }
             if (await_frame_reply(socket, surface_state)) {
                 status = GPU_FRAME_PRESENTED;
             } else {
@@ -258,7 +304,9 @@ enum gpu_frame_status present_gpu_buffer(int socket, int width, int height, bool
         }
     }
     if (fence >= 0) close(fence);
-    release_buffer(&api, display, &image);
-    if (!slot) AHardwareBuffer_release(buffer);
+    if (!slot) {
+        release_buffer(api, image);
+        AHardwareBuffer_release(buffer);
+    }
     return status;
 }

@@ -15,6 +15,36 @@ UNFORWARDED = {
 }
 
 
+# Draws using client arrays, queries, uploads, flushes and EGL calls stay synchronous.
+BATCHED_SCALARS = {
+    "glActiveTexture", "glAlphaFunc", "glBegin", "glBindTexture", "glBlendEquation",
+    "glBlendEquationSeparate", "glBlendFunc", "glBlendFuncSeparate", "glClear",
+    "glClearColor", "glClearDepth", "glClearDepthf", "glClearStencil", "glClientActiveTexture",
+    "glColor3f", "glColor4f", "glColor4ub", "glColorMask", "glCullFace",
+    "glDepthFunc", "glDepthMask", "glDepthRange", "glDepthRangef", "glDisable",
+    "glDisableClientState", "glEnable", "glEnableClientState", "glEnd", "glFrontFace",
+    "glFrustum", "glHint", "glLineStipple", "glLineWidth", "glLoadIdentity", "glMatrixMode",
+    "glNormal3f", "glOrtho", "glPixelStorei", "glPointSize", "glPolygonMode",
+    "glPolygonOffset", "glPopAttrib", "glPopMatrix", "glPushAttrib", "glPushMatrix",
+    "glRotatef", "glScalef", "glScissor", "glShadeModel", "glStencilFunc",
+    "glStencilMask", "glStencilOp", "glTexCoord2f", "glTexCoord2i", "glTexEnvi",
+    "glTexParameteri", "glTranslatef", "glVertex2f", "glVertex2i", "glVertex3f", "glViewport",
+}
+BATCHED_VECTORS = {
+    "glColor3fv": ("GLfloat", 3), "glColor4fv": ("GLfloat", 4),
+    "glColor4ubv": ("GLubyte", 4), "glNormal3fv": ("GLfloat", 3),
+    "glTexCoord2fv": ("GLfloat", 2), "glTexCoord3fv": ("GLfloat", 3),
+    "glTexCoord4fv": ("GLfloat", 4), "glVertex2fv": ("GLfloat", 2),
+    "glVertex3fv": ("GLfloat", 3), "glVertex4fv": ("GLfloat", 4),
+    "glLoadMatrixf": ("GLfloat", 16), "glLoadMatrixd": ("GLdouble", 16),
+    "glMultMatrixf": ("GLfloat", 16), "glMultMatrixd": ("GLdouble", 16),
+}
+SCALAR_TYPES = {
+    "GLenum", "GLuint", "GLint", "GLsizei", "GLfloat", "GLclampf", "GLdouble",
+    "GLclampd", "GLboolean", "GLbitfield", "GLbyte", "GLshort", "GLubyte", "GLushort",
+}
+
+
 def commands(include, desktop_headers=None):
     definitions = {}
     headers = [include / file for file in HEADERS]
@@ -71,10 +101,26 @@ def generate(include, output, desktop_headers=None):
              '    struct egl_bridge *bridge = (void *)(uintptr_t)strtoull(address, NULL, 16);',
              '    if (bridge) pridroid_egl_attach(bridge);',
              '}', '',
+             'static void flush_graphics(struct egl_bridge *bridge) {',
+             '    if (!bridge->batch->count) return;',
+             '    bridge->request = PRIDROID_GRAPHICS_BATCH;',
+             '    bridge->arguments = bridge->batch;',
+             '    bridge->swap(&bridge->gnu, &bridge->android);',
+             '}', '',
+             'static struct graphics_batch_command *queue_graphics(struct egl_bridge *bridge,',
+             '        enum graphics_command command, const void *arguments, size_t size) {',
+             '    struct graphics_batch *batch = bridge->batch;',
+             '    if (batch->count == GRAPHICS_BATCH_CAPACITY) flush_graphics(bridge);',
+             '    struct graphics_batch_command *queued = &batch->commands[batch->count++];',
+             '    queued->command = command;',
+             '    memcpy(&queued->arguments, arguments, size);',
+             '    return queued;',
+             '}', '',
              'bool pridroid_egl_present_frame(int width, int height) {',
              '    struct egl_bridge *bridge = active_bridge;',
              '    if (!bridge || !bridge->gpu_output ||',
              '            (uintptr_t)__builtin_thread_pointer() != bridge->guest_tp) return false;',
+             '    flush_graphics(bridge);',
              '    struct gpu_frame_request frame = {.width = width, .height = height};',
              '    bridge->request = PRIDROID_PRESENT_FRAME;',
              '    bridge->arguments = &frame;',
@@ -86,7 +132,7 @@ def generate(include, output, desktop_headers=None):
              '    (void) dpy; (void) surface; (void) target;',
              '    return EGL_FALSE;',
              '}', '']
-    host = ['#define _GNU_SOURCE', '#include "graphics-arguments.h"', '#include <dlfcn.h>',
+    host = ['#define _GNU_SOURCE', '#include "graphics-arguments.h"', '#include "gpu-buffer.h"', '#include <dlfcn.h>',
             '#include <stdio.h>', '#include <stdlib.h>', '#include <string.h>',
             'static void *functions[GRAPHICS_COMMAND_COUNT];',
             'static void *egl_library;',
@@ -111,7 +157,7 @@ def generate(include, output, desktop_headers=None):
     lookup = ['__eglMustCastToProperFunctionPointerType eglGetProcAddress(const char *name) {',
               '    if (!active_bridge || !name) return NULL;',
               '    if (strcmp(name, "eglGetProcAddress") == 0) return (__eglMustCastToProperFunctionPointerType) eglGetProcAddress;']
-    cases = ['bool graphics_dispatch(struct egl_bridge *bridge) {',
+    cases = ['static bool dispatch_command(struct egl_bridge *bridge) {',
              '    if (bridge->request < 0 || bridge->request >= GRAPHICS_COMMAND_COUNT ||',
              '            !bridge->available[bridge->request]) return false;',
              '    switch (bridge->request) {']
@@ -135,13 +181,30 @@ def generate(include, output, desktop_headers=None):
                   f'        report_other_thread(bridge, "{name}");',
                   "        return;" if result == "void" else f"        return ({result}) 0;",
                   "    }",
-                  f"    struct arguments_{name} args = {{{initializer}}};",
-                  f"    bridge->request = {entry};",
-                  "    bridge->arguments = &args;",
-                  "    bridge->swap(&bridge->gnu, &bridge->android);"]
-        if result != "void":
-            guest += ["    return args.value_out;"]
-        guest += ["}", ""]
+                  f"    struct arguments_{name} args = {{{initializer}}};"]
+        if name in BATCHED_SCALARS:
+            if result != "void" or any(kind not in SCALAR_TYPES for kind, _ in args):
+                raise ValueError(f"Non-scalar queued command: {name}")
+            guest += [f"    queue_graphics(bridge, {entry}, &args, sizeof(args));",
+                      "}", ""]
+        else:
+            if name in BATCHED_VECTORS:
+                element, count = BATCHED_VECTORS[name]
+                if result != "void" or len(args) != 1 or args[0][0].replace(" ", "") != f"const{element}*":
+                    raise ValueError(f"Unexpected vector signature: {name}")
+                pointer = args[0][1]
+                guest += [f"    if ({pointer}) {{",
+                          f"        struct graphics_batch_command *queued = queue_graphics(bridge, {entry}, &args, sizeof(args));",
+                          f"        memcpy(queued->arguments.{name}.values, {pointer}, sizeof(queued->arguments.{name}.values));",
+                          f"        queued->arguments.{name}.arguments.{pointer} = queued->arguments.{name}.values;",
+                          "        return;", "    }"]
+            guest += ["    flush_graphics(bridge);",
+                      f"    bridge->request = {entry};",
+                      "    bridge->arguments = &args;",
+                      "    bridge->swap(&bridge->gnu, &bridge->android);"]
+            if result != "void":
+                guest += ["    return args.value_out;"]
+            guest += ["}", ""]
         supplied = ", ".join(f"args->{arg}" for _, arg in args)
         assignment = "args->value_out = " if result != "void" else ""
         cases += [f"    case {entry}: {{",
@@ -166,6 +229,20 @@ def generate(include, output, desktop_headers=None):
                       "            }",
                       "        }"]
             supplied = supplied.replace("args->attrib_list", "attrs")
+        if name == "eglMakeCurrent":
+            cases += [
+                "        if (eglGetCurrentContext() != args->ctx || eglGetCurrentDisplay() != args->dpy)",
+                "            clear_gpu_buffer_pool();",
+            ]
+        elif name == "eglDestroyContext":
+            cases += [
+                "        if (eglGetCurrentContext() == args->ctx && eglGetCurrentDisplay() == args->dpy)",
+                "            clear_gpu_buffer_pool();",
+            ]
+        elif name == "eglTerminate":
+            cases += [
+                "        if (eglGetCurrentDisplay() == args->dpy) clear_gpu_buffer_pool();",
+            ]
         cases += [f"        {assignment}function({supplied});"]
         if name == "eglMakeCurrent":
             cases.extend([
@@ -207,9 +284,34 @@ def generate(include, output, desktop_headers=None):
             ])
         lookup += [f'    if (active_bridge->available[{entry}] && strcmp(name, "{name}") == 0)'
                    f' return (__eglMustCastToProperFunctionPointerType) {name};']
+    structures += ["union graphics_batch_arguments {"]
+    for name, _ in entries:
+        if name in BATCHED_SCALARS:
+            structures += [f"    struct arguments_{name} {name};"]
+        elif name in BATCHED_VECTORS:
+            element, count = BATCHED_VECTORS[name]
+            structures += ["    struct {", f"        struct arguments_{name} arguments;",
+                           f"        {element} values[{count}];", f"    }} {name};"]
+    structures += ["};", "struct graphics_batch_command {",
+                   "    enum graphics_command command;", "    union graphics_batch_arguments arguments;",
+                   "};", "enum { GRAPHICS_BATCH_CAPACITY = 128 };",
+                   "struct graphics_batch {", "    unsigned int count;",
+                   "    struct graphics_batch_command commands[GRAPHICS_BATCH_CAPACITY];", "};"]
     enum += ["    GRAPHICS_COMMAND_COUNT", "};"]
     host += ["}"] + bootstrap + ["    if (!mobile) resolve_gl(bridge);", "    return true;", "}"]
     cases += ["    default:", "        return false;", "    }", "}"]
+    cases += ["", "bool graphics_dispatch(struct egl_bridge *bridge) {",
+              "    if (bridge->request != PRIDROID_GRAPHICS_BATCH) return dispatch_command(bridge);",
+              "    struct graphics_batch *batch = bridge->arguments;",
+              "    for (unsigned int i = 0; i < batch->count; ++i) {",
+              "        bridge->request = batch->commands[i].command;",
+              "        bridge->arguments = &batch->commands[i].arguments;",
+              "        if (!dispatch_command(bridge)) return false;",
+              "    }",
+              "    batch->count = 0;",
+              "    bridge->request = PRIDROID_GRAPHICS_BATCH;",
+              "    bridge->arguments = batch;",
+              "    return true;", "}"]
     lookup += ["    return NULL;", "}"]
     for file, lines in (
         ("graphics-commands.h", enum), ("graphics-arguments.h", structures),

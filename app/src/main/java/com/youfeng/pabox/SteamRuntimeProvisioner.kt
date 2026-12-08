@@ -48,7 +48,7 @@ object SteamRuntimeProvisioner {
     private const val TAG = "SteamRuntime"
     private const val MANIFEST = "steam-runtime-1.json"
     private const val CLIENT = "profile/Steam/steamrtarm64/"
-    private const val DIRECT_GRAPHICS = "steam-worker-v4"
+    private const val DIRECT_GRAPHICS = "steam-worker-v5"
     private const val DEBIAN_POOL = "https://deb.debian.org/debian/pool/"
     private const val USTC_DEBIAN_POOL = "https://mirrors.ustc.edu.cn/debian/pool/"
     private const val DOWNLOAD_WORKERS = 6

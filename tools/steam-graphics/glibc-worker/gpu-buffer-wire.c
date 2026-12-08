@@ -23,8 +23,9 @@ int connect_gpu_receiver(const char *path) {
     return fd;
 }
 
-static bool send_message(int socket, uint8_t kind, uint8_t slot, int fence) {
-    uint8_t payload[] = {kind, slot, fence >= 0};
+static bool send_message(int socket, uint8_t kind, struct gpu_buffer_key key, int fence) {
+    uint8_t payload[12] = {kind, key.slot, fence >= 0};
+    memcpy(payload + 4, &key.generation, sizeof(key.generation));
     struct iovec data = {.iov_base = payload, .iov_len = sizeof(payload)};
     union { struct cmsghdr alignment; char bytes[CMSG_SPACE(sizeof(int))]; } control = {0};
     struct msghdr message = {.msg_iov = &data, .msg_iovlen = 1};
@@ -40,9 +41,9 @@ static bool send_message(int socket, uint8_t kind, uint8_t slot, int fence) {
     return sendmsg(socket, &message, MSG_NOSIGNAL) == sizeof(payload);
 }
 
-static bool receive_message(int socket, uint8_t kind, uint8_t *slot, int *fence,
-                            enum gpu_surface_state *surface) {
-    uint8_t payload[3];
+static bool receive_message(int socket, bool frame, struct gpu_buffer_key *key, int *fence,
+                            uint8_t *kind) {
+    uint8_t payload[12] = {0};
     struct iovec data = {.iov_base = payload, .iov_len = sizeof(payload)};
     union { struct cmsghdr alignment; char bytes[CMSG_SPACE(sizeof(int))]; } control = {0};
     struct msghdr message = {.msg_iov = &data, .msg_iovlen = 1,
@@ -56,17 +57,19 @@ static bool receive_message(int socket, uint8_t kind, uint8_t *slot, int *fence,
             header->cmsg_len == CMSG_LEN(sizeof(received))) {
         memcpy(&received, CMSG_DATA(header), sizeof(received));
     }
+    uint64_t generation = 0;
+    if (count == sizeof(payload)) memcpy(&generation, payload + 4, sizeof(generation));
+    const bool valid_kind = frame ? payload[0] == 'F' || payload[0] == 'B' :
+                                    payload[0] == 'K' || payload[0] == 'R' || payload[0] == 'H';
     if (count == sizeof(payload) && !(message.msg_flags & MSG_CTRUNC) &&
-            (payload[0] == kind || (kind == 'K' && (payload[0] == 'R' || payload[0] == 'H'))) &&
-            payload[1] <= GPU_BUFFER_POOL_SIZE &&
+            valid_kind && payload[1] <= GPU_BUFFER_POOL_SIZE &&
+            (payload[1] == 0 ? generation == 0 : generation != 0) &&
             payload[2] == (received >= 0) &&
-            (kind == 'F' ? received >= 0 : payload[1] != 0 || received < 0)) {
-        *slot = payload[1];
+            (frame ? received >= 0 && (payload[0] == 'B' || payload[1] != 0) :
+                     payload[1] != 0 || received < 0)) {
+        *key = (struct gpu_buffer_key){.slot = payload[1], .generation = generation};
         *fence = received;
-        if (surface) {
-            *surface = payload[0] == 'R' ? GPU_SURFACE_ATTACHED :
-                       payload[0] == 'H' ? GPU_SURFACE_HIDDEN : GPU_SURFACE_VISIBLE;
-        }
+        *kind = payload[0];
         return true;
     }
     if (received >= 0) close(received);
@@ -84,24 +87,59 @@ int open_gpu_frame_socket(const char *path) {
     return listener;
 }
 
-bool send_gpu_frame(int socket, const struct AHardwareBuffer *buffer, int fence, uint8_t slot) {
-    return AHardwareBuffer_sendHandleToUnixSocket(buffer, socket) == 0 &&
-            send_message(socket, 'F', slot, fence);
+bool send_gpu_frame(int socket, const struct AHardwareBuffer *buffer, int fence, struct gpu_buffer_key key) {
+    // The frame header and fence precede the optional hardware buffer handle.
+    return send_message(socket, buffer ? 'B' : 'F', key, fence) &&
+            (!buffer || AHardwareBuffer_sendHandleToUnixSocket(buffer, socket) == 0);
 }
 
-bool receive_gpu_frame(int socket, struct AHardwareBuffer **buffer, int *fence, uint8_t *slot) {
-    if (AHardwareBuffer_recvHandleFromUnixSocket(socket, buffer) != 0) return false;
-    if (receive_message(socket, 'F', slot, fence, NULL)) return true;
-    AHardwareBuffer_release(*buffer);
-    return false;
+bool receive_gpu_frame(int socket, struct gpu_frame_cache *cache, struct AHardwareBuffer **buffer,
+                       int *fence, struct gpu_buffer_key *key) {
+    uint8_t kind;
+    if (!receive_message(socket, true, key, fence, &kind)) return false;
+    AHardwareBuffer *received = NULL;
+    if (kind == 'B') {
+        if (AHardwareBuffer_recvHandleFromUnixSocket(socket, &received) != 0) {
+            close(*fence);
+            return false;
+        }
+        if (!key->slot) {
+            *buffer = received;
+            return true;
+        }
+        const unsigned int index = key->slot - 1;
+        if (cache->buffers[index]) AHardwareBuffer_release(cache->buffers[index]);
+        cache->buffers[index] = received;
+        cache->generations[index] = key->generation;
+    }
+    const unsigned int index = key->slot - 1;
+    if (!cache->buffers[index] || cache->generations[index] != key->generation) {
+        close(*fence);
+        return false;
+    }
+    *buffer = cache->buffers[index];
+    AHardwareBuffer_acquire(*buffer);
+    return true;
 }
 
-bool send_gpu_reply(int socket, uint8_t released_slot, int release_fence, enum gpu_surface_state surface) {
+void clear_gpu_frame_cache(struct gpu_frame_cache *cache) {
+    for (unsigned int i = 0; i < GPU_BUFFER_POOL_SIZE; ++i) {
+        if (cache->buffers[i]) AHardwareBuffer_release(cache->buffers[i]);
+    }
+    *cache = (struct gpu_frame_cache){0};
+}
+
+bool send_gpu_reply(int socket, struct gpu_buffer_key released, int release_fence, enum gpu_surface_state surface) {
     const uint8_t kind = surface == GPU_SURFACE_ATTACHED ? 'R' :
                          surface == GPU_SURFACE_HIDDEN ? 'H' : 'K';
-    return send_message(socket, kind, released_slot, release_fence);
+    return send_message(socket, kind, released, release_fence);
 }
 
-bool receive_gpu_reply(int socket, uint8_t *released_slot, int *release_fence, enum gpu_surface_state *surface) {
-    return receive_message(socket, 'K', released_slot, release_fence, surface);
+bool receive_gpu_reply(int socket, struct gpu_buffer_key *released, int *release_fence, enum gpu_surface_state *surface) {
+    uint8_t kind;
+    if (!receive_message(socket, false, released, release_fence, &kind)) return false;
+    if (surface) {
+        *surface = kind == 'R' ? GPU_SURFACE_ATTACHED : kind == 'H' ? GPU_SURFACE_HIDDEN : GPU_SURFACE_VISIBLE;
+    }
+    return true;
 }

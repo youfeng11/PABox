@@ -95,7 +95,7 @@ def compile_bridge(ndk, sysroot, build, desktop_headers, sfpew):
 def package_worker(build, native_backends):
     repo = SOURCE.parents[2]
     android_libraries = repo / "app/src/main/jniLibs/arm64-v8a"
-    assets = repo / "app/src/main/assets/steam-worker-v4"
+    assets = repo / "app/src/main/assets/steam-worker-v5"
 
     android_libraries.mkdir(parents=True, exist_ok=True)
     assets.mkdir(parents=True, exist_ok=True)

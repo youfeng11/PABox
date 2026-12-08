@@ -12,7 +12,7 @@
 #include <unistd.h>
 
 struct ReleasedBuffer {
-    uint8_t slot = 0;
+    gpu_buffer_key key{};
     int fence = -1;
 };
 
@@ -44,9 +44,13 @@ private:
 
 struct FrameClient {
     explicit FrameClient(int socket) : socket(socket) {}
-    ~FrameClient() { close(socket); }
+    ~FrameClient() {
+        clear_gpu_frame_cache(&buffers);
+        close(socket);
+    }
 
     const int socket;
+    gpu_frame_cache buffers{};
     const std::shared_ptr<BufferReleases> releases = std::make_shared<BufferReleases>();
 };
 
@@ -55,7 +59,7 @@ struct FrameLayer {
 
     ASurfaceControl *const control;
     std::shared_ptr<BufferReleases> previous_releases;
-    uint8_t previous_slot = 0;
+    gpu_buffer_key previous_buffer{};
     uint32_t source_width = 0;
     uint32_t source_height = 0;
     int32_t width = 0;
@@ -65,7 +69,7 @@ struct FrameLayer {
 struct ReleaseCallback {
     std::shared_ptr<BufferReleases> releases;
     ASurfaceControl *control;
-    uint8_t slot;
+    gpu_buffer_key key;
 };
 
 static void buffer_released(void *context, ASurfaceTransactionStats *stats) {
@@ -76,7 +80,7 @@ static void buffer_released(void *context, ASurfaceTransactionStats *stats) {
     for (size_t i = 0; i < count; ++i) {
         if (controls[i] == previous->control) {
             const int fence = ASurfaceTransactionStats_getPreviousReleaseFenceFd(stats, controls[i]);
-            previous->releases->add({previous->slot, fence});
+            previous->releases->add({previous->key, fence});
             break;
         }
     }
@@ -84,12 +88,12 @@ static void buffer_released(void *context, ASurfaceTransactionStats *stats) {
 }
 
 static void release_previous_buffer(FrameLayer &layer, ASurfaceTransaction *transaction) {
-    if (!layer.previous_slot) return;
+    if (!layer.previous_buffer.slot) return;
     // The callback owns the queue even if Android destroys this layer or closes the connection.
     auto *previous = new ReleaseCallback{
-        std::move(layer.previous_releases), layer.control, layer.previous_slot};
+        std::move(layer.previous_releases), layer.control, layer.previous_buffer};
     ASurfaceTransaction_setOnComplete(transaction, previous, buffer_released);
-    layer.previous_slot = 0;
+    layer.previous_buffer = {};
 }
 
 static int ready(int fd) {
@@ -160,8 +164,8 @@ Java_com_youfeng_pabox_SteamGpuOutput_receive(JNIEnv *, jclass, jlong client_han
     if (available <= 0) return available;
     AHardwareBuffer *buffer;
     int fence;
-    uint8_t slot;
-    if (!receive_gpu_frame(client.socket, &buffer, &fence, &slot)) return -1;
+    gpu_buffer_key key;
+    if (!receive_gpu_frame(client.socket, &client.buffers, &buffer, &fence, &key)) return -1;
 
     auto *layer = reinterpret_cast<FrameLayer *>(layer_handle);
     const auto surface = !layer ? GPU_SURFACE_HIDDEN :
@@ -188,19 +192,19 @@ Java_com_youfeng_pabox_SteamGpuOutput_receive(JNIEnv *, jclass, jlong client_han
         ASurfaceTransaction_setBuffer(transaction, layer->control, buffer, fence);
         ASurfaceTransaction_apply(transaction);
         ASurfaceTransaction_delete(transaction);
-        if (slot) {
-            layer->previous_slot = slot;
+        if (key.slot) {
+            layer->previous_buffer = key;
             layer->previous_releases = client.releases;
         }
-    } else if (slot) {
+    } else if (key.slot) {
         // No consumer read this frame. Its acquire fence still protects the producer's blit.
-        client.releases->add({slot, fence});
+        client.releases->add({key, fence});
     } else {
         close(fence);
     }
     AHardwareBuffer_release(buffer);
     const auto released = client.releases->take();
-    const bool replied = send_gpu_reply(client.socket, released.slot, released.fence, surface);
+    const bool replied = send_gpu_reply(client.socket, released.key, released.fence, surface);
     if (released.fence >= 0) close(released.fence);
     if (!replied) return -1;
     return layer ? 1 : 0;

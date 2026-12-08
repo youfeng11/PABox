@@ -174,7 +174,10 @@ int main(int argc, char **argv) {
         return 8;
     }
 
-    struct egl_bridge bridge = {.swap = domain_swap, .android_tid = gettid(), .gpu_output = true};
+    struct graphics_batch batch = {0};
+    struct egl_bridge bridge = {
+        .swap = domain_swap, .android_tid = gettid(), .gpu_output = true, .batch = &batch,
+    };
     if (!graphics_resolve(&bridge)) return 8;
     char address[32];
     snprintf(address, sizeof(address), "%lx", (unsigned long)(uintptr_t)&bridge);
