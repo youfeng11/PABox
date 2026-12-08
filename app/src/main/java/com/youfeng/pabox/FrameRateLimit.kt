@@ -8,16 +8,24 @@ enum class FrameRateLimit(@JvmField val fps: Int) {
 
     private val intervalNanos = (TimeUnit.SECONDS.toNanos(1) + fps - 1) / fps
 
-    fun remainingNanos(lastFrame: Long, now: Long): Long =
-        if (lastFrame == 0L) 0L else (intervalNanos - (now - lastFrame)).coerceAtLeast(0L)
+    fun nextFrameNanos(lastFrame: Long, now: Long): Long =
+        if (lastFrame == 0L) now else maxOf(lastFrame + intervalNanos, now)
 
+    fun remainingNanos(lastFrame: Long, now: Long): Long = nextFrameNanos(lastFrame, now) - now
+
+    /** Returns the scheduled time so submission costs and sleep overshoot count toward the next interval. */
     @Throws(InterruptedException::class)
-    fun awaitNextFrame(lastFrame: Long) {
-        var wait = remainingNanos(lastFrame, System.nanoTime())
+    fun awaitNextFrame(lastFrame: Long): Long {
+        var now = System.nanoTime()
+        val deadline = nextFrameNanos(lastFrame, now)
+        var wait = deadline - now
         while (wait > 0L) {
             TimeUnit.NANOSECONDS.sleep(wait)
-            wait = remainingNanos(lastFrame, System.nanoTime())
+            now = System.nanoTime()
+            wait = deadline - now
         }
+        // Resume from the current time after a stall instead of accumulating missed frames.
+        return if (now - deadline >= intervalNanos) now else deadline
     }
 
     companion object {

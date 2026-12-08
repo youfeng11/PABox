@@ -54,11 +54,11 @@ class SteamGpuOutput(
         var current: Target? = null
         var layer = 0L
         var visible = false
-        var lastPresentation = 0L
+        var lastFrameDeadline = 0L
         try {
             while (!closed) {
                 // The producer waits for the receiver's acknowledgement on each frame.
-                frameRateLimit.get().awaitNextFrame(lastPresentation)
+                lastFrameDeadline = frameRateLimit.get().awaitNextFrame(lastFrameDeadline)
                 if (closed) break
                 val requested = target
                 if (requested !== current) {
@@ -69,7 +69,6 @@ class SteamGpuOutput(
                 val result = receive(client, layer, current?.width ?: 0, current?.height ?: 0)
                 if (result < 0) return
                 if (result > 0) {
-                    lastPresentation = System.nanoTime()
                     frameSubmitted.run()
                 }
                 if (!visible && result > 0) {

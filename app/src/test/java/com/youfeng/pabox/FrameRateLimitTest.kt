@@ -20,6 +20,26 @@ class FrameRateLimitTest {
     }
 
     @Test
+    fun submissionCostsAndWakeupDelaysDoNotAccumulateAcrossFrames() {
+        val limit = FrameRateLimit.FPS_30
+        val start = 1_000_000_000L
+        var deadline = start
+        repeat(30) {
+            // Six milliseconds elapse after each scheduled frame before pacing runs again.
+            deadline = limit.nextFrameNanos(deadline, deadline + 6_000_000L)
+        }
+        assertEquals(start + 1_000_000_020L, deadline)
+    }
+
+    @Test
+    fun missedDeadlinesResumeFromNowWithoutCatchingUpOldFrames() {
+        val limit = FrameRateLimit.FPS_30
+        val resumed = limit.nextFrameNanos(1_000_000_000L, 2_000_000_000L)
+        assertEquals(2_000_000_000L, resumed)
+        assertEquals(2_033_333_334L, limit.nextFrameNanos(resumed, resumed + 6_000_000L))
+    }
+
+    @Test
     fun readsSupportedValuesAndFallsBackToDefault() {
         assertEquals(FrameRateLimit.FPS_45, FrameRateLimit.fromFps(45))
         assertEquals(FrameRateLimit.DEFAULT, FrameRateLimit.fromFps(0))

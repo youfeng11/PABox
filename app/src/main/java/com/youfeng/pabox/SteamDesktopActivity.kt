@@ -816,8 +816,7 @@ class SteamDesktopActivity : AppCompatActivity() {
             }
             refresh = false
             val captureLimit = if (startingGame) frameRateLimit else FrameRateLimit.DEFAULT
-            captureLimit.awaitNextFrame(lastCapture)
-            lastCapture = System.nanoTime()
+            lastCapture = captureLimit.awaitNextFrame(lastCapture)
             val workshopFrame = lastWorkshop && (lastPhase == "workshop" || lastPhase == "game")
             if (mapped == null || !desktop.updateMapped(
                     mapped.pixels, mapped.snapshot, capture.width, capture.height, startingGame, workshopFrame,
