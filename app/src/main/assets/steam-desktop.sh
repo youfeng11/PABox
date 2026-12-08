@@ -474,7 +474,7 @@ launch_game() {
 
     if [ -x "$runtime/box64-linux" ]; then
         export BOX64_LD_PRELOAD="$game_preload"
-        export BOX64_DYNAREC=1 BOX64_DYNAREC_CALLRET=1 BOX64_LOG=1 BOX64_LD_LIBRARY_PATH="$steam_game_libs"
+        export BOX64_DYNAREC=1 BOX64_DYNAREC_CALLRET=0 BOX64_LOG=1 BOX64_LD_LIBRARY_PATH="$steam_game_libs"
         export SteamAppId=233450 SteamGameId=233450
         export SDL_AUDIODRIVER="$audio_driver" ALSA_CONFIG_PATH="$session/alsa.conf"
         worker_host="$native/libpridroid_worker_egl_host.so"
