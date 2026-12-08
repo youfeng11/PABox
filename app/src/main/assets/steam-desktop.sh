@@ -111,6 +111,13 @@ stop_steam() {
     printf 'Steam stopped by runtime cleanup\n' > "$session/steam-shutdown.log"
 }
 
+read_x_server() {
+    if [ -r "$session/.X73-lock" ]; then
+        x_server=$(tr -d '[:space:]' < "$session/.X73-lock")
+        case "$x_server" in ""|*[!0-9]*|0|1) x_server=;; esac
+    fi
+}
+
 cleanup() {
     trap '' INT TERM HUP
     [ -z "$game_pid" ] || kill "$game_pid" 2>/dev/null || true
@@ -123,6 +130,7 @@ cleanup() {
         fi
     fi
     restore_helper
+    read_x_server
     [ -z "$x_server" ] || kill "$x_server" 2>/dev/null || true
     [ -z "$x_pid" ] || kill "$x_pid" 2>/dev/null || true
     if [ -n "$x_pid" ]; then
@@ -202,10 +210,7 @@ until [ -S "$session/.X11-unix/X73" ] && [ -S "$broker" ]; do
     checks=$((checks + 1))
     sleep 0.25
 done
-if [ -r "$session/.X73-lock" ]; then
-    x_server=$(tr -d '[:space:]' < "$session/.X73-lock")
-    case "$x_server" in ""|*[!0-9]*|0|1) x_server=;; esac
-fi
+read_x_server
 
 if [ -n "${PRIDROID_WORKSHOP_PROXY_PAC:-}" ] &&
         [ -s "$session/workshop-certutil" ] && [ -s "$session/workshop-ca.der" ]; then
