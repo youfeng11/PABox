@@ -6,6 +6,7 @@
 .DS_Store
 /build
 app/build
+/gamepatch/build
 /captures
 .externalNativeBuild
 .cxx

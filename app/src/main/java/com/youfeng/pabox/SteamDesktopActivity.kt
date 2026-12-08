@@ -37,6 +37,19 @@ import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import com.youfeng.pabox.gamepatch.GameTouchProtocol.DRAG_BUILD
+import com.youfeng.pabox.gamepatch.GameTouchProtocol.DRAG_CAMERA
+import com.youfeng.pabox.gamepatch.GameTouchProtocol.PLACE_AREA_PREVIEW
+import com.youfeng.pabox.gamepatch.GameTouchProtocol.PLACE_AREA_REMOVAL
+import com.youfeng.pabox.gamepatch.GameTouchProtocol.PLACE_ARMED
+import com.youfeng.pabox.gamepatch.GameTouchProtocol.PLACE_CAN_CONFIRM
+import com.youfeng.pabox.gamepatch.GameTouchProtocol.PLACE_CANCEL
+import com.youfeng.pabox.gamepatch.GameTouchProtocol.PLACE_CONFIRM
+import com.youfeng.pabox.gamepatch.GameTouchProtocol.PLACE_PREVIEW
+import com.youfeng.pabox.gamepatch.GameTouchProtocol.PLACE_TAP
+import com.youfeng.pabox.gamepatch.GameTouchProtocol.PLACE_TOOLBAR
+import com.youfeng.pabox.gamepatch.GameTouchProtocol.TOUCH_PAN_SUBPIXELS
+import com.youfeng.pabox.gamepatch.GameTouchProtocol.TOUCH_ZOOM_LOG_UNITS
 import com.youfeng.pabox.input.Binding
 import com.youfeng.pabox.input.GamepadHandler
 import com.youfeng.pabox.input.GamepadMapping
@@ -933,7 +946,7 @@ class SteamDesktopActivity : AppCompatActivity() {
 
     private fun requestPlacement(command: Int, requiredState: Int, x: Int = 0, y: Int = 0): Boolean {
         val state = runtimeSession?.placementState(requiredState) ?: return false
-        queueTouchPlacement(state, command, x, y)
+        state.queuePlacement(command, x, y)
         desktop.postDelayed({
             if (!closed) {
                 controlOverlay.setPlacementConfirmVisible(
@@ -1057,7 +1070,7 @@ class SteamDesktopActivity : AppCompatActivity() {
             override fun zoom(scale: Float, x: Float, y: Float): Boolean {
                 val state = runtimeSession?.zoomState() ?: return false
                 val logScale = (ln(scale) * TOUCH_ZOOM_LOG_UNITS).roundToInt()
-                if (logScale != 0) queueTouchZoom(state, logScale, gameX(x), gameY(y))
+                if (logScale != 0) state.queueZoom(logScale, gameX(x), gameY(y))
                 return true
             }
 
@@ -1173,9 +1186,9 @@ class SteamDesktopActivity : AppCompatActivity() {
 
         fun refreshBuildArea() {
             val state = if (touchAdaptation) runtimeSession?.placementState(PLACE_AREA_PREVIEW) else null
-            val packed = state?.let(::readTouchArea) ?: 0L
-            val size = state?.let(::readTouchAreaSize) ?: 0
-            val removal = state?.let { it.get(3).toInt() and PLACE_AREA_REMOVAL != 0 } ?: false
+            val packed = state?.areaBounds ?: 0L
+            val size = state?.areaSize ?: 0
+            val removal = state?.hasPlacement(PLACE_AREA_REMOVAL) == true
             if (packed == areaBounds && size == areaSize && removal == areaRemoval) return
             areaSize = size
             areaRemoval = removal
@@ -1253,7 +1266,7 @@ class SteamDesktopActivity : AppCompatActivity() {
             val horizontal = (dx * current.width / bounds.width() * TOUCH_PAN_SUBPIXELS).roundToInt()
             val vertical = (dy * current.height / bounds.height() * TOUCH_PAN_SUBPIXELS).roundToInt()
             if (horizontal != 0 || vertical != 0) {
-                queueTouchDrag(state, gesture, gameX(x), gameY(y), gameX(endX), gameY(endY), horizontal, vertical, flags)
+                state.queueDrag(gesture, gameX(x), gameY(y), gameX(endX), gameY(endY), horizontal, vertical, flags)
             }
         }
 
@@ -1435,36 +1448,6 @@ class SteamDesktopActivity : AppCompatActivity() {
         private const val FPS_SAMPLE_MILLIS = 1000L
         private const val WINDOW_CHECK_MILLIS = 250L
         private const val SAVED_TOOL_PAGE = "steam_tool_page"
-        private const val TOUCH_ZOOM_LOG_UNITS = 1 shl 20
-        private const val TOUCH_PAN_SUBPIXELS = 256
-        private const val PLACE_TAP = 1
-        private const val PLACE_CONFIRM = 2
-        private const val PLACE_CANCEL = 3
-        private const val PLACE_ARMED = 1
-        private const val PLACE_PREVIEW = 2
-        private const val PLACE_CAN_CONFIRM = 4
-        private const val PLACE_TOOLBAR = 8
-        private const val PLACE_AREA_PREVIEW = 64
-        private const val PLACE_AREA_REMOVAL = 128
-        private const val DRAG_BUILD = 1
-        private const val DRAG_CAMERA = 2
-
-        @JvmStatic
-        private external fun queueTouchZoom(buffer: ByteBuffer, logScale: Int, x: Int, y: Int)
-
-        @JvmStatic
-        private external fun queueTouchDrag(
-            buffer: ByteBuffer, gesture: Int, x: Int, y: Int, endX: Int, endY: Int, dx: Int, dy: Int, flags: Int,
-        )
-
-        @JvmStatic
-        private external fun readTouchArea(buffer: ByteBuffer): Long
-
-        @JvmStatic
-        private external fun readTouchAreaSize(buffer: ByteBuffer): Int
-
-        @JvmStatic
-        private external fun queueTouchPlacement(buffer: ByteBuffer, command: Int, x: Int, y: Int)
         private val MOUSE_MASKS = intArrayOf(
             MotionEvent.BUTTON_PRIMARY, MotionEvent.BUTTON_TERTIARY, MotionEvent.BUTTON_SECONDARY
         )

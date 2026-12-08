@@ -1,0 +1,101 @@
+import org.gradle.process.ExecOperations
+
+import javax.inject.Inject
+
+plugins {
+    alias(libs.plugins.android.library)
+    alias(libs.plugins.kotlin.android)
+}
+
+android {
+    namespace 'com.youfeng.pabox.gamepatch'
+    compileSdk 36
+    ndkVersion libs.versions.ndk.get()
+
+    defaultConfig {
+        minSdk 30
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+        externalNativeBuild {
+            cmake {
+                arguments '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path 'src/main/cpp/CMakeLists.txt'
+            version '3.22.1'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+
+    kotlinOptions.jvmTarget = '11'
+}
+
+abstract class BuildLinuxGameTouch extends DefaultTask {
+    @InputDirectory
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract DirectoryProperty getSourceDirectory()
+
+    @Input
+    abstract Property<String> getNdkVersion()
+
+    @Input
+    abstract Property<String> getHostToolchain()
+
+    @Internal
+    abstract DirectoryProperty getNdkDirectory()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDirectory()
+
+    @Inject
+    abstract ExecOperations getExecOperations()
+
+    @TaskAction
+    void compile() {
+        def host = hostToolchain.get()
+        def clang = host.startsWith('windows') ? 'clang.exe' : 'clang'
+        def toolchain = ndkDirectory.get().dir("toolchains/llvm/prebuilt/$host")
+        def sources = sourceDirectory.get()
+        def output = outputDirectory.file('game-touch-state-x86_64.so').get().asFile
+        output.parentFile.mkdirs()
+        execOperations.exec {
+            executable toolchain.file("bin/$clang").asFile
+            args '--target=x86_64-linux-gnu', '-fuse-ld=lld', '-std=c11',
+                 '-shared', '-nostdlib', '-ffreestanding', '-fPIC', '-O2', '-fvisibility=hidden',
+                 '-Wall', '-Wextra', '-Werror', '-Wl,-soname,game-touch-state.so',
+                 '-I', sources.dir('shared').asFile, '-o', output,
+                 sources.file('linux/game_touch_state.c').asFile,
+                 sources.file('linux/game_placement.c').asFile
+        }
+    }
+}
+
+def hostOs = providers.systemProperty('os.name').map { it.toLowerCase(Locale.ROOT) }
+def linuxGameTouch = tasks.register('buildLinuxGameTouch', BuildLinuxGameTouch) {
+    sourceDirectory.set(layout.projectDirectory.dir('src/main/cpp'))
+    ndkDirectory.set(androidComponents.sdkComponents.ndkDirectory)
+    ndkVersion.set(libs.versions.ndk.get())
+    hostToolchain.set(hostOs.map { os ->
+        if (os.startsWith('windows')) return 'windows-x86_64'
+        if (os.startsWith('mac')) return 'darwin-x86_64'
+        return 'linux-x86_64'
+    })
+    outputDirectory.set(layout.buildDirectory.dir('generated/gamepatchAssets'))
+}
+
+androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    variant.sources.assets.addGeneratedSourceDirectory(linuxGameTouch) { it.outputDirectory }
+}
+
+dependencies {
+    testImplementation libs.junit
+}

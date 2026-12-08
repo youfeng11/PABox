@@ -1,0 +1,80 @@
+package com.youfeng.pabox.gamepatch
+
+import com.youfeng.pabox.gamepatch.GameTouchProtocol.ROTATION_AVAILABLE
+import com.youfeng.pabox.gamepatch.GameTouchProtocol.ROTATION_READY
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardOpenOption.READ
+import java.nio.file.StandardOpenOption.WRITE
+
+/** Android's view of the state shared with the Linux touch patch. */
+class GameTouchState private constructor(private val buffer: ByteBuffer) {
+    val characterMode: Boolean get() = buffer.get(0) == 1.toByte()
+    val supportsZoom: Boolean get() = buffer.get(1) == 1.toByte()
+    val supportsPan: Boolean get() = buffer.get(2) == 1.toByte()
+    val areaBounds: Long get() = readTouchArea(buffer)
+    val areaSize: Int get() = readTouchAreaSize(buffer)
+
+    fun hasPlacement(flag: Int): Boolean = buffer.get(3).toInt() and flag != 0
+
+    fun showsRotationButton(): Boolean {
+        if (buffer.get(0).toInt() == -1) return false
+        val flags = buffer.get(3).toInt()
+        return flags and ROTATION_READY == 0 || flags and ROTATION_AVAILABLE != 0
+    }
+
+    fun queueZoom(logScale: Int, x: Int, y: Int) =
+        queueTouchZoom(buffer, logScale, x, y)
+
+    fun queueDrag(gesture: Int, x: Int, y: Int, endX: Int, endY: Int, dx: Int, dy: Int, flags: Int) =
+        queueTouchDrag(buffer, gesture, x, y, endX, endY, dx, dy, flags)
+
+    fun queuePlacement(command: Int, x: Int, y: Int) =
+        queueTouchPlacement(buffer, command, x, y)
+
+    companion object {
+        init {
+            System.loadLibrary("pabox_game_touch")
+        }
+
+        internal fun create(marker: Path): GameTouchState {
+            val size = stateSize()
+            try {
+                Files.write(marker, ByteArray(size).apply { this[0] = -1 })
+                return FileChannel.open(marker, READ, WRITE).use { file ->
+                    GameTouchState(file.map(FileChannel.MapMode.READ_WRITE, 0, size.toLong()))
+                }
+            } catch (failure: IOException) {
+                try {
+                    Files.deleteIfExists(marker)
+                } catch (cleanupFailure: IOException) {
+                    failure.addSuppressed(cleanupFailure)
+                }
+                throw failure
+            }
+        }
+
+        @JvmStatic
+        private external fun stateSize(): Int
+
+        @JvmStatic
+        private external fun queueTouchZoom(buffer: ByteBuffer, logScale: Int, x: Int, y: Int)
+
+        @JvmStatic
+        private external fun queueTouchDrag(
+            buffer: ByteBuffer, gesture: Int, x: Int, y: Int, endX: Int, endY: Int, dx: Int, dy: Int, flags: Int,
+        )
+
+        @JvmStatic
+        private external fun readTouchArea(buffer: ByteBuffer): Long
+
+        @JvmStatic
+        private external fun readTouchAreaSize(buffer: ByteBuffer): Int
+
+        @JvmStatic
+        private external fun queueTouchPlacement(buffer: ByteBuffer, command: Int, x: Int, y: Int)
+    }
+}

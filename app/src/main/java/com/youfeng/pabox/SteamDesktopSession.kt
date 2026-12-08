@@ -8,6 +8,7 @@ import android.system.OsConstants
 import android.util.AtomicFile
 import android.util.Log
 import com.youfeng.pabox.gamepatch.GamePatches
+import com.youfeng.pabox.gamepatch.GameTouchState
 import com.youfeng.pabox.workshop.SteamNetworkProxy
 import org.json.JSONArray
 import org.json.JSONException
@@ -16,14 +17,9 @@ import java.io.FileDescriptor
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.RandomAccessFile
-import java.nio.ByteBuffer
-import java.nio.MappedByteBuffer
-import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
-import java.nio.file.StandardOpenOption.READ
-import java.nio.file.StandardOpenOption.WRITE
 import java.util.function.BooleanSupplier
 import java.util.function.Consumer
 
@@ -52,7 +48,7 @@ class SteamDesktopSession private constructor(
     private var cloudStart = 0L
     private var steamLanguage = "english"
     private val steamAgreementTitle by lazy(::readSteamAgreementTitle)
-    @Volatile private var touchState: MappedByteBuffer? = null
+    @Volatile private var touchState: GameTouchState? = null
 
     private fun isCancelled() = stopped || cancelled.asBoolean
 
@@ -63,49 +59,34 @@ class SteamDesktopSession private constructor(
         val archives = DatRepacker.prepare(context, gameDirectory, BooleanSupplier(::isCancelled), archiveProgress)
         if (isCancelled()) return
         val patches = try {
-            GamePatches.prepare(gameDirectory, context.cacheDir.toPath().resolve("game-patches"))
+            GamePatches.prepare(
+                context.assets, gameDirectory, context.cacheDir.toPath().resolve("game-patches"), directory
+            )
         } catch (failure: IOException) {
             Log.w(TAG, "Game patches unavailable; using the Steam executable", failure)
-            emptyMap()
+            null
         }
         if (isCancelled()) return
-        val overlays = archives + patches
+        val overlays = archives + patches?.overlays.orEmpty()
         if (overlays.isNotEmpty()) {
             val bindings = overlays.map { (name, overlay) ->
                 "${overlay.toFile().canonicalPath}:${gameDirectory.resolve(name)}"
             }
             Files.write(directory.resolve("game-bindings"), bindings, Charsets.UTF_8)
         }
-        if (patches.isNotEmpty()) {
-            val marker = directory.resolve("game-touch-state")
-            try {
-                val initialState = ByteArray(TOUCH_STATE_SIZE).apply { this[0] = -1 }
-                Files.write(marker, initialState)
-                touchState = FileChannel.open(marker, READ, WRITE).use { file ->
-                    file.map(FileChannel.MapMode.READ_WRITE, 0, TOUCH_STATE_SIZE.toLong())
-                }
-            } catch (failure: IOException) {
-                Log.w(TAG, "Could not share game input mode", failure)
-            }
-        }
+        touchState = patches?.touchState
         Files.createFile(directory.resolve("game-ready"))
     }
 
-    fun characterMode(): Boolean = touchState?.get(0) == 1.toByte()
+    fun characterMode(): Boolean = touchState?.characterMode == true
 
-    internal fun zoomState(): ByteBuffer? = touchState?.takeIf { it.get(1) == 1.toByte() }
+    internal fun zoomState(): GameTouchState? = touchState?.takeIf { it.supportsZoom }
 
-    internal fun panState(): ByteBuffer? = touchState?.takeIf { it.get(2) == 1.toByte() }
+    internal fun panState(): GameTouchState? = touchState?.takeIf { it.supportsPan }
 
-    internal fun placementState(flag: Int): ByteBuffer? =
-        touchState?.takeIf { it.get(3).toInt() and flag != 0 }
+    internal fun placementState(flag: Int): GameTouchState? = touchState?.takeIf { it.hasPlacement(flag) }
 
-    internal fun showsRotationButton(): Boolean {
-        val state = touchState ?: return true
-        if (state.get(0).toInt() == -1) return false
-        val flags = state.get(3).toInt()
-        return flags and ROTATION_READY == 0 || flags and ROTATION_AVAILABLE != 0
-    }
+    internal fun showsRotationButton(): Boolean = touchState?.showsRotationButton() ?: true
 
     @Throws(IOException::class, InterruptedException::class)
     internal fun start(config: SteamDesktopConfig, worker: String, starting: Runnable): Process {
@@ -114,9 +95,6 @@ class SteamDesktopSession private constructor(
         context.assets.open("steam-desktop.sh").use { Files.copy(it, script, REPLACE_EXISTING) }
         context.assets.open("steam-workshop-link-x86_64.so").use {
             Files.copy(it, directory.resolve("steam-workshop-link.so"))
-        }
-        context.assets.open("game-touch-state-x86_64.so").use {
-            Files.copy(it, directory.resolve("game-touch-state.so"))
         }
 
         val locale = SteamContainerLocale.prepare(context, runtimeDirectory, deviceLocale)
@@ -342,9 +320,6 @@ class SteamDesktopSession private constructor(
     companion object {
         private const val TAG = "SteamDesktop"
         private val EULA_TITLE = Regex(""""EulaDialog_Header"\s*:\s*("(?:\\.|[^"\\])*")""")
-        private const val TOUCH_STATE_SIZE = 6192
-        private const val ROTATION_AVAILABLE = 16
-        private const val ROTATION_READY = 32
         private val STEAM_SHUTDOWN = "steam -shutdown\n".toByteArray(Charsets.US_ASCII)
 
         @JvmStatic

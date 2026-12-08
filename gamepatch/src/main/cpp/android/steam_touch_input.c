@@ -2,7 +2,7 @@
 #include "game_touch_wire.h"
 
 JNIEXPORT void JNICALL
-Java_com_youfeng_pabox_SteamDesktopActivity_queueTouchZoom(
+Java_com_youfeng_pabox_gamepatch_GameTouchState_queueTouchZoom(
         JNIEnv *env, jclass type, jobject buffer, jint log_scale, jint x, jint y) {
     (void) type;
     GameTouchState *state = (*env)->GetDirectBufferAddress(env, buffer);
@@ -17,7 +17,7 @@ Java_com_youfeng_pabox_SteamDesktopActivity_queueTouchZoom(
 }
 
 JNIEXPORT void JNICALL
-Java_com_youfeng_pabox_SteamDesktopActivity_queueTouchDrag(
+Java_com_youfeng_pabox_gamepatch_GameTouchState_queueTouchDrag(
         JNIEnv *env, jclass type, jobject buffer, jint gesture, jint x, jint y,
         jint end_x, jint end_y, jint dx, jint dy, jint flags) {
     (void) type;
@@ -35,7 +35,7 @@ Java_com_youfeng_pabox_SteamDesktopActivity_queueTouchDrag(
 }
 
 JNIEXPORT void JNICALL
-Java_com_youfeng_pabox_SteamDesktopActivity_queueTouchPlacement(
+Java_com_youfeng_pabox_gamepatch_GameTouchState_queueTouchPlacement(
         JNIEnv *env, jclass type, jobject buffer, jint command, jint x, jint y) {
     (void) type;
     GameTouchState *state = (*env)->GetDirectBufferAddress(env, buffer);
@@ -55,7 +55,7 @@ Java_com_youfeng_pabox_SteamDesktopActivity_queueTouchPlacement(
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_youfeng_pabox_SteamDesktopActivity_readTouchArea(
+Java_com_youfeng_pabox_gamepatch_GameTouchState_readTouchArea(
         JNIEnv *env, jclass type, jobject buffer) {
     (void) type;
     GameTouchState *state = (*env)->GetDirectBufferAddress(env, buffer);
@@ -63,9 +63,16 @@ Java_com_youfeng_pabox_SteamDesktopActivity_readTouchArea(
 }
 
 JNIEXPORT jint JNICALL
-Java_com_youfeng_pabox_SteamDesktopActivity_readTouchAreaSize(
+Java_com_youfeng_pabox_gamepatch_GameTouchState_readTouchAreaSize(
         JNIEnv *env, jclass type, jobject buffer) {
     (void) type;
     GameTouchState *state = (*env)->GetDirectBufferAddress(env, buffer);
     return (jint)__atomic_load_n(&state->area_size, __ATOMIC_RELAXED);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_youfeng_pabox_gamepatch_GameTouchState_stateSize(JNIEnv *env, jclass type) {
+    (void) env;
+    (void) type;
+    return sizeof(GameTouchState);
 }

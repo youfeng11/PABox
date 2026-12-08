@@ -23,4 +23,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "PABox"
-include(":app")
+include(":app", ":gamepatch")

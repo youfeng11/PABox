@@ -1,11 +1,6 @@
 #include "game_placement.h"
 
-/*
- * x86-64 Linux guest shim. Build with NDK clang:
- * clang --target=x86_64-linux-gnu -fuse-ld=lld -shared -nostdlib -ffreestanding
- *   -fPIC -O2 -fvisibility=hidden -Wl,-soname,game-touch-state.so
- *   -o game-touch-state-x86_64.so game_touch_state.c game_placement.c
- */
+/* x86-64 Linux guest shim built by :gamepatch:buildLinuxGameTouch. */
 extern void *dlsym(void *handle, const char *symbol);
 extern const char *getenv(const char *name);
 extern int open(const char *path, int flags, ...);
