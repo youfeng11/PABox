@@ -17,11 +17,15 @@ enum {
     PABOX_PLACE_TOOLBAR = 8,
     PABOX_ROTATE_AVAILABLE = 16,
     PABOX_ROTATE_READY = 32,
+    PABOX_AREA_PREVIEW = 64,
+    PABOX_AREA_REMOVAL = 128,
+    PABOX_DRAG_BUILD = 1,
+    PABOX_DRAG_CAMERA = 2,
 };
 
 typedef struct {
     uint32_t gesture;
-    uint16_t x, y;
+    uint16_t x, y, end_x, end_y, flags;
     int32_t dx, dy;
 } TouchDrag;
 
@@ -36,13 +40,15 @@ typedef struct {
     uint64_t pending_zoom;
     uint64_t pending_placement;
     uint32_t drag_read, drag_write;
+    uint64_t area_bounds;
+    uint32_t area_size, area_padding;
     TouchDrag drags[PABOX_DRAG_QUEUE_CAPACITY];
 } GameTouchState;
 
-_Static_assert(sizeof(TouchDrag) == 16, "Unexpected touch drag size");
-_Static_assert(sizeof(GameTouchState) == 4128, "Unexpected game touch state size");
+_Static_assert(sizeof(TouchDrag) == 24, "Unexpected touch drag size");
+_Static_assert(sizeof(GameTouchState) == 6192, "Unexpected game touch state size");
 _Static_assert(offsetof(GameTouchState, pending_zoom) == 8, "Unaligned zoom command");
 _Static_assert(offsetof(GameTouchState, pending_placement) == 16, "Unaligned placement command");
-_Static_assert(offsetof(GameTouchState, drags) == 32, "Unexpected touch drag queue offset");
+_Static_assert(offsetof(GameTouchState, drags) == 48, "Unexpected touch drag queue offset");
 
 #endif

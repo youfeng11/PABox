@@ -428,6 +428,7 @@ class SteamDesktopActivity : AppCompatActivity() {
 
     private fun recordGameFrame() {
         if (samplingFps) gameFrames.incrementAndGet()
+        if (::desktop.isInitialized) desktop.refreshBuildArea()
     }
 
     private fun sampleFps() {
@@ -992,6 +993,10 @@ class SteamDesktopActivity : AppCompatActivity() {
     private inner class DesktopView(context: Context) : View(context) {
         private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         private val bounds = RectF()
+        private val areaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+        @Volatile private var areaBounds = 0L
+        @Volatile private var areaSize = 0
+        @Volatile private var areaRemoval = false
         private val workshopTransform = Matrix()
         @Volatile private var presentedWorkshopSurface: Surface? = null
         private var failedWorkshopSurface: Surface? = null
@@ -1026,10 +1031,15 @@ class SteamDesktopActivity : AppCompatActivity() {
         private val touchActions = object : SteamTouchControls.Actions {
             override fun inCharacterMode(): Boolean = controlOverlay.inCharacterMode
             override fun canPanDirectly(): Boolean = runtimeSession?.panState() != null
-            override fun singlePlacementActive(): Boolean =
+            override fun placementActive(): Boolean =
                 controlOverlay.hasPlacementButton() && runtimeSession?.placementState(PLACE_ARMED) != null
-            override fun drag(gesture: Int, x: Float, y: Float, dx: Float, dy: Float) =
-                dragMapOrMenu(gesture, x, y, dx, dy)
+
+            override fun drag(gesture: Int, x: Float, y: Float, endX: Float, endY: Float, dx: Float, dy: Float) {
+                val flags = if (controlOverlay.hasPlacementButton()) DRAG_BUILD else 0
+                queueGameDrag(gesture, x, y, endX, endY, dx, dy, flags)
+            }
+
+            override fun pan(dx: Float, dy: Float) = queueGameDrag(0, 0f, 0f, 0f, 0f, dx, dy, DRAG_CAMERA)
 
             override fun hold(binding: Binding, pressed: Boolean, x: Float, y: Float) =
                 holdBinding(binding, pressed, gameX(x), gameY(y))
@@ -1155,6 +1165,68 @@ class SteamDesktopActivity : AppCompatActivity() {
                 canvas.drawBitmap(current, null, bounds, paint)
                 if (gameVisible && frameForGame) startup.gameShown()
             }
+            val preview = areaBounds
+            if (gameVisible && touchAdaptation && preview != 0L) {
+                drawBuildArea(canvas, current.width, current.height, preview)
+            }
+        }
+
+        fun refreshBuildArea() {
+            val state = if (touchAdaptation) runtimeSession?.placementState(PLACE_AREA_PREVIEW) else null
+            val packed = state?.let(::readTouchArea) ?: 0L
+            val size = state?.let(::readTouchAreaSize) ?: 0
+            val removal = state?.let { it.get(3).toInt() and PLACE_AREA_REMOVAL != 0 } ?: false
+            if (packed == areaBounds && size == areaSize && removal == areaRemoval) return
+            areaSize = size
+            areaRemoval = removal
+            areaBounds = packed
+            postInvalidateOnAnimation()
+        }
+
+        private fun drawBuildArea(canvas: Canvas, gameWidth: Int, gameHeight: Int, packed: Long) {
+            val sx = bounds.width() / gameWidth
+            val sy = bounds.height() / gameHeight
+            val left = bounds.left + (packed shr 48).toShort() * sx
+            val top = bounds.top + (packed shr 32).toShort() * sy
+            val right = bounds.left + (packed shr 16).toShort() * sx
+            val bottom = bounds.top + packed.toShort() * sy
+            if (right <= bounds.left || left >= bounds.right || bottom <= bounds.top || top >= bounds.bottom) return
+
+            val density = resources.displayMetrics.density
+            val saved = canvas.save()
+            canvas.clipRect(bounds)
+            areaPaint.style = Paint.Style.FILL
+            areaPaint.color = if (areaRemoval) 0x44ff725d else 0x3357baff
+            canvas.drawRect(left, top, right, bottom, areaPaint)
+            areaPaint.style = Paint.Style.STROKE
+            areaPaint.strokeWidth = 2 * density
+            areaPaint.color = if (areaRemoval) 0xffff957c.toInt() else 0xff80ccff.toInt()
+            canvas.drawRect(left, top, right, bottom, areaPaint)
+            areaPaint.style = Paint.Style.FILL
+            val handle = 4 * density
+            canvas.drawCircle(left, top, handle, areaPaint)
+            canvas.drawCircle(right, top, handle, areaPaint)
+            canvas.drawCircle(right, bottom, handle, areaPaint)
+            canvas.drawCircle(left, bottom, handle, areaPaint)
+
+            val size = areaSize
+            if (size != 0) {
+                val label = "${size ushr 16} × ${size and 0xffff}"
+                areaPaint.textSize = 14 * density
+                val half = areaPaint.measureText(label) / 2 + 6 * density
+                val labelX = ((left + right) / 2).coerceIn(bounds.left + half, maxOf(bounds.left + half, bounds.right - half))
+                val labelY = (top - 8 * density).coerceIn(
+                    bounds.top + 22 * density, maxOf(bounds.top + 22 * density, bounds.bottom - 4 * density)
+                )
+                areaPaint.color = 0xe21b222c.toInt()
+                canvas.drawRoundRect(
+                    labelX - half, labelY - 16 * density, labelX + half, labelY + 4 * density,
+                    5 * density, 5 * density, areaPaint,
+                )
+                areaPaint.color = 0xffffffff.toInt()
+                canvas.drawText(label, labelX, labelY, areaPaint)
+            }
+            canvas.restoreToCount(saved)
         }
 
         @Synchronized
@@ -1172,14 +1244,16 @@ class SteamDesktopActivity : AppCompatActivity() {
         }
 
         @Synchronized
-        private fun dragMapOrMenu(gesture: Int, x: Float, y: Float, dx: Float, dy: Float) {
+        private fun queueGameDrag(
+            gesture: Int, x: Float, y: Float, endX: Float, endY: Float, dx: Float, dy: Float, flags: Int,
+        ) {
             val state = runtimeSession?.panState() ?: return
             val current = frame ?: return
             if (bounds.isEmpty) return
             val horizontal = (dx * current.width / bounds.width() * TOUCH_PAN_SUBPIXELS).roundToInt()
             val vertical = (dy * current.height / bounds.height() * TOUCH_PAN_SUBPIXELS).roundToInt()
             if (horizontal != 0 || vertical != 0) {
-                queueTouchDrag(state, gesture, gameX(x), gameY(y), horizontal, vertical)
+                queueTouchDrag(state, gesture, gameX(x), gameY(y), gameX(endX), gameY(endY), horizontal, vertical, flags)
             }
         }
 
@@ -1370,12 +1444,24 @@ class SteamDesktopActivity : AppCompatActivity() {
         private const val PLACE_PREVIEW = 2
         private const val PLACE_CAN_CONFIRM = 4
         private const val PLACE_TOOLBAR = 8
+        private const val PLACE_AREA_PREVIEW = 64
+        private const val PLACE_AREA_REMOVAL = 128
+        private const val DRAG_BUILD = 1
+        private const val DRAG_CAMERA = 2
 
         @JvmStatic
         private external fun queueTouchZoom(buffer: ByteBuffer, logScale: Int, x: Int, y: Int)
 
         @JvmStatic
-        private external fun queueTouchDrag(buffer: ByteBuffer, gesture: Int, x: Int, y: Int, dx: Int, dy: Int)
+        private external fun queueTouchDrag(
+            buffer: ByteBuffer, gesture: Int, x: Int, y: Int, endX: Int, endY: Int, dx: Int, dy: Int, flags: Int,
+        )
+
+        @JvmStatic
+        private external fun readTouchArea(buffer: ByteBuffer): Long
+
+        @JvmStatic
+        private external fun readTouchAreaSize(buffer: ByteBuffer): Int
 
         @JvmStatic
         private external fun queueTouchPlacement(buffer: ByteBuffer, command: Int, x: Int, y: Int)

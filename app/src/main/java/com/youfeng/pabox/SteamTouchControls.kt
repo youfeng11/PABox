@@ -12,8 +12,9 @@ class SteamTouchControls(private val view: View, private val actions: Actions) {
     interface Actions {
         fun inCharacterMode(): Boolean
         fun canPanDirectly(): Boolean
-        fun singlePlacementActive(): Boolean
-        fun drag(gesture: Int, x: Float, y: Float, dx: Float, dy: Float)
+        fun placementActive(): Boolean
+        fun drag(gesture: Int, x: Float, y: Float, endX: Float, endY: Float, dx: Float, dy: Float)
+        fun pan(dx: Float, dy: Float)
         fun hold(binding: Binding, pressed: Boolean, x: Float, y: Float)
         fun tap(binding: Binding, x: Float, y: Float)
         fun move(x: Float, y: Float)
@@ -34,6 +35,8 @@ class SteamTouchControls(private val view: View, private val actions: Actions) {
     private var dragGesture = 0
 
     private var pinchSpan = 0f
+    private var pinchX = 0f
+    private var pinchY = 0f
     private var wheelZoom = 0f
 
     fun onTouch(event: MotionEvent): Boolean {
@@ -62,7 +65,8 @@ class SteamTouchControls(private val view: View, private val actions: Actions) {
                 wheelZoom = 0f
                 if (event.pointerCount == 2) {
                     pinchSpan = fingerSpan(event)
-                    actions.move((x + event.getX(1)) / 2, (y + event.getY(1)) / 2)
+                    pinchX = (x + event.getX(1)) / 2
+                    pinchY = (y + event.getY(1)) / 2
                 }
             }
             MotionEvent.ACTION_POINTER_UP -> {
@@ -100,11 +104,14 @@ class SteamTouchControls(private val view: View, private val actions: Actions) {
         if (event.pointerCount != 2) return
         val previousSpan = pinchSpan
         pinchSpan = fingerSpan(event)
+        val x = (event.getX(0) + event.getX(1)) / 2
+        val y = (event.getY(0) + event.getY(1)) / 2
+        if (previousSpan >= 1f && pinchSpan >= 1f) actions.pan(x - pinchX, y - pinchY)
+        pinchX = x
+        pinchY = y
         if (previousSpan < 1f || pinchSpan < 1f || pinchSpan == previousSpan) return
 
         val scale = pinchSpan / previousSpan
-        val x = (event.getX(0) + event.getX(1)) / 2
-        val y = (event.getY(0) + event.getY(1)) / 2
         if (actions.zoom(scale, x, y)) {
             wheelZoom = 0f
         } else {
@@ -119,7 +126,7 @@ class SteamTouchControls(private val view: View, private val actions: Actions) {
         if (gesture == Gesture.PENDING) {
             if (abs(x - downX) + abs(y - downY) <= touchSlop) return
             gesture = when {
-                actions.inCharacterMode() || (held && !actions.singlePlacementActive()) -> Gesture.LEFT_DRAG
+                actions.inCharacterMode() || (held && !actions.placementActive()) -> Gesture.LEFT_DRAG
                 directPan -> Gesture.PAN
                 else -> Gesture.MIDDLE_DRAG
             }
@@ -136,7 +143,7 @@ class SteamTouchControls(private val view: View, private val actions: Actions) {
     }
 
     private fun sendDrag(x: Float, y: Float) =
-        actions.drag(dragGesture, downX, downY, x - lastX, y - lastY)
+        actions.drag(dragGesture, downX, downY, x, y, x - lastX, y - lastY)
 
     private fun pointerButton(): Binding? = when (gesture) {
         Gesture.LEFT_DRAG -> Binding.MOUSE_LEFT

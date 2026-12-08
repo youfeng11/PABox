@@ -342,7 +342,7 @@ class SteamDesktopSession private constructor(
     companion object {
         private const val TAG = "SteamDesktop"
         private val EULA_TITLE = Regex(""""EulaDialog_Header"\s*:\s*("(?:\\.|[^"\\])*")""")
-        private const val TOUCH_STATE_SIZE = 4128
+        private const val TOUCH_STATE_SIZE = 6192
         private const val ROTATION_AVAILABLE = 16
         private const val ROTATION_READY = 32
         private val STEAM_SHUTDOWN = "steam -shutdown\n".toByteArray(Charsets.US_ASCII)

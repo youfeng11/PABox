@@ -9,8 +9,11 @@ typedef Position (*ScreenToWorld)(void *, int, int);
 void initialize_placement(GameTouchState *state, ScreenToWorld screen_to_world);
 _Bool is_game_menu_at(int x, int y);
 void scroll_game_menu(int x, int y, int steps);
+_Bool update_build_area(unsigned char *interface, unsigned char *world, const TouchDrag *drag, _Bool begins);
+_Bool area_commit_active(void);
 void observe_placement_input(const void *event);
-int poll_placement(void *event, unsigned char *interface, unsigned char *world);
-void finish_placement_frame(unsigned char *interface, unsigned char *world, const unsigned char *working_clone);
+int poll_placement(void *event, unsigned char *interface, unsigned char *world, const unsigned char *clone_blueprint,
+                   int *clone_transform);
+void finish_placement_frame(unsigned char *interface, unsigned char *world, const unsigned char *clone_blueprint);
 
 #endif

@@ -18,14 +18,18 @@ Java_com_youfeng_pabox_SteamDesktopActivity_queueTouchZoom(
 
 JNIEXPORT void JNICALL
 Java_com_youfeng_pabox_SteamDesktopActivity_queueTouchDrag(
-        JNIEnv *env, jclass type, jobject buffer, jint gesture, jint x, jint y, jint dx, jint dy) {
+        JNIEnv *env, jclass type, jobject buffer, jint gesture, jint x, jint y,
+        jint end_x, jint end_y, jint dx, jint dy, jint flags) {
     (void) type;
     GameTouchState *state = (*env)->GetDirectBufferAddress(env, buffer);
     const uint32_t write = __atomic_load_n(&state->drag_write, __ATOMIC_RELAXED);
     const uint32_t read = __atomic_load_n(&state->drag_read, __ATOMIC_ACQUIRE);
     if (write - read >= PABOX_DRAG_QUEUE_CAPACITY) return;
     state->drags[write % PABOX_DRAG_QUEUE_CAPACITY] = (TouchDrag){
-        (uint32_t)gesture, (uint16_t)x, (uint16_t)y, dx, dy,
+        .gesture = (uint32_t)gesture,
+        .x = (uint16_t)x, .y = (uint16_t)y,
+        .end_x = (uint16_t)end_x, .end_y = (uint16_t)end_y, .flags = (uint16_t)flags,
+        .dx = dx, .dy = dy,
     };
     __atomic_store_n(&state->drag_write, write + 1, __ATOMIC_RELEASE);
 }
@@ -48,4 +52,20 @@ Java_com_youfeng_pabox_SteamDesktopActivity_queueTouchPlacement(
         if (pending && (pending >> 32) != PABOX_PLACE_TAP) return;
     } while (!__atomic_compare_exchange_n(&state->pending_placement, &pending, request, 1,
                                            __ATOMIC_RELEASE, __ATOMIC_RELAXED));
+}
+
+JNIEXPORT jlong JNICALL
+Java_com_youfeng_pabox_SteamDesktopActivity_readTouchArea(
+        JNIEnv *env, jclass type, jobject buffer) {
+    (void) type;
+    GameTouchState *state = (*env)->GetDirectBufferAddress(env, buffer);
+    return (jlong)__atomic_load_n(&state->area_bounds, __ATOMIC_ACQUIRE);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_youfeng_pabox_SteamDesktopActivity_readTouchAreaSize(
+        JNIEnv *env, jclass type, jobject buffer) {
+    (void) type;
+    GameTouchState *state = (*env)->GetDirectBufferAddress(env, buffer);
+    return (jint)__atomic_load_n(&state->area_size, __ATOMIC_RELAXED);
 }
