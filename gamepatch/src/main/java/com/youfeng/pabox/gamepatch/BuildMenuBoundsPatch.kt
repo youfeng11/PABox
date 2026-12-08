@@ -17,12 +17,6 @@ internal object BuildMenuBoundsPatch {
     )
 
     val edits = listOf(
-        // Extend the executable PT_LOAD into its padding to include the patch code.
-        Edit(
-            0xd0,
-            hex("d05ceb0000000000 d05ceb0000000000"),
-            hex("085deb0000000000 085deb0000000000")
-        ),
         // BuildToolbar::ResizeToFit, on the shared submenu path before it sizes the scrollable canvas.
         Edit(0x38ec30, hex("66 0f ef c0 48 8b 03"), hex("e9 9b 70 b2 00 66 90")),
         Edit(0xeb5cd0, ByteArray(heightClamp.size), heightClamp)
