@@ -209,6 +209,7 @@ class ComposeScreensTest {
                     click = binding to Offset(x.toFloat(), y.toFloat())
                 }
                 override fun toggleKeyboard() = Unit
+                override fun confirmPlacement() = Unit
             })
             val bitmap = Bitmap.createBitmap(120, 120, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)

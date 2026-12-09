@@ -46,6 +46,10 @@ android {
         }
     }
 
+    androidResources {
+        noCompress += "part" // Already-compressed runtime archive chunks.
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true   // expose BuildConfig.VERSION_NAME/CODE (used in the launch-config log)

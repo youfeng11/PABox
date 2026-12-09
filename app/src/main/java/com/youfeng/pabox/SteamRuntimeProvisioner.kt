@@ -14,6 +14,7 @@ import org.json.JSONObject
 import org.tukaani.xz.XZInputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.SequenceInputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.file.Files
@@ -29,7 +30,9 @@ import java.nio.file.StandardOpenOption.WRITE
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.MessageDigest
+import java.util.Enumeration
 import java.util.Locale
+import java.util.Properties
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
@@ -47,6 +50,8 @@ object SteamRuntimeProvisioner {
 
     private const val TAG = "SteamRuntime"
     private const val MANIFEST = "steam-runtime-1.json"
+    private const val BUNDLED_RUNTIME = "steam-runtime-base"
+    private const val BUNDLED_MARKER = ".pabox-bundled-runtime-v1"
     private const val CLIENT = "profile/Steam/steamrtarm64/"
     private const val DIRECT_GRAPHICS = "steam-worker-v5"
     private const val DEBIAN_POOL = "https://deb.debian.org/debian/pool/"
@@ -147,8 +152,15 @@ object SteamRuntimeProvisioner {
             Files.createDirectories(stage)
             val links = manifest.getJSONObject("links")
             val useDebianMirror = prefersDebianMirror(context)
-            val installationKey = manifestKey.takeUnless { existing }
-            val installed = preparePackages(packages, downloads, stage, useDebianMirror, cancelled, progress, installationKey)
+            val bundled = installBundledRuntime(context, manifestKey, packages, stage, cancelled)
+            val online = packages.filterNot { it.getString("sha256") in bundled }
+            for (hash in bundled) {
+                removeCachedArchive(downloads.resolve(hash))
+                removeCachedArchive(downloads.resolve("$hash.part"))
+            }
+            // The checkpoint now counts only packages that still need an online download.
+            val installationKey = "$manifestKey-base-v1".takeUnless { existing }
+            val installed = preparePackages(online, downloads, stage, useDebianMirror, cancelled, progress, installationKey)
 
             checkCancelled(cancelled)
             if (!existing) {
@@ -167,6 +179,79 @@ object SteamRuntimeProvisioner {
         } catch (error: GeneralSecurityException) {
             throw IOException("Cannot prepare Steam runtime", error)
         }
+    }
+
+    private fun installBundledRuntime(
+        context: Context,
+        manifestKey: String,
+        packages: List<JSONObject>,
+        stage: Path,
+        cancelled: BooleanSupplier
+    ): Set<String> {
+        val index = Properties().apply {
+            context.assets.open("$BUNDLED_RUNTIME/index.properties").use { load(it) }
+        }
+        if (index.getProperty("manifest") != manifestKey) {
+            throw IOException("Bundled Linux runtime does not match its package manifest")
+        }
+        if (index.getProperty("compression") != "zstd") {
+            throw IOException("Unsupported bundled Linux runtime compression")
+        }
+        val hashes = index.getProperty("packages").split(' ').toSet()
+        val selected = packages.filter { it.getString("sha256") in hashes }
+        if (selected.isEmpty()) return hashes
+        val marker = stage.resolve(BUNDLED_MARKER)
+        val key = index.getProperty("archiveSha256")
+        val complete = readRuntimeMarker(marker) == key && selected.all { entry ->
+            val files = entry.getJSONArray("files")
+            (0 until files.length()).all { i ->
+                Files.isRegularFile(destination(stage, files.getJSONArray(i).getString(1)))
+            }
+        }
+        if (complete) return hashes
+
+        checkCancelled(cancelled)
+        Files.deleteIfExists(marker)
+        val parts = index.getProperty("parts").toInt()
+        val sources = object : Enumeration<InputStream> {
+            private var next = 0
+            override fun hasMoreElements() = next < parts
+            override fun nextElement(): InputStream =
+                context.assets.open("$BUNDLED_RUNTIME/runtime-${"%03d".format(Locale.ROOT, next++)}.tar.zst.part")
+        }
+        val count = SequenceInputStream(sources).use { partsStream ->
+            ZstdInputStream(partsStream).use { archive -> extractBundledRuntime(archive, stage, cancelled) }
+        }
+        if (count != index.getProperty("files").toInt() + index.getProperty("links").toInt()) {
+            throw IOException("Incomplete bundled Linux runtime")
+        }
+        writeRuntimeMarker(marker, key)
+        Log.i(TAG, "Installed bundled Linux runtime: ${selected.size} packages, $count entries")
+        return hashes
+    }
+
+    internal fun extractBundledRuntime(archive: InputStream, root: Path, cancelled: BooleanSupplier): Int {
+        var count = 0
+        TarArchiveInputStream(archive).use { tar ->
+            while (true) {
+                val entry = tar.nextEntry ?: break
+                checkCancelled(cancelled)
+                val output = destination(root, entry.name)
+                when {
+                    entry.isSymbolicLink -> link(root, entry.name, entry.linkName)
+                    entry.isFile -> {
+                        Files.createDirectories(output.parent)
+                        Files.copy(tar, output, REPLACE_EXISTING)
+                        if (entry.mode and OWNER_EXECUTE != 0 && !output.toFile().setExecutable(true, true)) {
+                            throw IOException("Cannot prepare bundled runtime executable")
+                        }
+                    }
+                    else -> throw IOException("Unexpected bundled runtime entry")
+                }
+                count++
+            }
+        }
+        return count
     }
 
     private fun prefersDebianMirror(context: Context): Boolean {

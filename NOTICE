@@ -58,6 +58,15 @@ PRoot, talloc and libandroid-shmem bundled for the Steam Linux runtime
 are listed with their source and license files under
 app/src/main/assets/licenses/steam-linux-runtime.
 
+The APK also contains the unchanged, manifest-selected Linux runtime files from
+285 pinned source packages. tools/steam-graphics/pack-runtime.py verifies their
+archive SHA-256 values, removes unused package contents and shares identical
+libraries through symbolic links. Original package URLs, checksums, Debian
+control metadata and copyright notices are under
+app/src/main/assets/licenses/debian-runtime/. The tgcompat notices are under
+app/src/main/assets/licenses/steam-linux-runtime/. Steam client archives remain
+separate downloads from Valve.
+
 Box64                   MIT License          Copyright (c) 2020 ptitSeb
                         The Linux build is provided by Debian's arm64 Box64 package.
 
