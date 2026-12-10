@@ -200,6 +200,11 @@ class InputControlsView @JvmOverloads constructor(
         if (escapeContext?.canAttack != next?.canAttack && next?.canAttack == false) {
             elements.filterIsInstance<ButtonElement>().filter { it.isEscapeAttack() }.forEach(ControlElement::reset)
         }
+        if ((next?.canEndFight != true && escapeContext?.canEndFight == true) ||
+            escapeContext?.willSurrender != next?.willSurrender) {
+            elements.filterIsInstance<ButtonElement>().filter { it.binding == Binding.END_ESCAPE_FIGHT }
+                .forEach(ControlElement::reset)
+        }
         escapeContext = next
         invalidate()
     }

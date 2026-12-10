@@ -5,6 +5,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.view.MotionEvent
+import android.os.SystemClock
 import com.youfeng.pabox.R
 import kotlin.math.abs
 
@@ -36,6 +37,11 @@ class ButtonElement(view: InputControlsView, description: ControlElementDescript
         }
 
     private var pointerId = -1
+    private var holdEventTime = -1L
+    private var holdUptime = -1L
+    private val needsConfirmation get() = binding == Binding.END_ESCAPE_FIGHT
+    private fun guardedTouch() = view.inEscapeMode &&
+        (isEscapeAttack() || isEscapeInteraction() || binding == Binding.CYCLE_ESCAPE_TARGET || needsConfirmation)
     private val repeating = description.repeat
     private val repeatPress = object : Runnable {
         override fun run() {
@@ -66,7 +72,7 @@ class ButtonElement(view: InputControlsView, description: ControlElementDescript
     override fun isPointOver(x: Float, y: Float): Boolean {
         val dx = x - centerX()
         val dy = y - centerY()
-        val slop = dp(12f)
+        val slop = dp(if (guardedTouch()) 4f else 12f)
         if (shape == Shape.CIRCLE) {
             val radius = halfWidth() + slop
             return dx * dx + dy * dy <= radius * radius
@@ -81,8 +87,13 @@ class ButtonElement(view: InputControlsView, description: ControlElementDescript
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 if (pointerId >= 0 || !isPointOver(event.getX(index), event.getY(index))) return false
                 pointerId = id
-                view.maybeHaptic()
-                if (repeating) {
+                if (needsConfirmation) {
+                    holdEventTime = event.eventTime
+                    holdUptime = SystemClock.uptimeMillis()
+                } else view.maybeHaptic()
+                if (needsConfirmation) {
+                    view.postInvalidateOnAnimation()
+                } else if (repeating) {
                     repeatPress.run()
                 } else if (isToggle) {
                     toggledOn = !toggledOn
@@ -93,10 +104,25 @@ class ButtonElement(view: InputControlsView, description: ControlElementDescript
                 view.invalidate()
                 return true
             }
+            MotionEvent.ACTION_MOVE -> {
+                if (pointerId < 0) return false
+                val pointer = event.findPointerIndex(pointerId)
+                if (guardedTouch() && (pointer < 0 || !isPointOver(event.getX(pointer), event.getY(pointer)))) {
+                    clearStalePointer()
+                    view.invalidate()
+                }
+                return true
+            }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
                 val cancel = event.actionMasked == MotionEvent.ACTION_CANCEL
                 if (!cancel && id != pointerId) return false
+                val confirm = !cancel && needsConfirmation && holdEventTime >= 0 &&
+                    event.eventTime - holdEventTime >= HOLD_CONFIRM_MILLIS && isPointOver(event.getX(index), event.getY(index))
                 clearStalePointer()
+                if (confirm) {
+                    view.maybeHaptic()
+                    view.inject(binding, true)
+                }
                 view.invalidate()
                 return !cancel
             }
@@ -117,6 +143,8 @@ class ButtonElement(view: InputControlsView, description: ControlElementDescript
         view.removeCallbacks(repeatPress)
         if (pointerId >= 0 && !isToggle && !repeating) view.inject(binding, false)
         pointerId = -1
+        holdEventTime = -1L
+        holdUptime = -1L
     }
 
     override fun draw(canvas: Canvas) {
@@ -141,6 +169,15 @@ class ButtonElement(view: InputControlsView, description: ControlElementDescript
             canvas.drawRoundRect(rect, radius, radius, stroke)
         }
 
+        if (needsConfirmation && pointerId >= 0 && holdUptime >= 0) {
+            val progress = ((SystemClock.uptimeMillis() - holdUptime).toFloat() / HOLD_CONFIRM_MILLIS).coerceIn(0f, 1f)
+            stroke.color = 0xff80ccff.toInt()
+            stroke.strokeWidth = dp(3f)
+            rect.set(cx - halfWidth, cy - halfHeight, cx + halfWidth, cy + halfHeight)
+            canvas.drawArc(rect, -90f, progress * 360f, false, stroke)
+            if (progress < 1f) view.postInvalidateOnAnimation()
+        }
+
         val bitmap = icon?.let { ControlIcons.get(view.context, it) }
         val labelAlpha = minOf(255, alpha + 75)
         if (bitmap != null) {
@@ -156,6 +193,17 @@ class ButtonElement(view: InputControlsView, description: ControlElementDescript
             canvas.scale(half, half)
             canvas.drawPath(checkMark, checkPaint)
             canvas.restoreToCount(state)
+        } else if (needsConfirmation && label.isNotEmpty()) {
+            val actionLabel = if (this.label == "@escape_end_fight") view.escapeEndFightLabel() else label
+            textPaint.color = WHITE or (labelAlpha shl 24)
+            textPaint.textSize = dp(14f)
+            val measured = textPaint.measureText(actionLabel)
+            val maximum = halfWidth * 1.75f
+            if (measured > maximum && measured > 0) textPaint.textSize *= maximum / measured
+            canvas.drawText(actionLabel, cx, cy - dp(6f) - (textPaint.descent() + textPaint.ascent()) / 2, textPaint)
+            textPaint.textSize = dp(11f)
+            canvas.drawText(view.context.getString(R.string.escape_hold_hint), cx,
+                cy + dp(13f) - (textPaint.descent() + textPaint.ascent()) / 2, textPaint)
         } else if (label.isNotEmpty()) {
             textPaint.color = WHITE or (labelAlpha shl 24)
             textPaint.textSize = minOf(halfHeight, halfWidth) * 0.7f
@@ -188,7 +236,7 @@ class ButtonElement(view: InputControlsView, description: ControlElementDescript
         "@escape_attack" -> view.context.getString(R.string.escape_attack)
         "@escape_interact" -> view.escapeInteractionLabel()
         "@escape_cycle_target" -> view.context.getString(R.string.escape_cycle_target)
-        "@escape_end_fight" -> view.escapeEndFightLabel()
+        "@escape_end_fight" -> view.context.getString(R.string.escape_hold_action, view.escapeEndFightLabel())
         else -> if (label.isEmpty() && binding == Binding.CONFIRM_PLACEMENT) placementLabel else label
     }
 
@@ -196,6 +244,7 @@ class ButtonElement(view: InputControlsView, description: ControlElementDescript
 
     companion object {
         private const val WHITE = 0x00FFFFFF
+        private const val HOLD_CONFIRM_MILLIS = 500L
         private val checkMark = Path().apply {
             moveTo(-0.72f, 0.02f)
             lineTo(-0.23f, 0.50f)

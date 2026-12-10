@@ -156,6 +156,7 @@ class EscapeTouchControlsTest {
     fun selectsTargetsButUsesNormalClicksDuringTheAdmissionIntro() = instrumentation.runOnMainSync {
         var targetAvailable = true
         var selections = 0
+        var contextSelections = 0
         var drags = 0
         var mousePresses = 0
         val view = View(instrumentation.targetContext)
@@ -164,6 +165,7 @@ class EscapeTouchControlsTest {
             override fun selectTarget(x: Float, y: Float, context: Boolean): Boolean {
                 if (!targetAvailable) return false
                 selections++
+                if (context) contextSelections++
                 return true
             }
             override fun dragTarget(gesture: Int, x: Float, y: Float, endX: Float, endY: Float, dx: Float, dy: Float) { drags++ }
@@ -192,12 +194,17 @@ class EscapeTouchControlsTest {
         event(MotionEvent.ACTION_UP, 800f, 1200)
         assertTrue(drags > 0)
         assertEquals(0, mousePresses)
+        event(MotionEvent.ACTION_DOWN, 500f, 1000)
+        event(MotionEvent.ACTION_UP, 500f, 1600)
+        assertEquals(2, selections)
+        assertEquals(0, contextSelections)
+        assertEquals(0, mousePresses)
         // IsIntro disables the guest's escape_ready flag, leaving Skip as an ordinary click.
         targetAvailable = false
         event(MotionEvent.ACTION_DOWN, 900f, 1000)
         event(MotionEvent.ACTION_UP, 900f, 1100)
         assertEquals(1, mousePresses)
-        assertEquals(1, selections)
+        assertEquals(2, selections)
     }
 
     @Test
@@ -271,20 +278,26 @@ class EscapeTouchControlsTest {
         val stick = overlay.elements.filterIsInstance<WasdStickElement>().single()
         assertTrue(stick.describe().sprint)
         val x = stick.centerX(); val y = stick.centerY(); val density = overlay.density()
-        fun touch(action: Int, dx: Float) {
-            val e = MotionEvent.obtain(1000, 1050, action, x + dx * density, y, 0)
+        fun touch(action: Int, dx: Float, time: Long) {
+            val e = MotionEvent.obtain(1000, time, action, x + dx * density, y, 0)
             try { assertTrue(overlay.onTouchEvent(e)) } finally { e.recycle() }
         }
-        touch(MotionEvent.ACTION_DOWN, 0f)
-        touch(MotionEvent.ACTION_MOVE, 70f)
+        touch(MotionEvent.ACTION_DOWN, 0f, 1000)
+        touch(MotionEvent.ACTION_MOVE, 70f, 1100)
         assertTrue(Binding.KEY_D in held)
+        assertFalse("A brief outer-ring flick must not sprint", Binding.KEY_LSHIFT in held)
+        touch(MotionEvent.ACTION_MOVE, 30f, 1150)
+        assertFalse(Binding.KEY_LSHIFT in held)
+        touch(MotionEvent.ACTION_MOVE, 70f, 1200)
+        touch(MotionEvent.ACTION_MOVE, 70f, 1380)
         assertTrue(Binding.KEY_LSHIFT in held)
-        touch(MotionEvent.ACTION_MOVE, 45f)
+        touch(MotionEvent.ACTION_MOVE, 45f, 1400)
         assertTrue("Sprint should tolerate small finger jitter", Binding.KEY_LSHIFT in held)
-        touch(MotionEvent.ACTION_MOVE, 30f)
+        touch(MotionEvent.ACTION_MOVE, 30f, 1450)
         assertTrue(Binding.KEY_D in held)
         assertFalse(Binding.KEY_LSHIFT in held)
-        touch(MotionEvent.ACTION_MOVE, 70f)
+        touch(MotionEvent.ACTION_MOVE, 70f, 1500)
+        touch(MotionEvent.ACTION_MOVE, 70f, 1680)
         assertTrue(Binding.KEY_LSHIFT in held)
         val cancel = MotionEvent.obtain(1000, 1100, MotionEvent.ACTION_CANCEL, x, y, 0)
         try { overlay.onTouchEvent(cancel) } finally { cancel.recycle() }
@@ -313,16 +326,19 @@ class EscapeTouchControlsTest {
         val stop = overlay.elements.filterIsInstance<ButtonElement>().single { it.binding == Binding.END_ESCAPE_FIGHT }
         assertFalse(overlay.isControlAt(stop.centerX(), stop.centerY()))
         overlay.setEscapeFeedback(105L shl 40)
-        assertEquals(instrumentation.targetContext.getString(R.string.escape_surrender), stop.text)
+        assertEquals(instrumentation.targetContext.getString(R.string.escape_hold_action,
+            instrumentation.targetContext.getString(R.string.escape_surrender)), stop.text)
         assertTrue(overlay.isControlAt(stop.centerX(), stop.centerY()))
         val stick = overlay.elements.filterIsInstance<WasdStickElement>().single()
         val attack = overlay.elements.filterIsInstance<ButtonElement>().single { it.binding == Binding.MOUSE_LEFT }
+        var eventTime = 1000L
         fun touch(action: Int, points: List<Triple<Int, Float, Float>>) {
+            eventTime += 180
             val ids = points.map { (id, _, _) -> MotionEvent.PointerProperties().apply { this.id = id } }.toTypedArray()
             val xy = points.map { (_, x, y) -> MotionEvent.PointerCoords().apply {
                 this.x = x; this.y = y; pressure = 1f; size = 1f
             } }.toTypedArray()
-            val e = MotionEvent.obtain(1000, 1100, action, points.size, ids, xy, 0, 0, 1f, 1f,
+            val e = MotionEvent.obtain(1000, eventTime, action, points.size, ids, xy, 0, 0, 1f, 1f,
                 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0)
             try { assertTrue(overlay.onTouchEvent(e)) } finally { e.recycle() }
         }
@@ -331,17 +347,98 @@ class EscapeTouchControlsTest {
         val fire = Triple(1, attack.centerX(), attack.centerY())
         touch(MotionEvent.ACTION_DOWN, listOf(start))
         touch(MotionEvent.ACTION_MOVE, listOf(move))
+        touch(MotionEvent.ACTION_MOVE, listOf(move))
         touch(MotionEvent.ACTION_POINTER_DOWN or (1 shl 8), listOf(move, fire))
         assertTrue(Binding.KEY_LSHIFT in held)
         assertTrue(Binding.KEY_D in held)
         assertEquals(1, attacks)
         touch(MotionEvent.ACTION_POINTER_DOWN or (2 shl 8), listOf(move, fire,
             Triple(2, stop.centerX(), stop.centerY())))
+        assertEquals(0, surrendered)
+        eventTime += 600
+        touch(MotionEvent.ACTION_POINTER_UP or (2 shl 8), listOf(move, fire,
+            Triple(2, stop.centerX(), stop.centerY())))
         assertEquals(1, surrendered)
         assertTrue(held.isEmpty())
         overlay.setEscapeFeedback(41L shl 40)
-        assertEquals(instrumentation.targetContext.getString(R.string.escape_end_fight), stop.text)
+        assertEquals(instrumentation.targetContext.getString(R.string.escape_hold_action,
+            instrumentation.targetContext.getString(R.string.escape_end_fight)), stop.text)
         overlay.setEscapeFeedback(9L shl 40)
         assertFalse(overlay.isControlAt(stop.centerX(), stop.centerY()))
     }
+
+    @Test
+    fun quickPressDragOffAndChangedFightStateCannotConfirmSurrender() = instrumentation.runOnMainSync {
+        var confirmed = 0
+        val overlay = InputControlsView(instrumentation.targetContext, 1f).apply {
+            layout(0, 0, 2772, 1280)
+            setAvatarMode(AVATAR_ESCAPE)
+            setInputSink(object : InputControlsView.InputSink {
+                override fun move(x: Int, y: Int) = Unit
+                override fun binding(binding: Binding, pressed: Boolean, x: Int, y: Int) = Unit
+                override fun tap(binding: Binding, x: Int, y: Int) = Unit
+                override fun toggleKeyboard() = Unit
+                override fun confirmPlacement() = Unit
+                override fun endEscapeFight() { confirmed++ }
+            })
+            setEscapeFeedback(105L shl 40)
+        }
+        val stop = overlay.elements.filterIsInstance<ButtonElement>().single { it.binding == Binding.END_ESCAPE_FIGHT }
+        fun touch(action: Int, time: Long, outside: Boolean = false) {
+            val x = stop.centerX() + if (outside) 120 * overlay.density() else 0f
+            val e = MotionEvent.obtain(1000, time, action, x, stop.centerY(), 0)
+            try { overlay.onTouchEvent(e) } finally { e.recycle() }
+        }
+        touch(MotionEvent.ACTION_DOWN, 1000)
+        touch(MotionEvent.ACTION_UP, 1200)
+        assertEquals(0, confirmed)
+        touch(MotionEvent.ACTION_DOWN, 2000)
+        touch(MotionEvent.ACTION_MOVE, 2600, outside = true)
+        touch(MotionEvent.ACTION_UP, 2700)
+        assertEquals(0, confirmed)
+        touch(MotionEvent.ACTION_DOWN, 3000)
+        overlay.setEscapeFeedback(41L shl 40)
+        touch(MotionEvent.ACTION_UP, 3700)
+        assertEquals(0, confirmed)
+        touch(MotionEvent.ACTION_DOWN, 4000)
+        touch(MotionEvent.ACTION_CANCEL, 4600)
+        assertEquals(0, confirmed)
+        touch(MotionEvent.ACTION_DOWN, 5000)
+        touch(MotionEvent.ACTION_UP, 5600)
+        assertEquals(1, confirmed)
+    }
+
+    @Test
+    fun draggingOutOfAnInteractionReleasesItAndDoesNotResumeOnReturn() = instrumentation.runOnMainSync {
+        var presses = 0
+        var held = false
+        val overlay = InputControlsView(instrumentation.targetContext, 1f).apply {
+            layout(0, 0, 2772, 1280)
+            setAvatarMode(AVATAR_ESCAPE)
+            setInputSink(object : InputControlsView.InputSink {
+                override fun move(x: Int, y: Int) = Unit
+                override fun binding(binding: Binding, pressed: Boolean, x: Int, y: Int) {
+                    if (binding == Binding.MOUSE_RIGHT) { held = pressed; if (pressed) presses++ }
+                }
+                override fun tap(binding: Binding, x: Int, y: Int) = Unit
+                override fun toggleKeyboard() = Unit
+                override fun confirmPlacement() = Unit
+            })
+        }
+        val button = overlay.elements.filterIsInstance<ButtonElement>().single { it.binding == Binding.MOUSE_RIGHT }
+        fun touch(action: Int, outside: Boolean = false) {
+            val e = MotionEvent.obtain(1000, 1100, action,
+                button.centerX() + if (outside) 120 * overlay.density() else 0f, button.centerY(), 0)
+            try { overlay.onTouchEvent(e) } finally { e.recycle() }
+        }
+        touch(MotionEvent.ACTION_DOWN)
+        assertTrue(held)
+        touch(MotionEvent.ACTION_MOVE, true)
+        assertFalse(held)
+        touch(MotionEvent.ACTION_MOVE)
+        touch(MotionEvent.ACTION_UP)
+        assertFalse(held)
+        assertEquals(1, presses)
+    }
+
 }

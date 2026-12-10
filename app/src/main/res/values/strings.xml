@@ -39,4 +39,6 @@
     <string name="escape_cycle_target">Next target</string>
     <string name="escape_surrender">Surrender</string>
     <string name="escape_end_fight">End fight</string>
+    <string name="escape_hold_action">Hold: %1$s</string>
+    <string name="escape_hold_hint">Hold</string>
 </resources>

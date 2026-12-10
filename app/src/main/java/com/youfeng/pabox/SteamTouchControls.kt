@@ -82,8 +82,9 @@ class SteamTouchControls(private val view: View, private val actions: Actions) {
             }
             MotionEvent.ACTION_UP -> {
                 if (gesture == Gesture.PENDING) {
-                    if (actions.selectTarget(if (held) downX else x, if (held) downY else y, held)) {
-                        if (held) actions.confirmRightClick()
+                    val context = held && !actions.canSelectTargets()
+                    if (actions.selectTarget(if (held) downX else x, if (held) downY else y, context)) {
+                        if (context) actions.confirmRightClick()
                         view.performClick()
                     } else if (held) {
                         actions.tap(Binding.MOUSE_RIGHT, downX, downY)

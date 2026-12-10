@@ -55,4 +55,6 @@
     <string name="escape_cycle_target">切换目标</string>
     <string name="escape_surrender">投降</string>
     <string name="escape_end_fight">结束打斗</string>
+    <string name="escape_hold_action">长按%1$s</string>
+    <string name="escape_hold_hint">长按</string>
 </resources>

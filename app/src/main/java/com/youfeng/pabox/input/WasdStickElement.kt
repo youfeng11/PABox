@@ -19,6 +19,13 @@ class WasdStickElement(view: InputControlsView, description: ControlElementDescr
     private val floating = description.floating
     private val sprint = description.sprint
     private var sprintPressed = false
+    private var sprintRequestedAt = -1L
+    private val engageSprint = Runnable {
+        if (pointerId >= 0 && sprintRequestedAt >= 0) {
+            setSprint(true)
+            view.invalidate()
+        }
+    }
     private var anchorX = 0f
     private var anchorY = 0f
     private var knobX = 0f
@@ -46,7 +53,7 @@ class WasdStickElement(view: InputControlsView, description: ControlElementDescr
                 pointerId = event.getPointerId(index)
                 anchorX = if (floating) x else centerX()
                 anchorY = if (floating) y else centerY()
-                update(x, y)
+                update(x, y, event.eventTime)
                 view.invalidate()
                 return true
             }
@@ -54,7 +61,7 @@ class WasdStickElement(view: InputControlsView, description: ControlElementDescr
                 if (pointerId < 0) return false
                 val pointer = event.findPointerIndex(pointerId)
                 if (pointer >= 0) {
-                    update(event.getX(pointer), event.getY(pointer))
+                    update(event.getX(pointer), event.getY(pointer), event.eventTime)
                     view.invalidate()
                 }
                 return true
@@ -70,12 +77,24 @@ class WasdStickElement(view: InputControlsView, description: ControlElementDescr
         return false
     }
 
-    private fun update(x: Float, y: Float) {
+    private fun update(x: Float, y: Float, time: Long) {
         var dx = x - anchorX
         var dy = y - anchorY
         val maximum = outerRadius() - knobRadius()
         val length = sqrt(dx * dx + dy * dy)
-        if (sprint) setSprint(length >= outerRadius() * if (sprintPressed) 0.8f else 1.05f)
+        if (sprint) {
+            if (sprintPressed) {
+                if (length < outerRadius() * 0.8f) setSprint(false)
+            } else if (length >= outerRadius() * 1.15f) {
+                if (sprintRequestedAt < 0) {
+                    sprintRequestedAt = time
+                    view.postDelayed(engageSprint, SPRINT_DWELL_MILLIS)
+                } else if (time - sprintRequestedAt >= SPRINT_DWELL_MILLIS) setSprint(true)
+            } else {
+                sprintRequestedAt = -1L
+                view.removeCallbacks(engageSprint)
+            }
+        }
         if (length > maximum && length > 0.001f) {
             val multiplier = maximum / length
             dx *= multiplier
@@ -99,6 +118,8 @@ class WasdStickElement(view: InputControlsView, description: ControlElementDescr
     }
 
     private fun setSprint(pressed: Boolean) {
+        sprintRequestedAt = -1L
+        view.removeCallbacks(engageSprint)
         if (sprintPressed == pressed) return
         sprintPressed = pressed
         view.inject(Binding.KEY_LSHIFT, pressed)
@@ -147,5 +168,6 @@ class WasdStickElement(view: InputControlsView, description: ControlElementDescr
 
     companion object {
         private const val DEAD_ZONE = 0.30f
+        private const val SPRINT_DWELL_MILLIS = 150L
     }
 }
