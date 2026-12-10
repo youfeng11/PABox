@@ -10,7 +10,7 @@ PABox 是一款基于 Box64 的安卓启动器，可在 ARM64 设备上本地运
 
 如果设备上已有游戏文件，Steam 会先校验并复用匹配的文件，再下载缺少的内容。下载界面会分别显示准备、校验、下载和安装文件的状态。安装可以在后台继续进行。
 
-APK 内置精简并去重的 Linux 基础运行环境，首次启动直接解压，无需逐个下载 Debian、Box64 等依赖。Steam 初始客户端、后续更新和游戏文件由 Steam 下载。首次安装通常耗时更长，已安装的运行环境会直接复用。依赖原始包在打包时按固定 SHA-256 校验。PABox 下载公开 GitHub 文件时统一使用 gh-proxy.com 加速并与 GitHub 直连测速，支持换源和断点续传。Steam 初始安装包会在 Valve 的下载线路中测速选线，支持断点续传。容器内的 Steam 客户端更新也通过 PABox 的加速服务选择 Valve 线路。
+APK 内置精简并去重的 Linux 基础运行环境，首次启动直接解压，无需逐个下载 Debian、Box64 等依赖。Steam 初始客户端在构建时自动下载并内置，首次启动直接解压；后续更新和游戏文件由 Steam 下载。首次安装通常耗时更长，已安装的运行环境会直接复用。依赖原始包在打包时按固定 SHA-256 校验。PABox 下载公开 GitHub 文件时统一使用 gh-proxy.com 加速并与 GitHub 直连测速，支持换源和断点续传。Steam 初始安装包会在 Valve 的下载线路中测速选线，支持断点续传。容器内的 Steam 客户端更新也通过 PABox 的加速服务选择 Valve 线路。
 
 ## 创意工坊与操作
 
@@ -28,7 +28,7 @@ PABox 会在启动时为匹配的 Steam Linux 版生成并应用补丁。建造�
 
 ## 更新内置运行环境
 
-基础依赖清单位于 `app/src/main/assets/steam-runtime-1.json`。修改清单后，运行 `python tools/steam-graphics/pack-runtime.py` 重新生成 `steam-runtime-base` 和对应版权说明，再构建 APK。需要 Python 3.14，较旧版本可安装 `zstandard`；可用 `--cache <目录>` 复用原始依赖包，`--level` 调整 zstd 压缩级别（默认 19）。生成的压缩分片随项目保存，普通构建及 GitHub Actions 无需重新下载 Linux 依赖。
+基础依赖清单位于 `app/src/main/assets/steam-runtime-1.json`。修改清单后，运行 `python tools/steam-graphics/pack-runtime.py` 重新生成 `steam-runtime-base` 和对应版权说明，再构建 APK。需要 Python 3.14，较旧版本可安装 `zstandard`；可用 `--cache <目录>` 复用原始依赖包，`--level` 调整 zstd 压缩级别（默认 19）。基础依赖的压缩分片随项目保存。Steam 初始客户端由 Gradle 的 `prepareSteamClient` 任务按清单中的 URL、大小和 SHA-256 自动下载到 `.gradle/steam-client`，再作为生成资源打包，修改版本清单后会自动刷新。缓存存在时可离线构建；首次构建需要联网。GitHub Actions 同样自动准备并缓存客户端。
 
 ## 许可证
 

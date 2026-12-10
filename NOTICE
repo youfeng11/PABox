@@ -64,8 +64,8 @@ archive SHA-256 values, removes unused package contents and shares identical
 libraries through symbolic links. Original package URLs, checksums, Debian
 control metadata and copyright notices are under
 app/src/main/assets/licenses/debian-runtime/. The tgcompat notices are under
-app/src/main/assets/licenses/steam-linux-runtime/. Steam client archives remain
-separate downloads from Valve.
+app/src/main/assets/licenses/steam-linux-runtime/. The initial Steam client archive is fetched unmodified from Valve during the
+APK build; its URL and checksum are pinned in the same runtime manifest.
 
 Box64                   MIT License          Copyright (c) 2020 ptitSeb
                         The Linux build is provided by Debian's arm64 Box64 package.

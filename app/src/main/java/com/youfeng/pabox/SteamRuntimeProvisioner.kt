@@ -160,7 +160,7 @@ object SteamRuntimeProvisioner {
             }
             // The checkpoint now counts only packages that still need an online download.
             val installationKey = "$manifestKey-base-v1".takeUnless { existing }
-            val installed = preparePackages(online, downloads, stage, useDebianMirror, cancelled, progress, installationKey)
+            val installed = preparePackages(context, online, downloads, stage, useDebianMirror, cancelled, progress, installationKey)
 
             checkCancelled(cancelled)
             if (!existing) {
@@ -264,6 +264,7 @@ object SteamRuntimeProvisioner {
     }
 
     private fun preparePackages(
+        context: Context,
         packages: List<JSONObject>,
         downloads: Path,
         stage: Path,
@@ -298,7 +299,7 @@ object SteamRuntimeProvisioner {
                 if (next >= downloadOrder.size) return
                 val index = downloadOrder[next++]
                 pending[index] = transfers.submit(Callable {
-                    download(packages[index], downloads, useDebianMirror, cancelled, advance)
+                    download(context, packages[index], downloads, useDebianMirror, cancelled, advance)
                 })
             }
             repeat(DOWNLOAD_WORKERS * 2) { scheduleDownload() }
@@ -330,6 +331,7 @@ object SteamRuntimeProvisioner {
     }
 
     private fun download(
+        context: Context,
         entry: JSONObject,
         cache: Path,
         useDebianMirror: Boolean,
@@ -342,6 +344,40 @@ object SteamRuntimeProvisioner {
         if (Files.isRegularFile(archive) && Files.size(archive) == size && digest(archive) == hash) {
             progress.update(size, 0)
             return archive
+        }
+
+        if (entry.getString("format") == "valve-zip") {
+            val name = "steam-client/$hash.zip.part"
+            val bundled = try {
+                context.assets.open(name)
+            } catch (_: java.io.FileNotFoundException) {
+                null
+            }
+            if (bundled != null) {
+                val temporary = Files.createTempFile(cache, hash, ".part")
+                try {
+                    bundled.use { source ->
+                        Files.newOutputStream(temporary).use { output ->
+                            val bytes = ByteArray(64 * 1024)
+                            while (true) {
+                                checkCancelled(cancelled)
+                                val count = source.read(bytes)
+                                if (count < 0) break
+                                output.write(bytes, 0, count)
+                                progress.update(count.toLong(), size)
+                            }
+                        }
+                    }
+                    if (Files.size(temporary) != size || digest(temporary) != hash) {
+                        throw IOException("Bundled Steam client checksum mismatch")
+                    }
+                    Files.move(temporary, archive, ATOMIC_MOVE, REPLACE_EXISTING)
+                    Log.i(TAG, "Prepared Steam client from APK")
+                    return archive
+                } finally {
+                    Files.deleteIfExists(temporary)
+                }
+            }
         }
 
         var reported = 0L

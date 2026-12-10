@@ -49,6 +49,13 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      - name: Cache Steam client archive
+        uses: actions/cache@v4
+        with:
+          path: .gradle/steam-client
+          key: steam-client-${{ hashFiles('app/src/main/assets/steam-runtime-1.json') }}
+          restore-keys: steam-client-
+
       - name: Clean
         run: ./gradlew clean
 
