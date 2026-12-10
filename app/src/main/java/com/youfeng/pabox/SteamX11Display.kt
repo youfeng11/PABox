@@ -148,20 +148,20 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : Cl
     }
 
     @Throws(IOException::class)
-    fun foregroundSteam(prioritizeDialog: Boolean = false): Boolean {
+    fun foregroundSteam(prioritizeDialog: Boolean = false, dialogTitles: Set<String> = emptySet()): Boolean {
         val ids = rootWindows()
         var desktop = 0
         for (index in (ids.limit() / Int.SIZE_BYTES - 1) downTo 0) {
             val window = ids.getInt(index * Int.SIZE_BYTES)
             if (readWindowString(window, WM_CLASS) != "steamwebhelper\u0000steam\u0000") continue
 
-            val title = readWindowString(window, WM_NAME)
+            val title = readWindowString(window, WM_NAME, Charsets.UTF_8)
             if (title == "Steam") {
                 if (desktop == 0) desktop = window
                 if (!prioritizeDialog) break
                 continue
             }
-            if (!prioritizeDialog || title.isEmpty() || !isViewable(window)) continue
+            if (!prioritizeDialog || title !in dialogTitles || !isViewable(window)) continue
             val bounds = windowBounds(window) ?: continue
             if (bounds.width < 320 || bounds.height < 180) continue
 
@@ -185,23 +185,34 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : Cl
     }
 
     @Throws(IOException::class)
-    internal fun acceptSteamAgreement(title: String, scale: Float): Boolean {
+    internal fun acceptSteamAgreement(title: String, scale: Float): Boolean =
+        acceptSteamDialog(title, scale, ::steamAgreementButton)
+
+    @Throws(IOException::class)
+    internal fun acceptSteamInstall(title: String, scale: Float): Boolean =
+        acceptSteamDialog(title, scale, ::steamInstallButton)
+
+    private fun acceptSteamDialog(
+        title: String, scale: Float,
+        findButton: (Int, Int, Float, (Int, Int) -> Int) -> SteamAgreementButton?
+    ): Boolean {
         val ids = rootWindows()
         for (index in (ids.limit() / Int.SIZE_BYTES - 1) downTo 0) {
             val window = ids.getInt(index * Int.SIZE_BYTES)
             if (readWindowString(window, WM_CLASS) != "steamwebhelper\u0000steam\u0000" || !isViewable(window)) continue
             val name = readWindowString(window, WM_NAME, Charsets.UTF_8)
             if (name.isEmpty()) continue
-            if (name != title) return false
+            if (name != title) continue
             val bounds = windowBounds(window) ?: return false
             if (bounds.x < 0 || bounds.y < 0 || bounds.x + bounds.width > width ||
                 bounds.y + bounds.height > height
             ) return false
 
+            raiseAndFocus(window)
             // Use the actual foreground pixels so a changed layout falls back to Steam's own buttons.
             val frame = captureFrame() ?: return false
             val pixels = wrap(frame)
-            val target = steamAgreementButton(bounds.width, bounds.height, scale) { x, y ->
+            val target = findButton(bounds.width, bounds.height, scale) { x, y ->
                 pixels.getInt(((bounds.y + y) * width + bounds.x + x) * 4)
             } ?: return false
             pointer(4, 1, bounds.x + target.x, bounds.y + target.y)

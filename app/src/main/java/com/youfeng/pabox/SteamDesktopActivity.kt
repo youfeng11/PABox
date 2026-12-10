@@ -722,23 +722,27 @@ class SteamDesktopActivity : AppCompatActivity() {
                 val ready = when {
                     !isResumed -> false
                     steamWindow -> (lastWorkshop && visible && lastPhase == phase) ||
-                        capture.foregroundSteam(prioritizeDialog = phase == "install-confirm")
+                        capture.foregroundSteam(
+                            prioritizeDialog = phase == "install-confirm", dialogTitles = session.installDialogTitles
+                        )
                     game -> capture.foregroundGame()
                     else -> phase == "sign-in" && (visible || capture.hasVisibleClientWindow())
                 }
                 if (ready && !workshop && phase == "install-confirm" && installConsent.get() && now >= nextAgreementCheck) {
                     nextAgreementCheck = now + 750
-                    session.pendingAgreementTitle()?.let { title ->
-                        submit { display ->
-                            if (resumed && !closed && observedPhase == "install-confirm" && installConsent.get() &&
-                                display.acceptSteamAgreement(title, steamUiScale)
-                            ) {
-                                installConsent.set(false)
+                    val agreement = session.pendingAgreementTitle()
+                    val installer = session.installDialogTitle()
+                    submit { display ->
+                        if (resumed && !closed && observedPhase == "install-confirm" && installConsent.get()) {
+                            if (agreement != null && display.acceptSteamAgreement(agreement, steamUiScale)) {
                                 Log.i(TAG, "Confirmed Prison Architect agreement from the install request")
+                            } else if (installer != null && display.acceptSteamInstall(installer, steamUiScale)) {
+                                Log.i(TAG, "Confirmed Prison Architect installation from the install request")
                             }
                         }
                     }
                 }
+                if (phase == "game") installConsent.set(false)
                 if (phase != "game") hasShownGameWindow = false
                 else if (game && ready) hasShownGameWindow = true
                 // Xvfb includes its cursor in the mapped framebuffer.

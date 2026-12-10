@@ -50,3 +50,51 @@ internal fun steamAgreementButton(
     if (cancelSamples.any { !isGrayButton(pixel(it, y - insetY)) || !isGrayButton(pixel(it, y + insetY)) }) return null
     return SteamAgreementButton(acceptX, y)
 }
+
+/** Finds the install/cancel footer without depending on the dialog's clipped desktop height. */
+internal fun steamInstallButton(
+    width: Int, height: Int, scale: Float, pixel: (x: Int, y: Int) -> Int
+): SteamAgreementButton? {
+    if (scale !in 0.75f..4f || width < 400 * scale || height < 290 * scale) return null
+    fun blue(rgb: Int): Boolean {
+        val b = rgb and 255
+        val g = (rgb ushr 8) and 255
+        val r = (rgb ushr 16) and 255
+        return b >= 140 && b - g >= 35 && g - r >= 30
+    }
+    fun gray(rgb: Int): Boolean {
+        val b = rgb and 255
+        val g = (rgb ushr 8) and 255
+        val r = (rgb ushr 16) and 255
+        val lightest = maxOf(r, g, b)
+        return lightest in 60..155 && lightest - minOf(r, g, b) <= 45
+    }
+    val minimum = (80 * scale).roundToInt()
+    val inset = (4 * scale).roundToInt().coerceAtLeast(2)
+    val top = (height - 120 * scale).roundToInt().coerceAtLeast(height / 2)
+    for (y in height - 1 downTo top step inset) {
+        var x = 0
+        while (x < width * 3 / 4) {
+            if (!blue(pixel(x, y))) { x++; continue }
+            val left = x
+            while (x < width && blue(pixel(x, y))) x++
+            val right = x
+            if (right - left < minimum || right >= width * 3 / 4) continue
+            // The gray Cancel button must sit beside this primary button in the same footer.
+            var cancel = right
+            while (cancel < width && cancel - right < 60 * scale && !gray(pixel(cancel, y))) cancel++
+            val cancelLeft = cancel
+            while (cancel < width && gray(pixel(cancel, y))) cancel++
+            if (cancel - cancelLeft < minimum) continue
+            val probe = left + (right - left) / 4
+            if (y < inset || !blue(pixel(probe, y - inset))) continue
+            var upper = y
+            var lower = y
+            while (upper > top && blue(pixel(probe, upper - 1))) upper--
+            while (lower + 1 < height && blue(pixel(probe, lower + 1))) lower++
+            if (lower - upper < 20 * scale) continue
+            return SteamAgreementButton((left + right) / 2, (upper + lower) / 2)
+        }
+    }
+    return null
+}

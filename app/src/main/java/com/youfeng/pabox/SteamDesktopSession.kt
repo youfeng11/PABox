@@ -47,7 +47,10 @@ class SteamDesktopSession private constructor(
     private lateinit var installProgress: SteamInstallProgress
     private var cloudStart = 0L
     private var steamLanguage = "english"
-    private val steamAgreementTitle by lazy(::readSteamAgreementTitle)
+    private val steamAgreementTitle by lazy { readSteamDialogTitle("EulaDialog_Header") }
+    private val steamInstallTitle by lazy { readSteamDialogTitle("Installer_Install") }
+    internal fun installDialogTitle(): String? = steamInstallTitle
+    internal val installDialogTitles by lazy { setOfNotNull(steamAgreementTitle, steamInstallTitle) }
     @Volatile private var touchState: GameTouchState? = null
 
     private fun isCancelled() = stopped || cancelled.asBoolean
@@ -201,10 +204,11 @@ class SteamDesktopSession private constructor(
         }
     }
 
-    private fun readSteamAgreementTitle(): String? {
+    private fun readSteamDialogTitle(token: String): String? {
         return try {
             val path = runtimeDirectory.resolve("profile/Steam/steamui/localization/steamui_$steamLanguage-json.js")
-            val quoted = EULA_TITLE.find(path.toFile().readText())?.groupValues?.get(1) ?: return null
+            val title = Regex("\"${Regex.escape(token)}\"\\s*:\\s*(\"(?:\\\\.|[^\"\\\\])*\")")
+            val quoted = title.find(path.toFile().readText())?.groupValues?.get(1) ?: return null
             JSONArray("[$quoted]").getString(0)
         } catch (_: IOException) {
             null
@@ -319,7 +323,6 @@ class SteamDesktopSession private constructor(
 
     companion object {
         private const val TAG = "SteamDesktop"
-        private val EULA_TITLE = Regex(""""EulaDialog_Header"\s*:\s*("(?:\\.|[^"\\])*")""")
         private val STEAM_SHUTDOWN = "steam -shutdown\n".toByteArray(Charsets.US_ASCII)
 
         @JvmStatic
