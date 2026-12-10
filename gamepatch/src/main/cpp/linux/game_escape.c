@@ -224,16 +224,29 @@ static int selected_action(unsigned char *interface, unsigned char *world, _Bool
     *(uint64_t *)(interface + 0xb0) = object;
     return result;
 }
-void observe_escape_input(const void *event) {
-    const unsigned char *bytes = event;
+void observe_escape_input(void *event, unsigned char *interface, unsigned char *world) {
+    unsigned char *bytes = event;
     if (state && *(const uint32_t *)event == 0x300 && *(const int32_t *)(bytes + 20) == 27) {
         reset_target();
         __atomic_store_n(&state->escape_enabled, 0, __ATOMIC_RELAXED);
         __atomic_store_n(&state->pending_escape, 0, __ATOMIC_RELAXED);
         __atomic_store_n(&state->escape_feedback, 0, __ATOMIC_RELEASE);
     }
-    if (state && *(const uint32_t *)event == 0x401 && bytes[16] == 3 && aimed &&
-        __atomic_load_n(&state->escape_enabled, __ATOMIC_RELAXED)) pending_right_click = 1;
+    const uint32_t type = *(const uint32_t *)event;
+    if ((type != 0x401 && type != 0x402) || (bytes[16] != 1 && bytes[16] != 3) ||
+        !interface || !ready(world) || selected_world != world || !aimed ||
+        !__atomic_load_n(&state->escape_enabled, __ATOMIC_RELAXED)) return;
+    // X11 button coordinates were sampled before delivery. Resolve the locked object now,
+    // before the game handles this event, so a moving target cannot pull the attack backwards.
+    update_target(interface, world);
+    int x, y;
+    if (aimed && screen_point(interface, &x, &y)) {
+        const float sx = *(float *)(*window + WINDOW_SCALE_X), sy = *(float *)(*window + WINDOW_SCALE_Y);
+        set_mouse(x, y);
+        *(int32_t *)(bytes + 20) = sx > 0 ? (int)(x / sx + 0.5f) : x;
+        *(int32_t *)(bytes + 24) = sy > 0 ? (int)(y / sy + 0.5f) : y;
+    }
+    if (type == 0x401 && bytes[16] == 3 && aimed) pending_right_click = 1;
 }
 static int emit_button(void *event, _Bool down) {
     const float sx = *(float *)(*window + WINDOW_SCALE_X), sy = *(float *)(*window + WINDOW_SCALE_Y);
@@ -319,6 +332,12 @@ void finish_escape_frame(unsigned char *interface, unsigned char *world) {
             controls_checked_at = now;
         }
         const _Bool enabled = __atomic_load_n(&state->escape_enabled, __ATOMIC_RELAXED);
+        // Simulation and camera tracking can move after SDL event polling. Publish the
+        // target's current position with the frame, rather than its input-phase position.
+        if (enabled && aimed) {
+            if (selected_world == world) update_target(interface, world);
+            else { reset_target(); selected_world = world; }
+        }
         if (enabled && (!checked_at || now - checked_at >= 100)) {
             action = selected_action(interface, world, 0);
             checked_at = now;

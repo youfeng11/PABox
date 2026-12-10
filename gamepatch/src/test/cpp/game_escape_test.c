@@ -131,6 +131,48 @@ int run_game_escape_tests(void) {
     controls_checked_at = 0;
     finish_escape_frame(interface_bytes, world_bytes);
     if (shared.escape_feedback & ((uint64_t)96 << 40)) return 15;
+
+    setup(); select(0);
+    *(float *)(window_bytes + WINDOW_SCALE_X) = 2.0f;
+    *(float *)(window_bytes + WINDOW_SCALE_Y) = 4.0f;
+    *(Position *)(objects[0] + OBJECT_POSITION) = (Position){14.5f, 12.0f};
+    uint64_t aligned_event[8] = {0};
+    unsigned char *button = (unsigned char *)aligned_event;
+    *(uint32_t *)button = 0x401; button[16] = 1;
+    *(int32_t *)(button + 20) = 5; *(int32_t *)(button + 24) = 7;
+    observe_escape_input(button, interface_bytes, world_bytes);
+    if (*(int32_t *)(button + 20) != 145 || *(int32_t *)(button + 24) != 60) return 16;
+    if (*(int *)(input_bytes + MOUSE_X) != 290 || *(int *)(input_bytes + MOUSE_Y) != 240) return 17;
+    if (selected_id != 101 || queries || context_clicks) return 18;
+
+    // A delayed button release must not move the mouse back to the previous attack point.
+    *(Position *)(objects[0] + OBJECT_POSITION) = (Position){12.0f, 10.0f};
+    *(uint32_t *)button = 0x402;
+    observe_escape_input(button, interface_bytes, world_bytes);
+    if (*(int32_t *)(button + 20) != 120 || *(int32_t *)(button + 24) != 50) return 19;
+
+    // Right-click keeps the native action path, using the same live target.
+    *(uint32_t *)button = 0x401; button[16] = 3;
+    observe_escape_input(button, interface_bytes, world_bytes);
+    if (!pending_right_click || context_clicks) return 20;
+    poll_escape(event, interface_bytes, world_bytes);
+    if (pending_right_click || context_clicks != 1) return 21;
+
+    // Simulation can advance after input polling; publish the position drawn by this frame.
+    *(Position *)(objects[0] + OBJECT_POSITION) = (Position){15.0f, 11.0f};
+    finish_escape_frame(interface_bytes, world_bytes);
+    if (((shared.escape_feedback >> 16) & 65535) != 300 ||
+        (shared.escape_feedback & 65535) != 220) return 22;
+    if (queries) return 23; /* Tracking a living target never rescans the world. */
+
+    shared.escape_enabled = 0;
+    *(int32_t *)(button + 20) = 5; *(int32_t *)(button + 24) = 7;
+    observe_escape_input(button, interface_bytes, world_bytes);
+    if (*(int32_t *)(button + 20) != 5 || *(int32_t *)(button + 24) != 7) return 24;
+    shared.escape_enabled = 1;
+    world_bytes[ESCAPE_MODE + 0x1da] = 1;
+    observe_escape_input(button, interface_bytes, world_bytes);
+    if (*(int32_t *)(button + 20) != 5 || *(int32_t *)(button + 24) != 7) return 25;
     return 0;
 }
 #if defined(_WIN32)

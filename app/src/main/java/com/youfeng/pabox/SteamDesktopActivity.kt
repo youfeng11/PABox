@@ -112,6 +112,15 @@ class SteamDesktopActivity : AppCompatActivity() {
     private val gameFrames = AtomicInteger()
     private var lastFpsSample = 0L
     private val refreshFps = Runnable(::sampleFps)
+    private val refreshEscapeFeedback = object : Runnable {
+        override fun run() {
+            controlOverlay.removeCallbacks(this)
+            if (closed || !resumed || !gameVisible || workshopOpen || !desktopUi.isDesktop ||
+                !touchAdaptation || !controlOverlay.inEscapeMode) return
+            controlOverlay.setEscapeFeedback(runtimeSession?.escapeState()?.escapeFeedback ?: 0L)
+            controlOverlay.postOnAnimation(this)
+        }
+    }
     private val launcherBack = object : OnBackPressedCallback(true) {
         override fun handleOnBackPressed() = returnToLauncher()
     }
@@ -393,6 +402,7 @@ class SteamDesktopActivity : AppCompatActivity() {
             }
             keyboardHolds.clear()
         }
+        refreshEscapeFeedback.run()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =
@@ -676,7 +686,6 @@ class SteamDesktopActivity : AppCompatActivity() {
         var lastPhase = ""
         var lastWorkshop = false
         var lastCharacterMode = 0
-        var lastEscapeFeedback = 0L
         var lastCanConfirmPlacement = false
         var lastCanRotate = false
         var waitingForInstall = mode.runsGame() && !session.libraryReady
@@ -744,13 +753,8 @@ class SteamDesktopActivity : AppCompatActivity() {
                         (controlOverlay.parent as? GameTouchLayout)?.cancelTouches()
                         desktop.cancelInput()
                         controlOverlay.setAvatarMode(inCharacterMode)
+                        refreshEscapeFeedback.run()
                     }
-                }
-                val escapeFeedback = if (adaptedGame && inCharacterMode == 1)
-                    session.escapeState()?.escapeFeedback ?: 0L else 0L
-                if (escapeFeedback != lastEscapeFeedback) {
-                    lastEscapeFeedback = escapeFeedback
-                    runOnUiThread { controlOverlay.setEscapeFeedback(escapeFeedback) }
                 }
                 val steamWindow = (workshop && (phase == "workshop" || phase == "game")) ||
                     (waitingForInstall && phase == "install-confirm")
@@ -1044,6 +1048,7 @@ class SteamDesktopActivity : AppCompatActivity() {
     override fun onDestroy() {
         if (activeDesktop?.get() === this) activeDesktop = null
         closed = true
+        controlOverlay.removeCallbacks(refreshEscapeFeedback)
         DownloadKeepAliveService.stop(this, downloadServiceSession)
         if (::startup.isInitialized) startup.hide()
         input = null

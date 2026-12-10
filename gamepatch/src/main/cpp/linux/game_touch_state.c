@@ -199,7 +199,11 @@ int SDL_PollEvent(void *event) {
     const int result = upstream_poll ? upstream_poll(event) : 0;
     if (result) {
         observe_placement_input(event);
-        observe_escape_input(event);
+        if (touch_state) {
+            unsigned char *app = *game_app;
+            observe_escape_input(event, app ? app + APP_INTERFACE : NULL,
+                                 app ? *(unsigned char **)(app + APP_WORLD) : NULL);
+        }
     }
     if (!result && event && touch_state) {
         // Drain touch updates before the game renders the next frame.
