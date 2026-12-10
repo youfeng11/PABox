@@ -82,6 +82,7 @@ abstract class BuildLinuxGameTouch : DefaultTask() {
                 "-I", sources.dir("shared").asFile, "-o", output,
                 sources.file("linux/game_touch_state.c").asFile,
                 sources.file("linux/game_placement.c").asFile,
+                sources.file("linux/game_escape.c").asFile,
             )
         }
     }

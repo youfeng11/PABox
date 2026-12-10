@@ -2,6 +2,9 @@ package com.youfeng.pabox.gamepatch
 
 /** Command values and units shared with game_touch_wire.h. */
 object GameTouchProtocol {
+    const val AVATAR_NONE = 0
+    const val AVATAR_ESCAPE = 1
+    const val AVATAR_WARDEN = 2
     const val TOUCH_ZOOM_LOG_UNITS = 1 shl 20
     const val TOUCH_PAN_SUBPIXELS = 256
     const val PLACE_TAP = 1
@@ -17,4 +20,5 @@ object GameTouchProtocol {
     const val PLACE_AREA_REMOVAL = 128
     const val DRAG_BUILD = 1
     const val DRAG_CAMERA = 2
+    const val DRAG_ESCAPE = 4
 }

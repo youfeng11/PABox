@@ -18,6 +18,9 @@ class ControlElementDescription {
     @JvmField var bindings: Array<String?>? = emptyArray()
     @JvmField var isToggle = false
     @JvmField var sensitivity = 2f
+    @JvmField var floating = false
+    @JvmField var sprint = false
+    @JvmField var repeat = false
 
     companion object {
         @JvmStatic

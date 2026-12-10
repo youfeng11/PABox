@@ -19,6 +19,8 @@ enum class Binding(
     // colonist, name a save). Handled by the controls overlay.
     TOGGLE_KEYBOARD(Kind.SPECIAL, 0, 0, null, "Show/hide keyboard"),
     CONFIRM_PLACEMENT(Kind.SPECIAL, 0, 0, null, "Place"),
+    CYCLE_ESCAPE_TARGET(Kind.SPECIAL, 0, 0, null, "Next target"),
+    END_ESCAPE_FIGHT(Kind.SPECIAL, 0, 0, null, "Surrender / end fight"),
 
     // --- Mouse buttons (injected at the on-screen cursor) ---
     MOUSE_LEFT(Kind.MOUSE, 1, 0, null, "Left click"),

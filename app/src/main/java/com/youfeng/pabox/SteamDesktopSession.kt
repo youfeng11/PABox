@@ -81,7 +81,9 @@ class SteamDesktopSession private constructor(
         Files.createFile(directory.resolve("game-ready"))
     }
 
-    fun characterMode(): Boolean = touchState?.characterMode == true
+    fun avatarMode(): Int = touchState?.avatarMode ?: 0
+
+    internal fun escapeState(): GameTouchState? = touchState?.takeIf { it.supportsEscapeTarget }
 
     internal fun zoomState(): GameTouchState? = touchState?.takeIf { it.supportsZoom }
 

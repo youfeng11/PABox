@@ -16,6 +16,11 @@ class WasdStickElement(view: InputControlsView, description: ControlElementDescr
     }
     private val pressed = BooleanArray(directions.size)
     private var pointerId = -1
+    private val floating = description.floating
+    private val sprint = description.sprint
+    private var sprintPressed = false
+    private var anchorX = 0f
+    private var anchorY = 0f
     private var knobX = 0f
     private var knobY = 0f
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -27,7 +32,7 @@ class WasdStickElement(view: InputControlsView, description: ControlElementDescr
     override fun isPointOver(x: Float, y: Float): Boolean {
         val dx = x - centerX()
         val dy = y - centerY()
-        val radius = maxOf(outerRadius(), dp(MIN_TOUCH_RADIUS_DP))
+        val radius = maxOf(outerRadius() + if (floating) dp(20f) else 0f, dp(MIN_TOUCH_RADIUS_DP))
         return dx * dx + dy * dy <= radius * radius
     }
 
@@ -39,6 +44,8 @@ class WasdStickElement(view: InputControlsView, description: ControlElementDescr
                 val y = event.getY(index)
                 if (!isPointOver(x, y) || (pointerId >= 0 && event.findPointerIndex(pointerId) >= 0)) return false
                 pointerId = event.getPointerId(index)
+                anchorX = if (floating) x else centerX()
+                anchorY = if (floating) y else centerY()
                 update(x, y)
                 view.invalidate()
                 return true
@@ -64,10 +71,11 @@ class WasdStickElement(view: InputControlsView, description: ControlElementDescr
     }
 
     private fun update(x: Float, y: Float) {
-        var dx = x - centerX()
-        var dy = y - centerY()
+        var dx = x - anchorX
+        var dy = y - anchorY
         val maximum = outerRadius() - knobRadius()
         val length = sqrt(dx * dx + dy * dy)
+        if (sprint) setSprint(length >= outerRadius() * if (sprintPressed) 0.8f else 1.05f)
         if (length > maximum && length > 0.001f) {
             val multiplier = maximum / length
             dx *= multiplier
@@ -77,10 +85,11 @@ class WasdStickElement(view: InputControlsView, description: ControlElementDescr
         knobY = dy
         val nx = if (maximum > 0) dx / maximum else 0f
         val ny = if (maximum > 0) dy / maximum else 0f
-        updateDirection(0, ny < -DEAD_ZONE)
-        updateDirection(1, nx > DEAD_ZONE)
-        updateDirection(2, ny > DEAD_ZONE)
-        updateDirection(3, nx < -DEAD_ZONE)
+        fun threshold(index: Int) = if (floating && pressed[index]) 0.20f else DEAD_ZONE
+        updateDirection(0, ny < -threshold(0))
+        updateDirection(1, nx > threshold(1))
+        updateDirection(2, ny > threshold(2))
+        updateDirection(3, nx < -threshold(3))
     }
 
     private fun updateDirection(index: Int, down: Boolean) {
@@ -89,7 +98,14 @@ class WasdStickElement(view: InputControlsView, description: ControlElementDescr
         view.inject(directions[index], down)
     }
 
+    private fun setSprint(pressed: Boolean) {
+        if (sprintPressed == pressed) return
+        sprintPressed = pressed
+        view.inject(Binding.KEY_LSHIFT, pressed)
+    }
+
     override fun reset() {
+        setSprint(false)
         for (index in directions.indices) updateDirection(index, false)
         pointerId = -1
         knobX = 0f
@@ -97,10 +113,14 @@ class WasdStickElement(view: InputControlsView, description: ControlElementDescr
     }
 
     override fun draw(canvas: Canvas) {
-        val cx = centerX()
-        val cy = centerY()
+        val cx = if (floating && pointerId >= 0) anchorX else centerX()
+        val cy = if (floating && pointerId >= 0) anchorY else centerY()
         fill.color = 0x00FFFFFF or ((alpha * 0.20f).toInt() shl 24)
-        stroke.color = if (highlighted) view.selectionColor else 0x00FFFFFF or (minOf(255, alpha + 30) shl 24)
+        stroke.color = when {
+            highlighted -> view.selectionColor
+            sprintPressed -> 0xff80ccff.toInt()
+            else -> 0x00FFFFFF or (minOf(255, alpha + 30) shl 24)
+        }
         stroke.strokeWidth = dp(if (highlighted) 3f else 2f)
         canvas.drawCircle(cx, cy, outerRadius(), fill)
         canvas.drawCircle(cx, cy, outerRadius(), stroke)
@@ -110,6 +130,8 @@ class WasdStickElement(view: InputControlsView, description: ControlElementDescr
 
     override fun describe() = baseDescribe(ControlElementDescription().also { description ->
         description.type = "WASD_STICK"
+        description.floating = floating
+        description.sprint = sprint
         description.bindings = Array(directions.size) { directions[it].name }
     })
 

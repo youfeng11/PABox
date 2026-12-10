@@ -39,6 +39,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.DRAG_BUILD
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.DRAG_CAMERA
+import com.youfeng.pabox.gamepatch.GameTouchProtocol.DRAG_ESCAPE
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.PLACE_AREA_PREVIEW
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.PLACE_AREA_REMOVAL
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.PLACE_ARMED
@@ -50,6 +51,7 @@ import com.youfeng.pabox.gamepatch.GameTouchProtocol.PLACE_TAP
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.PLACE_TOOLBAR
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.TOUCH_PAN_SUBPIXELS
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.TOUCH_ZOOM_LOG_UNITS
+import com.youfeng.pabox.input.GameTouchLayout
 import com.youfeng.pabox.input.Binding
 import com.youfeng.pabox.input.GamepadHandler
 import com.youfeng.pabox.input.GamepadMapping
@@ -144,7 +146,7 @@ class SteamDesktopActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes = window.attributes.apply { preferredRefreshRate = FrameRateLimit.DEFAULT.fps.toFloat() }
 
-        val contents = FrameLayout(this).apply {
+        val contents = GameTouchLayout(this).apply {
             setBackgroundColor(getColor(R.color.pabox_desktop_background))
             isMotionEventSplittingEnabled = true
         }
@@ -181,16 +183,38 @@ class SteamDesktopActivity : AppCompatActivity() {
             visibility = View.GONE
             setInputSink(object : InputControlsView.InputSink {
                 override fun move(x: Int, y: Int) = movePointer(x, y)
-                override fun binding(binding: Binding, pressed: Boolean, x: Int, y: Int) =
-                    holdBinding(binding, pressed, x, y)
-                override fun tap(binding: Binding, x: Int, y: Int) = tapBinding(binding, x, y)
+                override fun binding(binding: Binding, pressed: Boolean, x: Int, y: Int) {
+                    val target = escapeActionTarget()
+                    holdBinding(binding, pressed, target?.x ?: x, target?.y ?: y)
+                }
+                override fun tap(binding: Binding, x: Int, y: Int) {
+                    val target = escapeActionTarget()
+                    tapBinding(binding, target?.x ?: x, target?.y ?: y)
+                }
                 override fun toggleKeyboard() = toggleGameKeyboard()
                 override fun confirmPlacement() {
                     if (touchAdaptation) requestPlacement(PLACE_CONFIRM, PLACE_CAN_CONFIRM)
                 }
+                override fun cycleEscapeTarget() {
+                    if (touchAdaptation && controlOverlay.inEscapeMode) runtimeSession?.escapeState()?.cycleEscapeTarget()
+                }
+                override fun endEscapeFight() {
+                    val state = runtimeSession?.escapeState() ?: return
+                    if (!touchAdaptation || !controlOverlay.inEscapeMode ||
+                        state.escapeFeedback.let(EscapeContext::decode)?.canEndFight != true) return
+                    (controlOverlay.parent as? GameTouchLayout)?.cancelTouches()
+                    desktop.cancelInput()
+                    state.clearEscapeTarget()
+                    controlOverlay.setEscapeFeedback(0L)
+                    tapBinding(Binding.KEY_SPACE, -1, -1)
+                }
             })
         }
         contents.addView(controlOverlay, fillParent())
+        contents.routeControls(controlOverlay, desktop) {
+            gameVisible && touchAdaptation && controlOverlay.inEscapeMode &&
+                controlOverlay.visibility == View.VISIBLE && !controlOverlay.isEditMode()
+        }
         gamepad = GamepadHandler(this, controlOverlay)
         startup = SteamStartupStatus(this, desktopUi::setStatus, mode.runsGame())
         startup.show(SteamStartupStatus.Stage.RUNTIME, R.string.steam_desktop_starting)
@@ -346,6 +370,7 @@ class SteamDesktopActivity : AppCompatActivity() {
     private fun refreshGameInput() {
         if (!::gamepad.isInitialized) return
         val nativePage = desktopUi.isDesktop
+        if (!touchAdaptation || !gameVisible || workshopOpen) runtimeSession?.escapeState()?.clearEscapeTarget()
         launcherBack.isEnabled = nativePage
         gameBack.isEnabled = nativePage && gameVisible
         workshopBackCallback.isEnabled = nativePage && workshopOpen
@@ -650,7 +675,8 @@ class SteamDesktopActivity : AppCompatActivity() {
         var hasShownGameWindow = false
         var lastPhase = ""
         var lastWorkshop = false
-        var lastCharacterMode = false
+        var lastCharacterMode = 0
+        var lastEscapeFeedback = 0L
         var lastCanConfirmPlacement = false
         var lastCanRotate = false
         var waitingForInstall = mode.runsGame() && !session.libraryReady
@@ -711,10 +737,20 @@ class SteamDesktopActivity : AppCompatActivity() {
                     lastCanRotate = canRotate
                     runOnUiThread { controlOverlay.setRotationVisible(canRotate) }
                 }
-                val inCharacterMode = adaptedGame && session.characterMode()
+                val inCharacterMode = if (adaptedGame) session.avatarMode() else 0
                 if (inCharacterMode != lastCharacterMode) {
                     lastCharacterMode = inCharacterMode
-                    runOnUiThread { controlOverlay.setCharacterMode(inCharacterMode) }
+                    runOnUiThread {
+                        (controlOverlay.parent as? GameTouchLayout)?.cancelTouches()
+                        desktop.cancelInput()
+                        controlOverlay.setAvatarMode(inCharacterMode)
+                    }
+                }
+                val escapeFeedback = if (adaptedGame && inCharacterMode == 1)
+                    session.escapeState()?.escapeFeedback ?: 0L else 0L
+                if (escapeFeedback != lastEscapeFeedback) {
+                    lastEscapeFeedback = escapeFeedback
+                    runOnUiThread { controlOverlay.setEscapeFeedback(escapeFeedback) }
                 }
                 val steamWindow = (workshop && (phase == "workshop" || phase == "game")) ||
                     (waitingForInstall && phase == "install-confirm")
@@ -925,9 +961,19 @@ class SteamDesktopActivity : AppCompatActivity() {
         }
     }
 
+    private fun escapeActionTarget(): EscapeContext? =
+        if (touchAdaptation && controlOverlay.inEscapeMode)
+            runtimeSession?.escapeState()?.escapeFeedback?.let(EscapeContext::decode)?.takeIf { it.hasPoint }
+        else null
+
     private fun movePointer(x: Int, y: Int) = submit { it.pointer(0, 0, x, y) }
 
     private fun holdBinding(binding: Binding, pressed: Boolean, x: Int, y: Int) {
+        if (pressed && binding == Binding.KEY_ESCAPE && controlOverlay.inCharacterMode) {
+            runtimeSession?.escapeState()?.clearEscapeTarget()
+            controlOverlay.setEscapeFeedback(0L)
+            controlOverlay.resetAll()
+        }
         if (binding.kind == Binding.Kind.SCROLL) {
             if (pressed) submit { it.scroll(binding.code, x, y) }
             return
@@ -1045,6 +1091,19 @@ class SteamDesktopActivity : AppCompatActivity() {
         }).apply { setIsLongpressEnabled(false) }
 
         private val touchActions = object : SteamTouchControls.Actions {
+            override fun canSelectTargets(): Boolean =
+                controlOverlay.inEscapeMode && runtimeSession?.escapeState() != null
+            private fun targetRadius(): Int =
+                (gameX(bounds.left + 24 * resources.displayMetrics.density) - gameX(bounds.left)).coerceIn(1, 255)
+            override fun selectTarget(x: Float, y: Float, context: Boolean): Boolean {
+                if (!controlOverlay.inEscapeMode) return false
+                val state = runtimeSession?.escapeState() ?: return false
+                state.queueEscapeTarget(gameX(x), gameY(y), targetRadius(), context)
+                return true
+            }
+            override fun dragTarget(gesture: Int, x: Float, y: Float, endX: Float, endY: Float, dx: Float, dy: Float) {
+                queueGameDrag(gesture, x, y, endX, endY, dx, dy, DRAG_ESCAPE or (targetRadius() shl 8))
+            }
             override fun inCharacterMode(): Boolean = controlOverlay.inCharacterMode
             override fun canPanDirectly(): Boolean = runtimeSession?.panState() != null
             override fun placementActive(): Boolean =
@@ -1061,6 +1120,7 @@ class SteamDesktopActivity : AppCompatActivity() {
                 holdBinding(binding, pressed, gameX(x), gameY(y))
 
             override fun tap(binding: Binding, x: Float, y: Float) {
+                if (controlOverlay.inEscapeMode) controlOverlay.moveCursorTo(x, y, showCursor = false)
                 val tapX = gameX(x)
                 val tapY = gameY(y)
                 if (!touchAdaptation || binding != Binding.MOUSE_LEFT || !controlOverlay.hasPlacementButton() ||
@@ -1280,6 +1340,7 @@ class SteamDesktopActivity : AppCompatActivity() {
         }
 
         private fun updateMouse(event: MotionEvent) {
+            runtimeSession?.escapeState()?.clearEscapeTarget()
             val action = event.actionMasked
             if (action == MotionEvent.ACTION_HOVER_EXIT) return
             val cancelled = action == MotionEvent.ACTION_CANCEL

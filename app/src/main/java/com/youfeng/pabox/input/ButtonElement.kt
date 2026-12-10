@@ -17,9 +17,10 @@ class ButtonElement(view: InputControlsView, description: ControlElementDescript
     private val placementLabel by lazy { view.context.getString(R.string.steam_place_object) }
     private var icon = description.icon?.takeIf { it.isNotEmpty() }
     var text: String?
-        get() = label
+        get() = displayLabel()
         set(value) {
             val next = value.orEmpty()
+            if (next == displayLabel()) return
             if (next != label) icon = null
             label = next
         }
@@ -35,6 +36,14 @@ class ButtonElement(view: InputControlsView, description: ControlElementDescript
         }
 
     private var pointerId = -1
+    private val repeating = description.repeat
+    private val repeatPress = object : Runnable {
+        override fun run() {
+            if (pointerId < 0 || !repeating) return
+            view.tapCursor(binding)
+            view.postDelayed(this, 180)
+        }
+    }
     private var toggledOn = false
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -73,7 +82,9 @@ class ButtonElement(view: InputControlsView, description: ControlElementDescript
                 if (pointerId >= 0 || !isPointOver(event.getX(index), event.getY(index))) return false
                 pointerId = id
                 view.maybeHaptic()
-                if (isToggle) {
+                if (repeating) {
+                    repeatPress.run()
+                } else if (isToggle) {
                     toggledOn = !toggledOn
                     view.inject(binding, toggledOn)
                 } else {
@@ -103,11 +114,13 @@ class ButtonElement(view: InputControlsView, description: ControlElementDescript
 
     /** Release a stale hold and keep an intentional toggle latch across gestures. */
     override fun clearStalePointer() {
-        if (pointerId >= 0 && !isToggle) view.inject(binding, false)
+        view.removeCallbacks(repeatPress)
+        if (pointerId >= 0 && !isToggle && !repeating) view.inject(binding, false)
         pointerId = -1
     }
 
     override fun draw(canvas: Canvas) {
+        val label = displayLabel()
         val cx = centerX()
         val cy = centerY()
         val halfWidth = halfWidth()
@@ -162,13 +175,22 @@ class ButtonElement(view: InputControlsView, description: ControlElementDescript
         it.text = label
         it.icon = icon
         it.isToggle = isToggle
+        it.repeat = repeating
         it.bindings = arrayOf(binding.name)
     })
 
+    internal fun isEscapeInteraction(): Boolean = label == "@escape_interact"
+    internal fun isEscapeAttack(): Boolean = label == "@escape_attack"
+
     internal fun isRotationButton(): Boolean = binding == Binding.KEY_R && icon == "rotate_right"
 
-    private fun displayLabel(): String =
-        if (label.isEmpty() && binding == Binding.CONFIRM_PLACEMENT) placementLabel else label
+    private fun displayLabel(): String = when (label) {
+        "@escape_attack" -> view.context.getString(R.string.escape_attack)
+        "@escape_interact" -> view.escapeInteractionLabel()
+        "@escape_cycle_target" -> view.context.getString(R.string.escape_cycle_target)
+        "@escape_end_fight" -> view.escapeEndFightLabel()
+        else -> if (label.isEmpty() && binding == Binding.CONFIRM_PLACEMENT) placementLabel else label
+    }
 
     override fun editorLabel(): String = "Button: " + displayLabel().ifEmpty { binding.label }
 

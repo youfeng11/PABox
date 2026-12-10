@@ -1,4 +1,5 @@
 #include "game_placement.h"
+#include "game_escape.h"
 
 /* x86-64 Linux guest shim built by :gamepatch:buildLinuxGameTouch. */
 extern void *dlsym(void *handle, const char *symbol);
@@ -76,6 +77,7 @@ static void initialize(void) {
     camera_locked = (Predicate)dlsym(NULL, "_ZN8Campaign14IsCameraLockedEv");
     set_camera_track = (SetCameraTrack)dlsym(NULL, "_ZN9Interface14SetCameraTrackERK8ObjectId");
     initialize_placement(touch_state, screen_to_world);
+    initialize_escape(touch_state, screen_to_world);
 }
 
 static _Bool avatar_active(const unsigned char *world) {
@@ -120,6 +122,12 @@ static void apply_drags(unsigned char *interface, unsigned char *world) {
             drag.end_x = next.end_x;
             drag.end_y = next.end_y;
             read++;
+        }
+        if (drag.flags & PABOX_DRAG_ESCAPE) {
+            const _Bool begins = drag.gesture != active_drag;
+            active_drag = drag.gesture;
+            drag_escape(interface, world, &drag, begins);
+            continue;
         }
         if (drag.flags & PABOX_DRAG_CAMERA) {
             apply_pan(drag.dx, drag.dy);
@@ -189,7 +197,10 @@ int SDL_PollEvent(void *event) {
                               app ? (int *)(app + APP_CLONE_TRANSFORM) : NULL);
     }
     const int result = upstream_poll ? upstream_poll(event) : 0;
-    if (result) observe_placement_input(event);
+    if (result) {
+        observe_placement_input(event);
+        observe_escape_input(event);
+    }
     if (!result && event && touch_state) {
         // Drain touch updates before the game renders the next frame.
         unsigned char *app = *game_app;
@@ -199,6 +210,7 @@ int SDL_PollEvent(void *event) {
         if (touch_state->zoom_ready && __atomic_load_n(&touch_state->pending_zoom, __ATOMIC_RELAXED)) {
             apply_zoom(__atomic_exchange_n(&touch_state->pending_zoom, 0, __ATOMIC_ACQUIRE));
         }
+        if (poll_escape(event, interface, world)) return 1;
         const unsigned char *clone = app ? *(const unsigned char **)(app + APP_CLONE_BLUEPRINTS) : NULL;
         return poll_placement(event, interface, avatar_active(world) ? NULL : world, clone,
                               app ? (int *)(app + APP_CLONE_TRANSFORM) : NULL);
@@ -215,7 +227,11 @@ void SDL_GL_SwapWindow(void *window) {
     if (touch_state) {
         unsigned char *app = *game_app;
         unsigned char *world = app ? *(unsigned char **)(app + APP_WORLD) : NULL;
-        __atomic_store_n(&touch_state->character_mode, avatar_active(world), __ATOMIC_RELAXED);
+        const uint8_t avatar_mode = !world ? 0 :
+            world[WORLD_ESCAPE_MODE + AVATAR_MODE_ACTIVE] ? 1 :
+            world[WORLD_WARDEN_MODE + AVATAR_MODE_ACTIVE] ? 2 : 0;
+        __atomic_store_n(&touch_state->avatar_mode, avatar_mode, __ATOMIC_RELAXED);
+        __atomic_store_n(&touch_state->character_mode, avatar_mode != 0, __ATOMIC_RELAXED);
         const uint8_t camera_ready = upstream_poll && clamp_camera && camera_locked;
         const uint8_t zoom_ready = camera_ready && screen_to_world && get_limits && block_zoom;
         const uint8_t pan_ready = camera_ready && set_camera_track;
@@ -223,6 +239,7 @@ void SDL_GL_SwapWindow(void *window) {
         __atomic_store_n(&touch_state->pan_ready, pan_ready, __ATOMIC_RELAXED);
         const unsigned char *clone = app ? *(const unsigned char **)(app + APP_CLONE_BLUEPRINTS) : NULL;
         finish_placement_frame(app ? app + APP_INTERFACE : NULL, avatar_active(world) ? NULL : world, clone);
+        finish_escape_frame(app ? app + APP_INTERFACE : NULL, world);
     }
     if (upstream_swap) upstream_swap(window);
 }

@@ -20,6 +20,10 @@ import com.google.gson.reflect.TypeToken
 import com.youfeng.pabox.InstanceSettings
 import com.youfeng.pabox.LauncherPreferences
 import com.youfeng.pabox.R
+import com.youfeng.pabox.EscapeContext
+import com.youfeng.pabox.gamepatch.GameTouchProtocol.AVATAR_NONE
+import com.youfeng.pabox.gamepatch.GameTouchProtocol.AVATAR_ESCAPE
+import com.youfeng.pabox.gamepatch.GameTouchProtocol.AVATAR_WARDEN
 import kotlin.math.abs
 
 /** Routes touch to the control layout and lets the editor select and position the same elements. */
@@ -34,6 +38,8 @@ class InputControlsView @JvmOverloads constructor(
         fun tap(binding: Binding, x: Int, y: Int)
         fun toggleKeyboard()
         fun confirmPlacement()
+        fun cycleEscapeTarget() = Unit
+        fun endEscapeFight() = Unit
     }
 
     fun interface EditorListener {
@@ -60,8 +66,15 @@ class InputControlsView @JvmOverloads constructor(
     private var touchAdaptation = true
     private var showPlacementConfirm = false
     private var showRotation = false
-    var inCharacterMode = false
-        private set
+    private var avatarMode = AVATAR_NONE
+    private var escapeContext: EscapeContext? = null
+    private val targetPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = 0xff80ccff.toInt()
+        strokeWidth = 2f * density
+    }
+    val inCharacterMode: Boolean get() = avatarMode != AVATAR_NONE
+    val inEscapeMode: Boolean get() = avatarMode == AVATAR_ESCAPE
 
     private var editMode = false
     private var selectedElement: ControlElement? = null
@@ -88,6 +101,7 @@ class InputControlsView @JvmOverloads constructor(
     private val hapticEnabled: Boolean
     private val classicLayout by lazy { readLayout(CLASSIC_ASSET) }
     private val defaultLayout by lazy { readLayout(DEFAULT_ASSET) }
+    private val escapeLayout by lazy { readLayout(ESCAPE_ASSET) }
 
     init {
         isFocusable = false
@@ -145,10 +159,25 @@ class InputControlsView @JvmOverloads constructor(
 
     private fun isVisible(element: ControlElement): Boolean {
         if (controlsHidden && !isControlsToggle(element)) return false
+        if (element is ButtonElement && element.binding == Binding.END_ESCAPE_FIGHT) {
+            return touchAdaptation && inEscapeMode && escapeContext?.canEndFight == true
+        }
+        if (element is ButtonElement && element.binding == Binding.CYCLE_ESCAPE_TARGET) {
+            return touchAdaptation && inEscapeMode && escapeContext?.hasAlternatives == true
+        }
         if (isPlacementButton(element)) return touchAdaptation && showPlacementConfirm
+        if (touchAdaptation && inEscapeMode && element is ButtonElement) {
+            escapeContext?.let { state ->
+                if (element.isEscapeInteraction() && state.action == 0) return false
+                if (element.isEscapeAttack() && !state.canAttack) return false
+            }
+        }
         return !touchAdaptation || ((inCharacterMode || !isStick(element)) &&
             (showRotation || !isRotationButton(element)))
     }
+
+    internal fun isControlAt(x: Float, y: Float): Boolean =
+        elements.any { (editMode || isVisible(it)) && it.isPointOver(x, y) }
 
     private fun isPlacementButton(element: ControlElement): Boolean =
         element is ButtonElement && element.binding == Binding.CONFIRM_PLACEMENT
@@ -162,10 +191,34 @@ class InputControlsView @JvmOverloads constructor(
         invalidate()
     }
 
-    fun setCharacterMode(active: Boolean) {
-        if (inCharacterMode == active) return
-        inCharacterMode = active
-        if (!active) elements.filter(::isStick).forEach(ControlElement::reset)
+    internal fun setEscapeFeedback(packed: Long) {
+        val next = EscapeContext.decode(packed)
+        if (escapeContext == next) return
+        if (escapeContext?.action != next?.action && next?.action == 0) {
+            elements.filterIsInstance<ButtonElement>().filter { it.isEscapeInteraction() }.forEach(ControlElement::reset)
+        }
+        if (escapeContext?.canAttack != next?.canAttack && next?.canAttack == false) {
+            elements.filterIsInstance<ButtonElement>().filter { it.isEscapeAttack() }.forEach(ControlElement::reset)
+        }
+        escapeContext = next
+        invalidate()
+    }
+
+    internal fun escapeEndFightLabel(): String =
+        context.getString(if (escapeContext?.willSurrender == true) R.string.escape_surrender else R.string.escape_end_fight)
+
+    internal fun escapeInteractionLabel(): String =
+        context.getString(escapeContext?.actionLabel ?: R.string.escape_interact)
+
+    fun setCharacterMode(active: Boolean) = setAvatarMode(if (active) AVATAR_WARDEN else AVATAR_NONE)
+
+    fun setAvatarMode(mode: Int) {
+        if (avatarMode == mode) return
+        val wasEscape = inEscapeMode
+        resetAll()
+        avatarMode = mode
+        escapeContext = null
+        if (touchAdaptation && wasEscape != inEscapeMode) loadFromPrefsOrDefault()
         invalidate()
     }
 
@@ -259,6 +312,7 @@ class InputControlsView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        resetAll()
         removeCallbacks(hideIdleCursor)
         cursorVisible = false
         super.onDetachedFromWindow()
@@ -272,6 +326,11 @@ class InputControlsView @JvmOverloads constructor(
                     Binding.TOGGLE_CONTROLS -> toggleControlsHidden()
                     Binding.TOGGLE_KEYBOARD -> inputSink?.toggleKeyboard()
                     Binding.CONFIRM_PLACEMENT -> inputSink?.confirmPlacement()
+                    Binding.CYCLE_ESCAPE_TARGET -> inputSink?.cycleEscapeTarget()
+                    Binding.END_ESCAPE_FIGHT -> {
+                        resetAll()
+                        inputSink?.endEscapeFight()
+                    }
                     else -> Unit
                 }
             }
@@ -315,6 +374,19 @@ class InputControlsView @JvmOverloads constructor(
         for (element in elements) {
             if (!editMode && !isVisible(element)) continue
             element.draw(canvas)
+        }
+        if (!editMode && touchAdaptation && inEscapeMode) {
+            escapeContext?.takeIf { it.hasTarget && it.hasPoint }?.let { target ->
+                if (outputWidth > 0 && outputHeight > 0) {
+                    val x = gameLeft + target.x * gameWidth.toFloat() / outputWidth
+                    val y = gameTop + target.y * gameHeight.toFloat() / outputHeight
+                    canvas.drawCircle(x, y, 14 * density, targetPaint)
+                    canvas.drawLine(x - 19 * density, y, x - 10 * density, y, targetPaint)
+                    canvas.drawLine(x + 10 * density, y, x + 19 * density, y, targetPaint)
+                    canvas.drawLine(x, y - 19 * density, x, y - 10 * density, targetPaint)
+                    canvas.drawLine(x, y + 10 * density, x, y + 19 * density, targetPaint)
+                }
+            }
         }
         if (!editMode && cursorVisible) drawCursor(canvas)
     }
@@ -448,6 +520,26 @@ class InputControlsView @JvmOverloads constructor(
     fun loadFromPrefsOrDefault() {
         val instance = instanceName?.let(::InstanceSettings)
         touchAdaptation = instance?.usesTouchAdaptation() ?: true
+        if (touchAdaptation && inEscapeMode) {
+            val saved = (instance?.getEscapeControlsJson()
+                ?: LauncherPreferences.getSingleton()?.getEscapeControlsJson())?.let(::parse)
+            val version = instance?.getEscapeControlsVersion()
+                ?: LauncherPreferences.getSingleton()?.getEscapeControlsVersion() ?: 1
+            val additions = if (saved != null) escapeLayout.filter { description ->
+                val binding = description?.bindings?.firstOrNull()
+                val required = (version < 2 && binding == Binding.CYCLE_ESCAPE_TARGET.name) ||
+                    (version < 3 && binding == Binding.END_ESCAPE_FIGHT.name)
+                required && saved.none { it?.bindings?.firstOrNull() == binding }
+            } else emptyList()
+            if (saved != null && version < 3) {
+                saved.filterNotNull().filter { it.type == "WASD_STICK" &&
+                    it.bindings?.toList() == listOf("KEY_W", "KEY_D", "KEY_S", "KEY_A") }
+                    .forEach { it.sprint = true }
+            }
+            applyDescriptions(if (saved != null) saved + additions else escapeLayout)
+            if (saved != null && version < 3) saveToPrefs()
+            return
+        }
         if (!touchAdaptation) {
             val saved = instance?.getClassicControlsJson()?.let(::parse)
             applyDescriptions(saved?.also(::addDefaultIcons) ?: classicLayout)
@@ -496,7 +588,11 @@ class InputControlsView @JvmOverloads constructor(
         return "$label|${bindings[0]}"
     }
 
-    fun loadDefault() = applyDescriptions(if (touchAdaptation) defaultLayout else classicLayout)
+    fun loadDefault() = applyDescriptions(when {
+        !touchAdaptation -> classicLayout
+        inEscapeMode -> escapeLayout
+        else -> defaultLayout
+    })
 
     private fun readLayout(asset: String): List<ControlElementDescription?> = try {
         context.assets.open(asset).bufferedReader().use { input ->
@@ -510,6 +606,11 @@ class InputControlsView @JvmOverloads constructor(
     fun toJson(): String = GSON.toJson(elements.map(ControlElement::describe))
 
     fun saveToPrefs() {
+        if (touchAdaptation && inEscapeMode) {
+            if (instanceName != null) InstanceSettings(instanceName).setEscapeControlsJson(toJson())
+            else LauncherPreferences.getSingleton()?.setEscapeControlsJson(toJson())
+            return
+        }
         if (instanceName != null) {
             val settings = InstanceSettings(instanceName)
             if (touchAdaptation) settings.setControlsJson(toJson())
@@ -521,6 +622,7 @@ class InputControlsView @JvmOverloads constructor(
 
     companion object {
         private const val DEFAULT_ASSET = "default_controls.json"
+        private const val ESCAPE_ASSET = "escape_controls.json"
         private const val CLASSIC_ASSET = "classic_controls.json"
         private const val TAG = "PriDroid/Controls"
         private const val CURSOR_IDLE_MILLIS = 3000L

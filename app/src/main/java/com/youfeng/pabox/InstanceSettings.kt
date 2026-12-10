@@ -104,6 +104,17 @@ class InstanceSettings(instanceName: String) {
         preferences.edit().putString(prefix + "classic_controls", json).apply()
     }
 
+    internal fun getEscapeControlsJson(): String? = preferences.getString(prefix + "escape_controls", null)
+
+    internal fun getEscapeControlsVersion(): Int =
+        if (preferences.contains(prefix + "escape_controls")) preferences.getInt(prefix + "escape_controls_version", 1)
+        else global.getEscapeControlsVersion()
+
+    internal fun setEscapeControlsJson(json: String) {
+        preferences.edit().putString(prefix + "escape_controls", json)
+            .putInt(prefix + "escape_controls_version", 3).apply()
+    }
+
     fun setControlsJson(json: String) {
         val edit = preferences.edit()
         if (!preferences.contains(prefix + "classic_controls")) {

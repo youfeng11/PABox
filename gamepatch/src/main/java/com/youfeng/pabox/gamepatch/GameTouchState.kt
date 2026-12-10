@@ -13,6 +13,18 @@ import java.nio.file.StandardOpenOption.WRITE
 /** Android's view of the state shared with the Linux touch patch. */
 class GameTouchState private constructor(private val buffer: ByteBuffer) {
     val characterMode: Boolean get() = buffer.get(0) == 1.toByte()
+    val avatarMode: Int get() = when (buffer.get(4).toInt()) {
+        GameTouchProtocol.AVATAR_ESCAPE -> GameTouchProtocol.AVATAR_ESCAPE
+        GameTouchProtocol.AVATAR_WARDEN -> GameTouchProtocol.AVATAR_WARDEN
+        else -> if (characterMode) GameTouchProtocol.AVATAR_WARDEN else GameTouchProtocol.AVATAR_NONE
+    }
+    val supportsEscapeTarget: Boolean get() = buffer.get(5) == 1.toByte()
+    val escapeFeedback: Long get() = readEscapeFeedback(buffer)
+    fun queueEscapeTarget(x: Int, y: Int, radius: Int, context: Boolean) =
+        queueEscapeTarget(buffer, x, y, radius, context)
+    fun clearEscapeTarget() = clearEscapeTarget(buffer)
+    fun cycleEscapeTarget() = cycleEscapeTarget(buffer)
+
     val supportsZoom: Boolean get() = buffer.get(1) == 1.toByte()
     val supportsPan: Boolean get() = buffer.get(2) == 1.toByte()
     val areaBounds: Long get() = readTouchArea(buffer)
@@ -56,6 +68,15 @@ class GameTouchState private constructor(private val buffer: ByteBuffer) {
                 throw failure
             }
         }
+
+        @JvmStatic
+        private external fun queueEscapeTarget(buffer: ByteBuffer, x: Int, y: Int, radius: Int, context: Boolean)
+        @JvmStatic
+        private external fun readEscapeFeedback(buffer: ByteBuffer): Long
+        @JvmStatic
+        private external fun clearEscapeTarget(buffer: ByteBuffer)
+        @JvmStatic
+        private external fun cycleEscapeTarget(buffer: ByteBuffer)
 
         @JvmStatic
         private external fun stateSize(): Int

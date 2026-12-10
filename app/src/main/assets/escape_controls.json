@@ -1,0 +1,66 @@
+[
+  {
+    "type": "WASD_STICK",
+    "centerXRelative": 0.12,
+    "centerYRelative": 0.76,
+    "scale": 1.1,
+    "alpha": 90,
+    "bindings": [
+      "KEY_W",
+      "KEY_D",
+      "KEY_S",
+      "KEY_A"
+    ],
+    "floating": true,
+    "sprint": true
+  },
+  {
+    "type": "BUTTON",
+    "shape": "CIRCLE",
+    "text": "@escape_attack",
+    "centerXRelative": 0.9,
+    "centerYRelative": 0.76,
+    "scale": 0.8,
+    "alpha": 130,
+    "bindings": [
+      "MOUSE_LEFT"
+    ],
+    "repeat": true
+  },
+  {
+    "type": "BUTTON",
+    "shape": "CIRCLE",
+    "text": "@escape_interact",
+    "centerXRelative": 0.77,
+    "centerYRelative": 0.6,
+    "scale": 0.65,
+    "alpha": 105,
+    "bindings": [
+      "MOUSE_RIGHT"
+    ]
+  },
+  {
+    "type": "BUTTON",
+    "shape": "CIRCLE",
+    "text": "@escape_cycle_target",
+    "centerXRelative": 0.9,
+    "centerYRelative": 0.49,
+    "scale": 0.6,
+    "alpha": 105,
+    "bindings": [
+      "CYCLE_ESCAPE_TARGET"
+    ]
+  },
+  {
+    "type": "BUTTON",
+    "shape": "CIRCLE",
+    "text": "@escape_end_fight",
+    "centerXRelative": 0.65,
+    "centerYRelative": 0.8,
+    "scale": 0.65,
+    "alpha": 110,
+    "bindings": [
+      "END_ESCAPE_FIGHT"
+    ]
+  }
+]

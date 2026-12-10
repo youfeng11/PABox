@@ -10,6 +10,9 @@ import kotlin.math.hypot
 /** Turns touches on the game surface into camera movement and desktop pointer actions. */
 class SteamTouchControls(private val view: View, private val actions: Actions) {
     interface Actions {
+        fun canSelectTargets(): Boolean = false
+        fun selectTarget(x: Float, y: Float, context: Boolean): Boolean = false
+        fun dragTarget(gesture: Int, x: Float, y: Float, endX: Float, endY: Float, dx: Float, dy: Float) = Unit
         fun inCharacterMode(): Boolean
         fun canPanDirectly(): Boolean
         fun placementActive(): Boolean
@@ -23,7 +26,7 @@ class SteamTouchControls(private val view: View, private val actions: Actions) {
         fun confirmRightClick()
     }
 
-    private enum class Gesture { IDLE, PENDING, PAN, MIDDLE_DRAG, LEFT_DRAG, PINCH }
+    private enum class Gesture { IDLE, PENDING, PAN, MIDDLE_DRAG, LEFT_DRAG, TARGET, PINCH }
 
     private val touchSlop = ViewConfiguration.get(view.context).scaledTouchSlop
     private var gesture = Gesture.IDLE
@@ -53,7 +56,7 @@ class SteamTouchControls(private val view: View, private val actions: Actions) {
             lastX = x
             lastY = y
             directPan = actions.canPanDirectly()
-            if (!directPan) actions.move(x, y)
+            if (!directPan || actions.canSelectTargets()) actions.move(x, y)
         } else if (gesture == Gesture.IDLE) {
             return false
         }
@@ -79,7 +82,10 @@ class SteamTouchControls(private val view: View, private val actions: Actions) {
             }
             MotionEvent.ACTION_UP -> {
                 if (gesture == Gesture.PENDING) {
-                    if (held) {
+                    if (actions.selectTarget(if (held) downX else x, if (held) downY else y, held)) {
+                        if (held) actions.confirmRightClick()
+                        view.performClick()
+                    } else if (held) {
                         actions.tap(Binding.MOUSE_RIGHT, downX, downY)
                         actions.confirmRightClick()
                     } else {
@@ -88,6 +94,7 @@ class SteamTouchControls(private val view: View, private val actions: Actions) {
                     }
                 }
                 if (gesture == Gesture.PAN) sendDrag(x, y)
+                if (gesture == Gesture.TARGET) sendTargetDrag(x, y)
                 lastX = x
                 lastY = y
                 cancel()
@@ -126,6 +133,7 @@ class SteamTouchControls(private val view: View, private val actions: Actions) {
         if (gesture == Gesture.PENDING) {
             if (abs(x - downX) + abs(y - downY) <= touchSlop) return
             gesture = when {
+                actions.canSelectTargets() -> Gesture.TARGET
                 actions.inCharacterMode() || (held && !actions.placementActive()) -> Gesture.LEFT_DRAG
                 directPan -> Gesture.PAN
                 else -> Gesture.MIDDLE_DRAG
@@ -135,12 +143,16 @@ class SteamTouchControls(private val view: View, private val actions: Actions) {
 
         when (gesture) {
             Gesture.PAN -> sendDrag(x, y)
+            Gesture.TARGET -> sendTargetDrag(x, y)
             Gesture.LEFT_DRAG, Gesture.MIDDLE_DRAG -> actions.move(x, y)
             else -> return
         }
         lastX = x
         lastY = y
     }
+
+    private fun sendTargetDrag(x: Float, y: Float) =
+        actions.dragTarget(dragGesture, downX, downY, x, y, x - lastX, y - lastY)
 
     private fun sendDrag(x: Float, y: Float) =
         actions.drag(dragGesture, downX, downY, x, y, x - lastX, y - lastY)

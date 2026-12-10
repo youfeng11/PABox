@@ -43,4 +43,16 @@
     <string name="launcher_settings_summary">画质和帧率</string>
     <string name="launcher_touch_adaptation">移动端触控适配</string>
     <string name="launcher_touch_adaptation_summary">拖动平移、连续缩放与物品放置预览</string>
+    <string name="escape_attack">攻击</string>
+    <string name="escape_interact">互动</string>
+    <string name="escape_pick_up">拾取</string>
+    <string name="escape_recruit">招募</string>
+    <string name="escape_stash">藏匿</string>
+    <string name="escape_enter_tunnel">进入</string>
+    <string name="escape_leave_tunnel">钻出</string>
+    <string name="escape_dig">挖掘</string>
+    <string name="escape_board">登船</string>
+    <string name="escape_cycle_target">切换目标</string>
+    <string name="escape_surrender">投降</string>
+    <string name="escape_end_fight">结束打斗</string>
 </resources>

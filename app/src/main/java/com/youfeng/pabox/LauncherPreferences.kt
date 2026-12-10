@@ -27,6 +27,12 @@ class LauncherPreferences private constructor(context: Context) {
 
     fun getControlsJson(): String? = prefs.getString("input_controls", null)
 
+    internal fun getEscapeControlsJson(): String? = prefs.getString("escape_controls", null)
+    internal fun getEscapeControlsVersion(): Int = prefs.getInt("escape_controls_version", 1)
+    internal fun setEscapeControlsJson(json: String) {
+        prefs.edit().putString("escape_controls", json).putInt("escape_controls_version", 3).apply()
+    }
+
     internal fun getControlsLayoutVersion(): Int = prefs.getInt("input_controls_version", 1)
 
     fun setControlsJson(json: String) {

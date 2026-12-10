@@ -27,4 +27,16 @@
         <item>L3 — Shift</item>
         <item>R3 — Show/hide controls</item>
     </string-array>
+    <string name="escape_attack">Attack</string>
+    <string name="escape_interact">Interact</string>
+    <string name="escape_pick_up">Pick up</string>
+    <string name="escape_recruit">Recruit</string>
+    <string name="escape_stash">Stash</string>
+    <string name="escape_enter_tunnel">Enter</string>
+    <string name="escape_leave_tunnel">Exit tunnel</string>
+    <string name="escape_dig">Dig</string>
+    <string name="escape_board">Board</string>
+    <string name="escape_cycle_target">Next target</string>
+    <string name="escape_surrender">Surrender</string>
+    <string name="escape_end_fight">End fight</string>
 </resources>

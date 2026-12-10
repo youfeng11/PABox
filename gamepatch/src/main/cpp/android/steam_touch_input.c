@@ -76,3 +76,34 @@ Java_com_youfeng_pabox_gamepatch_GameTouchState_stateSize(JNIEnv *env, jclass ty
     (void) type;
     return sizeof(GameTouchState);
 }
+
+JNIEXPORT void JNICALL
+Java_com_youfeng_pabox_gamepatch_GameTouchState_queueEscapeTarget(
+        JNIEnv *env, jclass type, jobject buffer, jint x, jint y, jint radius, jboolean context) {
+    (void)type;
+    GameTouchState *state = (*env)->GetDirectBufferAddress(env, buffer);
+    const uint64_t command = ((uint64_t)(context ? 2 : 1) << 56) |
+        ((uint64_t)(uint16_t)radius << 32) | ((uint32_t)(uint16_t)x << 16) | (uint16_t)y;
+    __atomic_store_n(&state->escape_enabled, 1, __ATOMIC_RELAXED);
+    __atomic_store_n(&state->pending_escape, command, __ATOMIC_RELEASE);
+}
+JNIEXPORT jlong JNICALL
+Java_com_youfeng_pabox_gamepatch_GameTouchState_readEscapeFeedback(JNIEnv *env, jclass type, jobject buffer) {
+    (void)type;
+    GameTouchState *state = (*env)->GetDirectBufferAddress(env, buffer);
+    return (jlong)__atomic_load_n(&state->escape_feedback, __ATOMIC_ACQUIRE);
+}
+JNIEXPORT void JNICALL
+Java_com_youfeng_pabox_gamepatch_GameTouchState_clearEscapeTarget(JNIEnv *env, jclass type, jobject buffer) {
+    (void)type;
+    GameTouchState *state = (*env)->GetDirectBufferAddress(env, buffer);
+    __atomic_store_n(&state->escape_enabled, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&state->pending_escape, 0, __ATOMIC_RELAXED);
+}
+
+JNIEXPORT void JNICALL
+Java_com_youfeng_pabox_gamepatch_GameTouchState_cycleEscapeTarget(JNIEnv *env, jclass type, jobject buffer) {
+    (void)type;
+    GameTouchState *state = (*env)->GetDirectBufferAddress(env, buffer);
+    __atomic_store_n(&state->pending_escape, (uint64_t)3 << 56, __ATOMIC_RELEASE);
+}
