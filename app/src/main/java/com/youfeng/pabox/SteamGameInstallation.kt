@@ -22,7 +22,7 @@ class SteamGameInstallation {
     private fun directory(): File = File(game.gamePath)
 
     fun isReady(context: Context): Boolean =
-        isInstalledInSteam(SteamRuntimeProvisioner.location(context)) || hasLegacyInstallation()
+        isReadyToLaunch(SteamRuntimeProvisioner.location(context)) || hasLegacyInstallation()
 
     fun hasLegacyInstallation(): Boolean = File(directory(), INSTALLED_MARKER).isFile && game.isComplete()
 
@@ -106,6 +106,20 @@ class SteamGameInstallation {
 
         @JvmStatic
         fun cloudLog(runtime: Path): Path = runtime.resolve("profile/Steam/logs/cloud_log.txt")
+
+        /** Imported files can run without Steam registration; an active Steam install must finish first. */
+        @JvmStatic
+        fun isReadyToLaunch(runtime: Path): Boolean {
+            if (isInstalledInSteam(runtime)) return true
+            if (Files.exists(steamAppManifest(runtime))) return false
+            val game = steamGameDirectory(runtime)
+            val required = listOf(
+                "PrisonArchitect.x86_64", "main.dat", "sounds.dat", "collectables.dat", "prisons.dat",
+                "lib64/libsteam_api.so", "lib64/libpops_api.so", "lib64/libSDL2-2.0.so.0"
+            )
+            return Files.isExecutable(game.resolve("PrisonArchitect.x86_64")) &&
+                required.all { Files.isRegularFile(game.resolve(it)) && Files.size(game.resolve(it)) > 0 }
+        }
 
         @JvmStatic
         fun isInstalledInSteam(runtime: Path): Boolean {

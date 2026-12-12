@@ -283,7 +283,7 @@ remove_applied_steam_archives() (
     done
 )
 
-wait_for_steam_sign_in() {
+wait_for_steam_client() {
     last_update=
     while ! grep -q "steamwebhelper.sh: No such file" "$session/steam.log"; do
         kill -0 "$steam_pid" 2>/dev/null || return 22
@@ -311,8 +311,12 @@ wait_for_steam_sign_in() {
         chmod 700 "$client/.pridroid-helper.new" &&
         mv -f "$client/.pridroid-helper.new" "$helper" || return 23
 
-    printf 'sign-in\n' > "$session/state"
     remove_applied_steam_archives
+}
+
+# Only a download/install request needs an authenticated library session.
+wait_for_steam_install_session() {
+    printf 'sign-in\n' > "$session/state"
     while kill -0 "$steam_pid" 2>/dev/null; do
         # Steam logs Success after the connection, library and user session are initialized.
         if [ -f "$login_log" ]; then
@@ -333,13 +337,13 @@ while :; do
         login_offset=$(($(wc -c < "$login_log") + 1))
     fi
     start_native_steam "$@"
-    if wait_for_steam_sign_in; then
+    if wait_for_steam_client; then
         break
     else
         failure=$?
     fi
 
-    # Native Steam can also crash after the helper starts, while sign-in is finishing.
+    # Retry a native-client crash during bootstrap once.
     if [ "$retried_native_start" -ne 0 ] ||
             ! grep -q 'terminated with signal 11' "$session/steam.log"; then
         exit "$failure"
@@ -392,8 +396,9 @@ wait_for_game() {
 }
 
 launch_game() {
-    # Steam manages the installation and applies the DLC owned by this session.
+    # Complete local files launch immediately; missing files still install through Steam.
     if [ ! -f "$session/game-ready" ]; then
+        wait_for_steam_install_session || return $?
         printf 'install\n' > "$session/state"
         ui_log="$steam/logs/webhelper_js.txt"
         if [ -f "$ui_log" ]; then

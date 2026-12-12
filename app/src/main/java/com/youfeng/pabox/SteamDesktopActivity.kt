@@ -143,7 +143,7 @@ class SteamDesktopActivity : AppCompatActivity() {
         gameRequested = mode.runsGame()
         readInstallConsent(intent)
         if (mode != SteamDesktopSession.Mode.WORKSHOP &&
-            !SteamGameInstallation.isInstalledInSteam(SteamRuntimeProvisioner.location(this))
+            !SteamGameInstallation.isReadyToLaunch(SteamRuntimeProvisioner.location(this))
         ) {
             downloadServiceSession = DownloadKeepAliveService.start(this)
         }
@@ -282,7 +282,7 @@ class SteamDesktopActivity : AppCompatActivity() {
         if (play) {
             pendingWorkshopRequest = false
             if (!gameRequested) {
-                if (!SteamGameInstallation.isInstalledInSteam(SteamRuntimeProvisioner.location(this))) {
+                if (!SteamGameInstallation.isReadyToLaunch(SteamRuntimeProvisioner.location(this))) {
                     downloadServiceSession = DownloadKeepAliveService.start(this)
                 }
                 gameRequested = true
@@ -576,7 +576,10 @@ class SteamDesktopActivity : AppCompatActivity() {
             })
             runtimeSession = session
             if (closed) return
-            if (prelaunched == null && mode.runsGame() && session.libraryReady) prepareGame(session)
+            if (prelaunched == null && mode.runsGame() && session.launchFilesReady) {
+                prepareGame(session)
+                DownloadKeepAliveService.stop(this, downloadServiceSession)
+            }
             if (closed) return
 
             if (prelaunched == null) session.configureDesktop()
@@ -688,7 +691,7 @@ class SteamDesktopActivity : AppCompatActivity() {
         var lastCharacterMode = 0
         var lastCanConfirmPlacement = false
         var lastCanRotate = false
-        var waitingForInstall = mode.runsGame() && !session.libraryReady
+        var waitingForInstall = mode.runsGame() && !session.launchFilesReady
         var lastInstallStatus: SteamInstallProgress.Status? = null
         var nextInstallProgressCheck = 0L
         var nextAgreementCheck = 0L
@@ -719,7 +722,10 @@ class SteamDesktopActivity : AppCompatActivity() {
                     pendingGameRequest = false
                     gameRequested = true
                     val installed = session.prepareGameRequest(screenWidth, screenHeight)
-                    if (installed) prepareGame(session)
+                    if (installed) {
+                        prepareGame(session)
+                        DownloadKeepAliveService.stop(this, downloadServiceSession)
+                    }
                     waitingForInstall = !installed
                     lastInstallStatus = null
                     nextInstallProgressCheck = 0

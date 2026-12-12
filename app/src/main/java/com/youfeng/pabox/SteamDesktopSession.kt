@@ -32,7 +32,7 @@ class SteamDesktopSession private constructor(
     private val runtimeDirectory: Path,
     @JvmField val directory: Path,
     private val gameDirectory: Path,
-    @JvmField val libraryReady: Boolean
+    @JvmField val launchFilesReady: Boolean
 ) : AutoCloseable {
     enum class Mode(val scriptMode: String) {
         GAME("game"), WORKSHOP("workshop"), IDLE("idle");
@@ -132,7 +132,7 @@ class SteamDesktopSession private constructor(
         }
         if (isCancelled()) throw InterruptedException("Steam launch was cancelled")
 
-        cloudStart = if (mode.runsGame() && !libraryReady) {
+        cloudStart = if (mode.runsGame() && !launchFilesReady) {
             SteamGameInstallation.cloudLog(runtimeDirectory).toFile().length()
         } else 0L
         starting.run()
@@ -173,10 +173,12 @@ class SteamDesktopSession private constructor(
     /** Prepare the existing session for a Play request from the launcher. */
     fun prepareGameRequest(width: Int, height: Int): Boolean {
         syncLauncherResolution(runtimeDirectory, width, height)
-        val installed = isGameInstalled()
-        if (!installed) SteamGameInstallation().stageForSteam(context, runtimeDirectory, BooleanSupplier(::isCancelled))
-        cloudStart = if (installed) 0L else SteamGameInstallation.cloudLog(runtimeDirectory).toFile().length()
-        return installed
+        if (!SteamGameInstallation.isReadyToLaunch(runtimeDirectory)) {
+            SteamGameInstallation().stageForSteam(context, runtimeDirectory, BooleanSupplier(::isCancelled))
+        }
+        val ready = SteamGameInstallation.isReadyToLaunch(runtimeDirectory)
+        cloudStart = if (ready) 0L else SteamGameInstallation.cloudLog(runtimeDirectory).toFile().length()
+        return ready
     }
 
     fun openGame() {
@@ -340,13 +342,14 @@ class SteamDesktopSession private constructor(
             if (!root.startsWith(appData)) throw IOException("Steam runtime is outside app storage")
 
             val session = Files.createTempDirectory(app.cacheDir.canonicalFile.toPath(), "pa")
-            val libraryReady = SteamGameInstallation.isInstalledInSteam(root)
-            if (!libraryReady && mode.runsGame()) {
+            var launchFilesReady = SteamGameInstallation.isReadyToLaunch(root)
+            if (!launchFilesReady && mode.runsGame()) {
                 staging.run()
                 SteamGameInstallation().stageForSteam(app, root, cancelled)
+                launchFilesReady = SteamGameInstallation.isReadyToLaunch(root)
             }
             val game = SteamGameInstallation.steamGameDirectory(root).toFile().canonicalFile.toPath()
-            return SteamDesktopSession(app, mode, cancelled, appData, root, session, game, libraryReady)
+            return SteamDesktopSession(app, mode, cancelled, appData, root, session, game, launchFilesReady)
         }
 
         internal fun prepareDirectGraphics(context: Context): String {
