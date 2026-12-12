@@ -696,6 +696,7 @@ class SteamDesktopActivity : AppCompatActivity() {
         var nextInstallProgressCheck = 0L
         var nextAgreementCheck = 0L
         var nextWindowCheck = 0L
+        var nextSteamWindowCheck = 0L
         var lastCapture = 0L
         var canWaitForDamage = updates != null && framebuffer != null
         if (updates != null && !canWaitForDamage) updates.close()
@@ -767,12 +768,17 @@ class SteamDesktopActivity : AppCompatActivity() {
                 val isResumed = resumed
                 val ready = when {
                     !isResumed -> false
-                    steamWindow -> (lastWorkshop && visible && lastPhase == phase) ||
-                        capture.foregroundSteam(
-                            prioritizeDialog = phase == "install-confirm", dialogTitles = session.installDialogTitles
-                        )
+                    steamWindow || phase == "sign-in" -> {
+                        if (visible && lastPhase == phase && lastWorkshop == workshop && now < nextSteamWindowCheck) true
+                        else {
+                            nextSteamWindowCheck = now + 1000L
+                            capture.foregroundSteam(
+                                prioritizeDialog = phase == "install-confirm", dialogTitles = session.installDialogTitles
+                            )
+                        }
+                    }
                     game -> capture.foregroundGame()
-                    else -> phase == "sign-in" && (visible || capture.hasVisibleClientWindow())
+                    else -> false
                 }
                 if (ready && !workshop && phase == "install-confirm" && installConsent.get() && now >= nextAgreementCheck) {
                     nextAgreementCheck = now + 750

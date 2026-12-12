@@ -34,6 +34,7 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : Cl
     private var xtest = 0
     private var xfixesOpcode = -1
     private var cursorHidden = false
+    private var lastSteamWindow = 0
     private var damageEvent = -1
     private var frameDamaged = false
     private var image: ByteArray? = null
@@ -141,6 +142,7 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : Cl
         for (index in (ids.limit() / Int.SIZE_BYTES - 1) downTo 0) {
             val window = ids.getInt(index * Int.SIZE_BYTES)
             if (!isViewable(window) || !isGameWindow(window)) continue
+            lastSteamWindow = 0
             raiseAndFocus(window)
             return true
         }
@@ -151,6 +153,7 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : Cl
     fun foregroundSteam(prioritizeDialog: Boolean = false, dialogTitles: Set<String> = emptySet()): Boolean {
         val ids = rootWindows()
         var desktop = 0
+        var visibleClient = 0
         for (index in (ids.limit() / Int.SIZE_BYTES - 1) downTo 0) {
             val window = ids.getInt(index * Int.SIZE_BYTES)
             if (readWindowString(window, WM_CLASS) != "steamwebhelper\u0000steam\u0000") continue
@@ -161,9 +164,12 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : Cl
                 if (!prioritizeDialog) break
                 continue
             }
-            if (!prioritizeDialog || title !in dialogTitles || !isViewable(window)) continue
+            // Ignore unnamed menus/tooltips when choosing the login-window fallback.
+            if (title.isEmpty() || !isViewable(window)) continue
             val bounds = windowBounds(window) ?: continue
             if (bounds.width < 320 || bounds.height < 180) continue
+            if (visibleClient == 0) visibleClient = window
+            if (!prioritizeDialog || title !in dialogTitles) continue
 
             val dialogWidth = bounds.width.coerceAtMost(width)
             val dialogHeight = bounds.height.coerceAtMost(height)
@@ -172,15 +178,26 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : Cl
             if (bounds != WindowBounds(x, y, dialogWidth, dialogHeight)) {
                 configureWindow(window, x, y, dialogWidth, dialogHeight)
             }
-            raiseAndFocus(window)
+            if (lastSteamWindow != window) raiseAndFocus(window)
+            lastSteamWindow = window
             return true
         }
 
-        if (desktop == 0) return false
-        configureWindow(desktop, 0, 0, width, height)
+        if (desktop == 0) {
+            // Before sign-in, Steam shows a localized login/Guard window instead of its desktop.
+            return visibleClient != 0 && maximizeSteamWindow(visibleClient)
+        }
+        return maximizeSteamWindow(desktop)
+    }
+
+    private fun maximizeSteamWindow(window: Int): Boolean {
+        val bounds = windowBounds(window) ?: return false
+        if (bounds != WindowBounds(0, 0, width, height)) configureWindow(window, 0, 0, width, height)
+        val viewable = isViewable(window)
         // A silent Steam launch can leave the desktop window unmapped.
-        output.write(request(8, 0, 8).putInt(desktop).array())
-        raiseAndFocus(desktop)
+        if (!viewable) output.write(request(8, 0, 8).putInt(window).array())
+        if (lastSteamWindow != window || !viewable) raiseAndFocus(window)
+        lastSteamWindow = window
         return true
     }
 
