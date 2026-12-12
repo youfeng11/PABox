@@ -63,7 +63,7 @@ jobs:
         if: env.BUNDLE_GAME == 'true'
         uses: actions/setup-python@v7
         with:
-          python-version: '3.12'
+          python-version: '3.14'
 
       - name: Test game source preparation
         if: env.BUNDLE_GAME == 'true'
@@ -73,11 +73,7 @@ jobs:
         if: env.BUNDLE_GAME == 'true'
         env:
           GAME_BUNDLE_URL: ${{ secrets.GAME_BUNDLE_URL }}
-          GAME_BUNDLE_SHA256: ${{ vars.GAME_BUNDLE_SHA256 }}
-          GAME_BUNDLE_REPOSITORY: ${{ vars.GAME_BUNDLE_REPOSITORY }}
-          GAME_BUNDLE_TAG: ${{ vars.GAME_BUNDLE_TAG }}
-          GAME_BUNDLE_ASSET: ${{ vars.GAME_BUNDLE_ASSET }}
-          GAME_BUNDLE_PARTS: ${{ vars.GAME_BUNDLE_PARTS }}
+          GAME_BUNDLE_SHA256: ${{ secrets.GAME_BUNDLE_SHA256 }}
           GH_TOKEN: ${{ secrets.GAME_BUNDLE_TOKEN }}
         run: python tools/steam-game/prepare-ci.py --work-dir "$RUNNER_TEMP/pabox-steam-game"
 

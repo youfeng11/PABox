@@ -1,5 +1,9 @@
 package com.youfeng.pabox
 
+import com.github.luben.zstd.ZstdOutputStream
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry
+import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
+import org.apache.commons.compress.archivers.tar.TarConstants
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -12,8 +16,6 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Paths
 import java.util.function.BooleanSupplier
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 
 class SteamGameBundleTest {
     @get:Rule val folder = TemporaryFolder()
@@ -21,16 +23,20 @@ class SteamGameBundleTest {
     private fun target() = folder.root.toPath().resolve("common/Prison Architect")
     private fun assets(entries: Map<String, ByteArray>, count: Int = entries.size): (String) -> ByteArrayInputStream {
         val bytes = ByteArrayOutputStream()
-        ZipOutputStream(bytes).use { zip ->
+        TarArchiveOutputStream(ZstdOutputStream(bytes, 3).setChecksum(true)).use { tar ->
             entries.forEach { (name, data) ->
-                zip.putNextEntry(ZipEntry(name)); zip.write(data); zip.closeEntry()
+                val entry = TarArchiveEntry(name).apply {
+                    size = data.size.toLong()
+                    mode = if (name == "PrisonArchitect.x86_64") 493 else 420
+                }
+                tar.putArchiveEntry(entry); tar.write(data); tar.closeArchiveEntry()
             }
         }
-        val index = "version=1\nfiles=$count\nbytes=${entries.values.sumOf { it.size.toLong() }}\nexecutables=PrisonArchitect.x86_64\n"
+        val index = "version=2\ncompression=zstd\nfiles=$count\nbytes=${entries.values.sumOf { it.size.toLong() }}\n"
         return { name ->
             ByteArrayInputStream(when (name) {
                 "steam-game/index.properties" -> index.toByteArray()
-                "steam-game/game.zip.part" -> bytes.toByteArray()
+                "steam-game/game.tar.zst.part" -> bytes.toByteArray()
                 else -> throw FileNotFoundException(name)
             })
         }
@@ -80,6 +86,53 @@ class SteamGameBundleTest {
         }
         assertFalse(Files.exists(target()))
         assertTrue(SteamGameBundle.stage(target(), assets(game()), keepGoing))
+    }
+
+    @Test fun damagedZstdChecksumDoesNotPublishFiles() {
+        val open = assets(game())
+        val encoded = open("steam-game/game.tar.zst.part").readBytes()
+        encoded[encoded.lastIndex] = (encoded.last().toInt() xor 1).toByte()
+        assertThrows(IOException::class.java) {
+            SteamGameBundle.stage(target(), { name ->
+                if (name.endsWith("game.tar.zst.part")) ByteArrayInputStream(encoded) else open(name)
+            }, keepGoing)
+        }
+        assertFalse(Files.exists(target()))
+    }
+
+    @Test fun truncatedZstdFooterDoesNotPublishFiles() {
+        val open = assets(game())
+        val encoded = open("steam-game/game.tar.zst.part").readBytes().dropLast(4).toByteArray()
+        assertThrows(IOException::class.java) {
+            SteamGameBundle.stage(target(), { name ->
+                if (name.endsWith("game.tar.zst.part")) ByteArrayInputStream(encoded) else open(name)
+            }, keepGoing)
+        }
+        assertFalse(Files.exists(target()))
+    }
+
+    @Test fun oldZipFormatIsNotRead() {
+        assertThrows(IOException::class.java) {
+            SteamGameBundle.stage(target(), { name ->
+                assertEquals("steam-game/index.properties", name)
+                ByteArrayInputStream("version=1\nfiles=2\nbytes=8\n".toByteArray())
+            }, keepGoing)
+        }
+        assertFalse(Files.exists(target()))
+    }
+
+    @Test fun symbolicLinksAreRejected() {
+        val bytes = ByteArrayOutputStream()
+        TarArchiveOutputStream(ZstdOutputStream(bytes, 3).setChecksum(true)).use { tar ->
+            val entry = TarArchiveEntry("alias", TarConstants.LF_SYMLINK).apply { linkName = "../outside" }
+            tar.putArchiveEntry(entry); tar.closeArchiveEntry()
+        }
+        assertThrows(IOException::class.java) {
+            SteamGameBundle.stage(target(), { name ->
+                ByteArrayInputStream(if (name.endsWith("index.properties")) "version=2\ncompression=zstd\nfiles=1\nbytes=1\n".toByteArray() else bytes.toByteArray())
+            }, keepGoing)
+        }
+        assertFalse(Files.exists(target()))
     }
 
     @Test fun importsRealBuildAssetsWhenProvided() {

@@ -9,10 +9,19 @@ import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.security.MessageDigest
 import java.util.Properties
 import java.io.StringWriter
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
+import com.github.luben.zstd.ZstdOutputStream
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry
+import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.attribute.PosixFilePermission
+
+buildscript {
+    repositories { mavenCentral() }
+    dependencies {
+        classpath("com.github.luben:zstd-jni:1.5.7-6")
+        classpath("org.apache.commons:commons-compress:1.26.1")
+    }
+}
 
 plugins {
     alias(libs.plugins.android.application)
@@ -138,35 +147,49 @@ abstract class PrepareSteamGame : DefaultTask() {
             Files.walk(root.resolve(name)).use { paths -> paths.filter { !Files.isDirectory(it, NOFOLLOW_LINKS) }.toList() }
         }.sortedBy { root.relativize(it).toString().replace('\\', '/') }
         val assets = output.resolve("steam-game").apply { mkdirs() }
-        val executable = ArrayList<String>()
         var bytes = 0L
-        ZipOutputStream(assets.resolve("game.zip.part").outputStream().buffered()).use { zip ->
-            for (file in files) {
-                val actual = file.toRealPath()
-                check(actual.startsWith(root) && Files.isRegularFile(actual)) { "Game file points outside its directory: $file" }
-                val name = root.relativize(file).toString().replace('\\', '/')
-                check(name.split('/').none { it.isEmpty() || it == "." || it == ".." || ':' in it })
-                val signature = ByteArray(4)
-                Files.newInputStream(actual).use { it.read(signature) }
-                val binary = signature.contentEquals(byteArrayOf(127, 69, 76, 70)) || (signature[0] == 35.toByte() && signature[1] == 33.toByte())
-                val posixExecutable = try {
-                    Files.getPosixFilePermissions(actual).any { it in setOf(PosixFilePermission.OWNER_EXECUTE, PosixFilePermission.GROUP_EXECUTE, PosixFilePermission.OTHERS_EXECUTE) }
-                } catch (_: UnsupportedOperationException) { false }
-                if (binary || posixExecutable || name == "PrisonArchitect.x86_64" || name == "PrisonArchitect") executable += name
-                zip.putNextEntry(ZipEntry(name).apply { time = 0L })
-                bytes += Files.newInputStream(actual).use { it.copyTo(zip, 64 * 1024) }
-                zip.closeEntry()
+        assets.resolve("game.tar.zst.part").outputStream().buffered().use { output ->
+            ZstdOutputStream(output, 19).setWindowLog(23).setChecksum(true).use { compressed ->
+                TarArchiveOutputStream(compressed).use { tar ->
+                    tar.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX)
+                    for (file in files) {
+                        val actual = file.toRealPath()
+                        check(actual.startsWith(root) && Files.isRegularFile(actual)) { "Game file points outside its directory: $file" }
+                        val name = root.relativize(file).toString().replace('\\', '/')
+                        check(name.split('/').none { it.isEmpty() || it == "." || it == ".." || ':' in it })
+                        val signature = ByteArray(4)
+                        Files.newInputStream(actual).use { it.read(signature) }
+                        val binary = signature.contentEquals(byteArrayOf(127, 69, 76, 70)) || (signature[0] == 35.toByte() && signature[1] == 33.toByte())
+                        val posixExecutable = try {
+                            Files.getPosixFilePermissions(actual).any { it in setOf(PosixFilePermission.OWNER_EXECUTE, PosixFilePermission.GROUP_EXECUTE, PosixFilePermission.OTHERS_EXECUTE) }
+                        } catch (_: UnsupportedOperationException) { false }
+                        val executable = binary || posixExecutable || name == "PrisonArchitect.x86_64" || name == "PrisonArchitect"
+                        val entry = TarArchiveEntry(name).apply {
+                            size = Files.size(actual)
+                            mode = if (executable) 493 else 420
+                            setModTime(0L)
+                            setUserId(0L)
+                            setGroupId(0L)
+                            userName = ""
+                            groupName = ""
+                        }
+                        (tar as org.apache.commons.compress.archivers.ArchiveOutputStream<TarArchiveEntry>).putArchiveEntry(entry)
+                        bytes += Files.newInputStream(actual).use { it.copyTo(tar, 64 * 1024) }
+                        tar.closeArchiveEntry()
+                    }
+                }
             }
         }
         val index = Properties().apply {
-            setProperty("version", "1")
+            setProperty("version", "2")
+            setProperty("compression", "zstd")
+            setProperty("level", "19")
             setProperty("files", files.size.toString())
             setProperty("bytes", bytes.toString())
-            setProperty("executables", executable.joinToString("\n"))
         }
         val text = StringWriter().also { index.store(it, null) }.toString()
         assets.resolve("index.properties").writeText(text.lineSequence().filterNot { it.startsWith("#") }.joinToString("\n") + "\n", Charsets.UTF_8)
-        logger.lifecycle("Bundled Linux game: ${files.size} files, $bytes bytes")
+        logger.lifecycle("Bundled Linux game: ${files.size} files, $bytes bytes (Zstandard level 19)")
     }
 }
 
@@ -271,6 +294,7 @@ kotlin {
 dependencies {
     implementation(project(":gamepatch"))
     testImplementation("junit:junit:4.13.2")
+    testRuntimeOnly("com.github.luben:zstd-jni:1.5.7-6@jar")
 
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("androidx.activity:activity-compose:1.12.0")

@@ -4,12 +4,10 @@ import io
 import os
 from pathlib import Path
 import shutil
-import subprocess
 import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
-import zipfile
 import urllib.request
 
 spec = importlib.util.spec_from_file_location("prepare_ci", Path(__file__).with_name("prepare-ci.py"))
@@ -31,8 +29,8 @@ class GameSourceTest(unittest.TestCase):
         self.temp.cleanup()
 
     def archive(self, extra=None):
-        target = self.root / "input.tar.gz"
-        with tarfile.open(target, "w:gz") as output:
+        target = self.root / "input.tar.zst"
+        with tarfile.open(target, "w:zst") as output:
             for name, value in {**self.files, **(extra or {})}.items():
                 info = tarfile.TarInfo(name)
                 info.size = len(value)
@@ -49,13 +47,11 @@ class GameSourceTest(unittest.TestCase):
         self.assertEqual((game / "main.dat").read_bytes(), b"game data")
         self.assertFalse((self.work / "game.archive").exists())
 
-    def test_wrapped_zip(self):
-        source = self.root / "game.zip"
-        with zipfile.ZipFile(source, "w") as output:
-            for name, value in self.files.items():
-                output.writestr("Prison Architect/" + name, value)
+    def test_wrapped_zstd_tar(self):
+        self.files = {"Game/" + name: value for name, value in self.files.items()}
+        source = self.archive()
         game = ci.prepare(self.work, self.digest(source), source)
-        self.assertEqual(game.name, "Prison Architect")
+        self.assertEqual(game.name, "Game")
 
     def test_wrong_hash_removes_only_owned_work(self):
         source = self.archive()
@@ -81,7 +77,7 @@ class GameSourceTest(unittest.TestCase):
 
     def test_symlinks_are_rejected(self):
         source = self.archive()
-        with tarfile.open(source, "w:gz") as output:
+        with tarfile.open(source, "w:zst") as output:
             info = tarfile.TarInfo("outside")
             info.type = tarfile.SYMTYPE
             info.linkname = "../../outside"
@@ -98,7 +94,7 @@ class GameSourceTest(unittest.TestCase):
     def test_http_is_not_downloaded(self):
         with patch.object(ci.urllib.request, "build_opener") as opener:
             with self.assertRaisesRegex(ValueError, "HTTPS"):
-                ci.download_https("http://example.com/game.tar.gz", self.root / "archive")
+                ci.download_https("http://example.com/game.tar.zst", self.root / "archive")
             opener.assert_not_called()
 
     def test_https_download_streams_without_using_url_as_filename(self):
@@ -143,34 +139,28 @@ class GameSourceTest(unittest.TestCase):
         redirected = ci.HttpsRedirects().redirect_request(request, None, 302, "", {}, "https://api.github.com/repos/owner/game/releases/assets/456")
         self.assertEqual(redirected.get_header("Authorization"), "Bearer test-token")
 
-    def test_private_release_uses_token_only_in_environment(self):
-        source = self.archive()
+    def test_missing_private_source_is_rejected(self):
         self.work.mkdir()
-        settings = {"GAME_BUNDLE_REPOSITORY": "owner/private-game", "GAME_BUNDLE_TAG": "game-v1", "GH_TOKEN": "test-token"}
-        def run(command, **options):
-            self.assertNotIn("test-token", command)
-            self.assertEqual(options["env"]["GH_TOKEN"], "test-token")
-            shutil.copyfile(source, self.work / "prison-architect-linux.tar.gz")
-            return subprocess.CompletedProcess(command, 0)
-        with patch.dict(os.environ, settings, clear=True), patch.object(ci.subprocess, "run", side_effect=run):
-            self.assertTrue(ci.obtain_archive(self.work).is_file())
+        with patch.dict(os.environ, {}, clear=True):
+            with self.assertRaisesRegex(ValueError, "GAME_BUNDLE_URL"):
+                ci.obtain_archive(self.work)
 
-    def test_private_release_parts_are_joined_in_order(self):
-        source = self.archive()
-        raw = source.read_bytes()
-        self.work.mkdir()
-        settings = {"GAME_BUNDLE_REPOSITORY": "owner/private-game", "GAME_BUNDLE_TAG": "game-v1", "GH_TOKEN": "test-token", "GAME_BUNDLE_PARTS": "2"}
-        def run(command, **options):
-            self.assertIn("prison-architect-linux.tar.gz.part000", command)
-            self.assertIn("prison-architect-linux.tar.gz.part001", command)
-            cut = len(raw) // 2
-            (self.work / "prison-architect-linux.tar.gz.part000").write_bytes(raw[:cut])
-            (self.work / "prison-architect-linux.tar.gz.part001").write_bytes(raw[cut:])
-            return subprocess.CompletedProcess(command, 0)
-        with patch.dict(os.environ, settings, clear=True), patch.object(ci.subprocess, "run", side_effect=run):
-            result = ci.obtain_archive(self.work)
-        self.assertEqual(result.read_bytes(), raw)
-        self.assertFalse(list(self.work.glob("*.part*")))
+    def test_invalid_checksum_does_not_download(self):
+        with patch.object(ci, "obtain_archive") as download:
+            with self.assertRaisesRegex(ValueError, "GAME_BUNDLE_SHA256"):
+                ci.prepare(self.work, "invalid")
+        download.assert_not_called()
+        self.assertFalse(self.work.exists())
+
+    def test_legacy_gzip_is_rejected(self):
+        source = self.root / "old.tar.gz"
+        with tarfile.open(source, "w:gz") as output:
+            info = tarfile.TarInfo("main.dat")
+            info.size = 1
+            output.addfile(info, io.BytesIO(b"x"))
+        with self.assertRaises(tarfile.ReadError):
+            ci.prepare(self.work, self.digest(source), source)
+        self.assertFalse(self.work.exists())
 
 
 if __name__ == "__main__":

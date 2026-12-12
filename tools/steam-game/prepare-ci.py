@@ -6,15 +6,12 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
-import stat
-import subprocess
 import sys
 import tarfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-import zipfile
 
 MAX_BYTES = 8 * 1024**3
 MAX_FILES = 10000
@@ -85,45 +82,8 @@ def obtain_archive(directory, local=None):
     if url:
         download_https(url, archive)
         return archive
-    repository = os.environ.get("GAME_BUNDLE_REPOSITORY", "")
-    tag = os.environ.get("GAME_BUNDLE_TAG", "")
-    asset = os.environ.get("GAME_BUNDLE_ASSET", "") or "prison-architect-linux.tar.gz"
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
-        raise ValueError("Configure GAME_BUNDLE_URL or GAME_BUNDLE_REPOSITORY")
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", tag):
-        raise ValueError("Configure a pinned GAME_BUNDLE_TAG")
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", asset):
-        raise ValueError("GAME_BUNDLE_ASSET must be one exact filename")
-    if not os.environ.get("GH_TOKEN"):
-        raise ValueError("Configure GAME_BUNDLE_TOKEN for the private release")
-    parts_text = os.environ.get("GAME_BUNDLE_PARTS", "") or "0"
-    if not re.fullmatch(r"[0-9]{1,2}", parts_text) or int(parts_text) > 64:
-        raise ValueError("GAME_BUNDLE_PARTS must be between 0 and 64")
-    count = int(parts_text)
-    names = [f"{asset}.part{i:03d}" for i in range(count)] if count else [asset]
-    command = ["gh", "release", "download", tag, "--repo", repository, "--dir", str(directory)]
-    for name in names:
-        command += ["--pattern", name]
-    result = subprocess.run(
-        command,
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-        env={**os.environ, "GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1"},
-        timeout=900,
-    )
-    if result.returncode:
-        raise RuntimeError("Private game release download failed; check repository, tag and token access")
-    downloaded = [directory / name for name in names]
-    if any(not file.is_file() for file in downloaded) or sum(file.stat().st_size for file in downloaded) > MAX_BYTES:
-        raise ValueError("Private game release has missing or oversized files")
-    if count:
-        with archive.open("xb") as output:
-            for file in downloaded:
-                with file.open("rb") as source:
-                    shutil.copyfileobj(source, output, 1024 * 1024)
-                file.unlink()
-    else:
-        downloaded[0].rename(archive)
-    return archive
+    raise ValueError("Configure GAME_BUNDLE_URL before downloading")
+
 
 
 def verify_hash(archive, expected):
@@ -152,32 +112,21 @@ def extract_archive(archive, destination):
             raise ValueError("Unpacked game exceeds its size limit")
         return destination.joinpath(*path.parts)
 
-    if zipfile.is_zipfile(archive):
-        with zipfile.ZipFile(archive) as source:
-            for info in source.infolist():
-                target = entry(info.filename, info.file_size)
-                if stat.S_ISLNK(info.external_attr >> 16):
-                    raise ValueError("Game archive must contain regular files, not symbolic links")
-                if info.is_dir():
-                    target.mkdir(parents=True, exist_ok=True)
-                    continue
-                target.parent.mkdir(parents=True, exist_ok=True)
-                with source.open(info) as input_file, target.open("xb") as output:
-                    shutil.copyfileobj(input_file, output, 1024 * 1024)
-                target.chmod(0o700 if (info.external_attr >> 16) & 0o111 else 0o600)
-    else:
-        with tarfile.open(archive, "r:*") as source:
-            for info in source:
-                target = entry(info.name, info.size)
-                if info.isdir():
-                    target.mkdir(parents=True, exist_ok=True)
-                    continue
-                if not info.isfile():
-                    raise ValueError("Game archive must contain regular files, not links or devices")
-                target.parent.mkdir(parents=True, exist_ok=True)
-                with source.extractfile(info) as input_file, target.open("xb") as output:
-                    shutil.copyfileobj(input_file, output, 1024 * 1024)
-                target.chmod(0o700 if info.mode & 0o111 else 0o600)
+    with tarfile.open(archive, "r|zst") as source:
+        for info in source:
+            target = entry(info.name, info.size)
+            if info.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            if not info.isfile():
+                raise ValueError("Game archive must contain regular files, not links or devices")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with source.extractfile(info) as input_file, target.open("xb") as output:
+                shutil.copyfileobj(input_file, output, 1024 * 1024)
+            target.chmod(0o700 if info.mode & 0o111 else 0o600)
+        while source.fileobj.read(1024 * 1024):
+            pass
+
 
 
 def find_game_root(directory):
@@ -227,6 +176,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except Exception as error:
-        print(f"Game bundle preparation failed: {error}", file=sys.stderr)
+    except Exception:
+        print("Game bundle preparation failed; verify the private source configuration and archive", file=sys.stderr)
         sys.exit(1)
