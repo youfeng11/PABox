@@ -42,7 +42,7 @@ PABox 会在启动时为匹配的 Steam Linux 版生成并应用补丁。建造�
 
 Gradle 的 `prepareSteamGame` 会将文件流式压缩为生成资源，首次进入游戏时解压到私有 Steam 库。已有游戏目录优先，内置副本不会覆盖它。Steam 仍负责登录、扫描已有文件、安装登记、补齐更新与账号拥有的 DLC，因此版本不同时仍可能下载内容。完整包会增大 APK 和安装后的存储占用。
 
-未指定目录时，构建不会携带游戏文件；从完整包切回普通构建时会自动移除生成资源。GitHub Actions 手动运行时勾选 `bundle_game` 可构建完整包；需预先配置 HTTPS 游戏包地址或私有 GitHub Release，并固定 SHA-256。普通推送与 PR 仍构建不含游戏的版本。配置方法见 [Actions 游戏包来源](tools/steam-game/README.md)。
+未指定目录时，构建不会携带游戏文件；从完整包切回普通构建时会自动移除生成资源。GitHub Actions 的推送构建默认内置游戏，手动运行的 `bundle_game` 也默认勾选；取消勾选可构建普通包。需预先配置 HTTPS 游戏包地址或私有 GitHub Release，并固定 SHA-256。PR 构建保持不含游戏，不访问游戏包凭据。配置方法见 [Actions 游戏包来源](tools/steam-game/README.md)。
 
 ## 许可证
 

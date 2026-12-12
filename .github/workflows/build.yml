@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       bundle_game:
-        description: 内置 Linux 游戏文件（需配置游戏包来源）
+        description: 内置 Linux 游戏文件（默认启用，取消可构建普通包）
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: read
@@ -18,6 +18,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      BUNDLE_GAME: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.bundle_game) }}
 
     steps:
       - name: Checkout repository
@@ -58,17 +60,17 @@ jobs:
         run: chmod +x gradlew
 
       - name: Set up Python for game bundle
-        if: github.event_name == 'workflow_dispatch' && inputs.bundle_game
+        if: env.BUNDLE_GAME == 'true'
         uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
       - name: Test game source preparation
-        if: github.event_name == 'workflow_dispatch' && inputs.bundle_game
+        if: env.BUNDLE_GAME == 'true'
         run: python -m unittest discover -s tools/steam-game -p 'test_*.py'
 
       - name: Prepare bundled Linux game
-        if: github.event_name == 'workflow_dispatch' && inputs.bundle_game
+        if: env.BUNDLE_GAME == 'true'
         env:
           GAME_BUNDLE_URL: ${{ secrets.GAME_BUNDLE_URL }}
           GAME_BUNDLE_SHA256: ${{ vars.GAME_BUNDLE_SHA256 }}
@@ -97,7 +99,7 @@ jobs:
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: PABox-debug-${{ steps.app_version.outputs.name }}${{ inputs.bundle_game && '-with-game' || '' }}
+          name: PABox-debug-${{ steps.app_version.outputs.name }}${{ env.BUNDLE_GAME == 'true' && '-with-game' || '' }}
           path: app/build/outputs/apk/debug/PABox-debug-${{ steps.app_version.outputs.name }}.apk
           retention-days: 30
           compression-level: 0
@@ -111,7 +113,7 @@ jobs:
       - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: PABox-release-${{ steps.app_version.outputs.name }}${{ inputs.bundle_game && '-with-game' || '' }}
+          name: PABox-release-${{ steps.app_version.outputs.name }}${{ env.BUNDLE_GAME == 'true' && '-with-game' || '' }}
           path: app/build/outputs/apk/release/PABox-release-${{ steps.app_version.outputs.name }}.apk
           retention-days: 30
           compression-level: 0

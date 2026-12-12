@@ -1,6 +1,6 @@
 # Actions 游戏包来源
 
-在 **Build PABox APK → Run workflow** 中勾选 `bundle_game`，可构建内置游戏的 Debug 和 Release APK。普通推送、PR 和未勾选的手动构建仍生成普通包。完整包产物名称带 `-with-game`。
+推送到 `main`、`master` 或 `dev` 时，默认构建内置游戏的 Debug 和 Release APK。**Build PABox APK → Run workflow** 中的 `bundle_game` 默认勾选，取消后可构建普通包。PR 构建始终为普通包，不访问游戏包凭据。完整包产物名称带 `-with-game`。
 
 两种来源任选一种，均须在仓库的 **Settings → Secrets and variables → Actions** 配置 `GAME_BUNDLE_SHA256` Variable，值为压缩包的完整 SHA-256。
 
