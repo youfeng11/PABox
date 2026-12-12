@@ -39,9 +39,13 @@ static void open_workshop(WorkshopFriends *friends, const char *url) {
             return;
         }
     }
+    if (!friends || !friends->original) return;
     OpenPage *methods = *(OpenPage **) friends->original;
-    methods[OPEN_WEB_PAGE](friends->original, url);
+    if (methods && methods[OPEN_WEB_PAGE]) methods[OPEN_WEB_PAGE](friends->original, url);
 }
+
+/* An unavailable context has no interfaces; existing callers can test each slot. */
+static void *empty_context[64];
 
 static OpenPage workshop_methods[OPEN_WEB_PAGE + 1] = {
     [OPEN_WEB_PAGE] = (OpenPage) open_workshop,
@@ -50,9 +54,9 @@ static OpenPage workshop_methods[OPEN_WEB_PAGE + 1] = {
 __attribute__((visibility("default")))
 void **SteamInternal_ContextInit(void *state) {
     ContextInit upstream = (ContextInit) dlsym((void *) -1, "SteamInternal_ContextInit");
-    if (!upstream) return NULL;
+    if (!upstream) return empty_context;
     void **context = upstream(state);
-    if (!context) return NULL;
+    if (!context) return empty_context;
 
     SymbolInfo caller;
     if (!dladdr(__builtin_return_address(0), &caller) || !caller.symbol
