@@ -27,6 +27,12 @@ class SteamGameInstallation {
     fun hasLegacyInstallation(): Boolean = File(directory(), INSTALLED_MARKER).isFile && game.isComplete()
 
     @Throws(IOException::class)
+    fun stageForSteam(context: Context, runtime: Path, cancelled: BooleanSupplier) {
+        stageForSteam(runtime, cancelled)
+        SteamGameBundle.stage(steamGameDirectory(runtime), { context.assets.open(it) }, cancelled)
+    }
+
+    @Throws(IOException::class)
     fun stageForSteam(runtime: Path, cancelled: BooleanSupplier) {
         if (!hasLegacyInstallation()) return
         val installed = steamGameDirectory(runtime)

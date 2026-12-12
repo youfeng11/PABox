@@ -174,7 +174,7 @@ class SteamDesktopSession private constructor(
     fun prepareGameRequest(width: Int, height: Int): Boolean {
         syncLauncherResolution(runtimeDirectory, width, height)
         val installed = isGameInstalled()
-        if (!installed) SteamGameInstallation().stageForSteam(runtimeDirectory, BooleanSupplier(::isCancelled))
+        if (!installed) SteamGameInstallation().stageForSteam(context, runtimeDirectory, BooleanSupplier(::isCancelled))
         cloudStart = if (installed) 0L else SteamGameInstallation.cloudLog(runtimeDirectory).toFile().length()
         return installed
     }
@@ -343,7 +343,7 @@ class SteamDesktopSession private constructor(
             val libraryReady = SteamGameInstallation.isInstalledInSteam(root)
             if (!libraryReady && mode.runsGame()) {
                 staging.run()
-                SteamGameInstallation().stageForSteam(root, cancelled)
+                SteamGameInstallation().stageForSteam(app, root, cancelled)
             }
             val game = SteamGameInstallation.steamGameDirectory(root).toFile().canonicalFile.toPath()
             return SteamDesktopSession(app, mode, cancelled, appData, root, session, game, libraryReady)

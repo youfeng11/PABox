@@ -7,6 +7,12 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.security.MessageDigest
+import java.util.Properties
+import java.io.StringWriter
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.attribute.PosixFilePermission
 
 plugins {
     alias(libs.plugins.android.application)
@@ -101,8 +107,78 @@ val steamClient = tasks.register<PrepareSteamClient>("prepareSteamClient") {
     offline.set(gradle.startParameter.isOffline)
 }
 
+/** Optional local Linux depot; no Steam credentials or user profile are packaged. */
+abstract class PrepareSteamGame : DefaultTask() {
+    @get:InputDirectory
+    @get:Optional
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val gameDirectory: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun prepare() {
+        val output = outputDirectory.get().asFile
+        check(!output.exists() || output.deleteRecursively()) { "Cannot clear generated game assets" }
+        check(output.mkdirs() || output.isDirectory)
+        if (!gameDirectory.isPresent) return
+        val root = gameDirectory.get().asFile.toPath().toRealPath()
+        val required = listOf("PrisonArchitect.x86_64", "main.dat", "sounds.dat", "collectables.dat", "prisons.dat")
+        required.forEach { check(Files.isRegularFile(root.resolve(it)) && Files.size(root.resolve(it)) > 0) { "Missing Linux game file: $it" } }
+        val elf = ByteArray(20)
+        Files.newInputStream(root.resolve("PrisonArchitect.x86_64")).use { input ->
+            check(input.read(elf) == elf.size && elf[0] == 127.toByte() &&
+                elf.copyOfRange(1, 4).contentEquals("ELF".toByteArray()) &&
+                elf[4] == 2.toByte() && elf[5] == 1.toByte() && elf[18] == 62.toByte() && elf[19] == 0.toByte()
+            ) { "PrisonArchitect.x86_64 must be a Linux x86-64 ELF" }
+        }
+        val roots = required + listOf("PrisonArchitect", "lib64", "Launcher")
+        val files = roots.filter { Files.exists(root.resolve(it), NOFOLLOW_LINKS) }.flatMap { name ->
+            Files.walk(root.resolve(name)).use { paths -> paths.filter { !Files.isDirectory(it, NOFOLLOW_LINKS) }.toList() }
+        }.sortedBy { root.relativize(it).toString().replace('\\', '/') }
+        val assets = output.resolve("steam-game").apply { mkdirs() }
+        val executable = ArrayList<String>()
+        var bytes = 0L
+        ZipOutputStream(assets.resolve("game.zip.part").outputStream().buffered()).use { zip ->
+            for (file in files) {
+                val actual = file.toRealPath()
+                check(actual.startsWith(root) && Files.isRegularFile(actual)) { "Game file points outside its directory: $file" }
+                val name = root.relativize(file).toString().replace('\\', '/')
+                check(name.split('/').none { it.isEmpty() || it == "." || it == ".." || ':' in it })
+                val signature = ByteArray(4)
+                Files.newInputStream(actual).use { it.read(signature) }
+                val binary = signature.contentEquals(byteArrayOf(127, 69, 76, 70)) || (signature[0] == 35.toByte() && signature[1] == 33.toByte())
+                val posixExecutable = try {
+                    Files.getPosixFilePermissions(actual).any { it in setOf(PosixFilePermission.OWNER_EXECUTE, PosixFilePermission.GROUP_EXECUTE, PosixFilePermission.OTHERS_EXECUTE) }
+                } catch (_: UnsupportedOperationException) { false }
+                if (binary || posixExecutable || name == "PrisonArchitect.x86_64" || name == "PrisonArchitect") executable += name
+                zip.putNextEntry(ZipEntry(name).apply { time = 0L })
+                bytes += Files.newInputStream(actual).use { it.copyTo(zip, 64 * 1024) }
+                zip.closeEntry()
+            }
+        }
+        val index = Properties().apply {
+            setProperty("version", "1")
+            setProperty("files", files.size.toString())
+            setProperty("bytes", bytes.toString())
+            setProperty("executables", executable.joinToString("\n"))
+        }
+        val text = StringWriter().also { index.store(it, null) }.toString()
+        assets.resolve("index.properties").writeText(text.lineSequence().filterNot { it.startsWith("#") }.joinToString("\n") + "\n", Charsets.UTF_8)
+        logger.lifecycle("Bundled Linux game: ${files.size} files, $bytes bytes")
+    }
+}
+
+val steamGame = tasks.register<PrepareSteamGame>("prepareSteamGame") {
+    val source = providers.gradleProperty("steamGameDir").orElse(providers.environmentVariable("PABOX_STEAM_GAME_DIR"))
+    gameDirectory.set(layout.dir(source.map { rootProject.file(it) }))
+    outputDirectory.set(layout.buildDirectory.dir("generated/steamGameAssets"))
+}
+
 androidComponents.onVariants { variant ->
     variant.sources.assets?.addGeneratedSourceDirectory(steamClient, PrepareSteamClient::outputDirectory)
+    variant.sources.assets?.addGeneratedSourceDirectory(steamGame, PrepareSteamGame::outputDirectory)
 }
 
 android {

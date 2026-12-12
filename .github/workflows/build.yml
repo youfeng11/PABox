@@ -6,6 +6,14 @@ on:
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
+    inputs:
+      bundle_game:
+        description: 内置 Linux 游戏文件（需配置游戏包来源）
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -49,6 +57,28 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      - name: Set up Python for game bundle
+        if: github.event_name == 'workflow_dispatch' && inputs.bundle_game
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Test game source preparation
+        if: github.event_name == 'workflow_dispatch' && inputs.bundle_game
+        run: python -m unittest discover -s tools/steam-game -p 'test_*.py'
+
+      - name: Prepare bundled Linux game
+        if: github.event_name == 'workflow_dispatch' && inputs.bundle_game
+        env:
+          GAME_BUNDLE_URL: ${{ secrets.GAME_BUNDLE_URL }}
+          GAME_BUNDLE_SHA256: ${{ vars.GAME_BUNDLE_SHA256 }}
+          GAME_BUNDLE_REPOSITORY: ${{ vars.GAME_BUNDLE_REPOSITORY }}
+          GAME_BUNDLE_TAG: ${{ vars.GAME_BUNDLE_TAG }}
+          GAME_BUNDLE_ASSET: ${{ vars.GAME_BUNDLE_ASSET }}
+          GAME_BUNDLE_PARTS: ${{ vars.GAME_BUNDLE_PARTS }}
+          GH_TOKEN: ${{ secrets.GAME_BUNDLE_TOKEN }}
+        run: python tools/steam-game/prepare-ci.py --work-dir "$RUNNER_TEMP/pabox-steam-game"
+
       - name: Cache Steam client archive
         uses: actions/cache@v4
         with:
@@ -67,9 +97,11 @@ jobs:
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: PABox-debug-${{ steps.app_version.outputs.name }}
+          name: PABox-debug-${{ steps.app_version.outputs.name }}${{ inputs.bundle_game && '-with-game' || '' }}
           path: app/build/outputs/apk/debug/PABox-debug-${{ steps.app_version.outputs.name }}.apk
           retention-days: 30
+          compression-level: 0
+          if-no-files-found: error
 
       - name: Build Release APK
         run: ./gradlew assembleRelease
@@ -79,6 +111,8 @@ jobs:
       - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: PABox-release-${{ steps.app_version.outputs.name }}
+          name: PABox-release-${{ steps.app_version.outputs.name }}${{ inputs.bundle_game && '-with-game' || '' }}
           path: app/build/outputs/apk/release/PABox-release-${{ steps.app_version.outputs.name }}.apk
           retention-days: 30
+          compression-level: 0
+          if-no-files-found: error
