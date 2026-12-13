@@ -15,10 +15,6 @@ import android.util.Log
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
-import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
-import com.youfeng.pabox.InstanceSettings
-import com.youfeng.pabox.LauncherPreferences
 import com.youfeng.pabox.R
 import com.youfeng.pabox.EscapeContext
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.AVATAR_NONE
@@ -30,7 +26,7 @@ import kotlin.math.abs
 class InputControlsView @JvmOverloads constructor(
     context: Context,
     private val renderScale: Float,
-    private val instanceName: String? = null
+    instanceName: String? = null
 ) : View(context) {
     interface InputSink {
         fun move(x: Int, y: Int)
@@ -99,18 +95,12 @@ class InputControlsView @JvmOverloads constructor(
         color = 0xC0000000.toInt()
     }
     private val hapticEnabled: Boolean
-    private val classicLayout by lazy { readLayout(CLASSIC_ASSET) }
-    private val defaultLayout by lazy { readLayout(DEFAULT_ASSET) }
-    private val escapeLayout by lazy { readLayout(ESCAPE_ASSET) }
+    private val layouts = ControlLayoutRepository(context.assets, instanceName)
 
     init {
         isFocusable = false
         loadFromPrefsOrDefault()
-        hapticEnabled = if (instanceName != null) {
-            InstanceSettings(instanceName).isHapticFeedback()
-        } else {
-            LauncherPreferences.getSingleton()?.isHapticFeedback() == true
-        }
+        hapticEnabled = layouts.haptics
     }
 
     fun setInputSink(sink: InputSink?) {
@@ -515,124 +505,20 @@ class InputControlsView @JvmOverloads constructor(
         invalidate()
     }
 
-    private fun parse(json: String): List<ControlElementDescription?>? = try {
-        GSON.fromJson(json, LAYOUT_TYPE)
-    } catch (error: Exception) {
-        Log.w(TAG, "parse layout failed: ${error.message}")
-        null
-    }
-
     fun loadFromPrefsOrDefault() {
-        val instance = instanceName?.let(::InstanceSettings)
-        touchAdaptation = instance?.usesTouchAdaptation() ?: true
-        if (touchAdaptation && inEscapeMode) {
-            val saved = (instance?.getEscapeControlsJson()
-                ?: LauncherPreferences.getSingleton()?.getEscapeControlsJson())?.let(::parse)
-            val version = instance?.getEscapeControlsVersion()
-                ?: LauncherPreferences.getSingleton()?.getEscapeControlsVersion() ?: 1
-            val additions = if (saved != null) escapeLayout.filter { description ->
-                val binding = description?.bindings?.firstOrNull()
-                val required = (version < 2 && binding == Binding.CYCLE_ESCAPE_TARGET.name) ||
-                    (version < 3 && binding == Binding.END_ESCAPE_FIGHT.name)
-                required && saved.none { it?.bindings?.firstOrNull() == binding }
-            } else emptyList()
-            if (saved != null && version < 3) {
-                saved.filterNotNull().filter { it.type == "WASD_STICK" &&
-                    it.bindings?.toList() == listOf("KEY_W", "KEY_D", "KEY_S", "KEY_A") }
-                    .forEach { it.sprint = true }
-            }
-            applyDescriptions(if (saved != null) saved + additions else escapeLayout)
-            if (saved != null && version < 3) saveToPrefs()
-            return
-        }
-        if (!touchAdaptation) {
-            val saved = instance?.getClassicControlsJson()?.let(::parse)
-            applyDescriptions(saved?.also(::addDefaultIcons) ?: classicLayout)
-            return
-        }
-        val launcher = LauncherPreferences.getSingleton()
-        val saved = (instance?.getControlsJson() ?: launcher?.getControlsJson())?.let(::parse)
-        if (saved == null) {
-            loadDefault()
-            return
-        }
-
-        addDefaultIcons(saved)
-        val version = instance?.getControlsLayoutVersion() ?: launcher?.getControlsLayoutVersion() ?: 1
-        if (version >= LauncherPreferences.CONTROLS_LAYOUT_VERSION) {
-            applyDescriptions(saved)
-        } else if (GSON.toJson(saved) == GSON.toJson(classicLayout)) {
-            loadDefault()
-        } else {
-            val place = Binding.CONFIRM_PLACEMENT.name
-            val defaultPlacement = defaultLayout.find { it?.bindings?.firstOrNull() == place }
-            val needsPlacement = saved.none { it?.bindings?.firstOrNull() == place }
-            applyDescriptions(if (needsPlacement && defaultPlacement != null) saved + defaultPlacement else saved)
-        }
+        touchAdaptation = layouts.touchEnabled
+        applyDescriptions(layouts.load(touchAdaptation, inEscapeMode))
     }
 
-    /** Restore icons to older layouts when both the original button label and binding still match. */
-    private fun addDefaultIcons(descriptions: List<ControlElementDescription?>) {
-        val icons = mutableMapOf<String, String>()
-        for (description in classicLayout) {
-            val key = description?.let(::buttonIconKey) ?: continue
-            val icon = description.icon ?: continue
-            icons[key] = icon
-        }
-        for (description in descriptions) {
-            if (description == null || description.icon != null) continue
-            val key = buttonIconKey(description) ?: continue
-            description.icon = icons[key]
-        }
-    }
+    fun loadDefault() = applyDescriptions(layouts.defaults(touchAdaptation, inEscapeMode))
 
-    private fun buttonIconKey(description: ControlElementDescription): String? {
-        val label = description.text ?: return null
-        val bindings = description.bindings ?: return null
-        if (description.type != "BUTTON" || bindings.isEmpty()) return null
-        return "$label|${bindings[0]}"
-    }
+    fun toJson(): String = layouts.encode(elements.map(ControlElement::describe))
 
-    fun loadDefault() = applyDescriptions(when {
-        !touchAdaptation -> classicLayout
-        inEscapeMode -> escapeLayout
-        else -> defaultLayout
-    })
-
-    private fun readLayout(asset: String): List<ControlElementDescription?> = try {
-        context.assets.open(asset).bufferedReader().use { input ->
-            parse(input.readText()).orEmpty()
-        }
-    } catch (error: Exception) {
-        Log.e(TAG, "control layout asset read failed: ${error.message}")
-        emptyList()
-    }
-
-    fun toJson(): String = GSON.toJson(elements.map(ControlElement::describe))
-
-    fun saveToPrefs() {
-        if (touchAdaptation && inEscapeMode) {
-            if (instanceName != null) InstanceSettings(instanceName).setEscapeControlsJson(toJson())
-            else LauncherPreferences.getSingleton()?.setEscapeControlsJson(toJson())
-            return
-        }
-        if (instanceName != null) {
-            val settings = InstanceSettings(instanceName)
-            if (touchAdaptation) settings.setControlsJson(toJson())
-            else settings.setClassicControlsJson(toJson())
-        } else {
-            LauncherPreferences.getSingleton()?.setControlsJson(toJson())
-        }
-    }
+    fun saveToPrefs() = layouts.save(touchAdaptation, inEscapeMode, toJson())
 
     companion object {
-        private const val DEFAULT_ASSET = "default_controls.json"
-        private const val ESCAPE_ASSET = "escape_controls.json"
-        private const val CLASSIC_ASSET = "classic_controls.json"
         private const val TAG = "PriDroid/Controls"
         private const val CURSOR_IDLE_MILLIS = 3000L
         private const val EDIT_PANEL_TAP_MS = 350L
-        private val GSON = Gson()
-        private val LAYOUT_TYPE = object : TypeToken<ArrayList<ControlElementDescription?>>() {}.type
     }
 }
