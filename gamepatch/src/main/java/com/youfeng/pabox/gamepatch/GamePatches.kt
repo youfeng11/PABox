@@ -21,8 +21,8 @@ object GamePatches {
             cacheKey = if (steam) "game-5-steam" else "game-5-local",
             sourceSize = 15_505_792,
             sourceSha256 = hex("7613efa9ab0efb266d3a879502b7517f45202fa1e07391a7ab22663fd38368a0"),
-            edits = BuildMenuBoundsPatch.edits + BuildToolbarSpacingPatch.edits + OffscreenBufferSizePatch.edit +
-                if (steam) emptyList() else DlcAvailabilityPatch.edits + SteamInitializationPatch.edits
+            edits = BuildMenuBoundsPatch.edits + BuildToolbarSpacingPatch.edits + DlcAvailabilityPatch.edits + OffscreenBufferSizePatch.edit +
+                if (steam) emptyList() else SteamInitializationPatch.edits
         )
 
     // Verified sessions keep the original Steam SDK initialization and entitlement checks.
