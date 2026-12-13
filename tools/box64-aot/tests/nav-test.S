@@ -1,0 +1,78 @@
+.text
+.hidden pabox_navigate
+.globl nav_test_entry
+.type nav_test_entry,%function
+nav_test_entry:
+    stp x29,x30,[sp,#-16]!
+    stp x19,x20,[sp,#-16]!
+    stp x21,x22,[sp,#-16]!
+    stp x23,x24,[sp,#-16]!
+    stp x25,x26,[sp,#-16]!
+    stp x27,x28,[sp,#-16]!
+    stp x0,x7,[sp,#-16]!
+    stp x16,x17,[sp,#-16]!
+    ldr x13,[x0]
+    ldr x15,[x0,#8]
+    ldr x14,[x0,#16]
+    mov x20,#0x1122
+    mov x21,#0x2233
+    mov x22,#0x3344
+    mov x23,#0x4455
+    mov x24,#0x5566
+    mov x25,#0x6677
+    mov x26,#0x7788
+    mov x27,#0x8899
+    mov x28,#0x99aa
+    bl pabox_navigate
+    ldp x16,x17,[sp],#16
+    ldp x0,x7,[sp],#16
+    ldr x2,[x0]
+    cmp x13,x2
+    b.ne 9f
+    ldr x2,[x0,#8]
+    cmp x15,x2
+    b.ne 9f
+    ldr x2,[x0,#16]
+    cmp x14,x2
+    b.ne 9f
+    mov x2,#0x1122
+    cmp x20,x2
+    b.ne 9f
+    mov x2,#0x2233
+    cmp x21,x2
+    b.ne 9f
+    mov x2,#0x3344
+    cmp x22,x2
+    b.ne 9f
+    mov x2,#0x4455
+    cmp x23,x2
+    b.ne 9f
+    mov x2,#0x5566
+    cmp x24,x2
+    b.ne 9f
+    mov x2,#0x6677
+    cmp x25,x2
+    b.ne 9f
+    mov x2,#0x7788
+    cmp x26,x2
+    b.ne 9f
+    mov x2,#0x8899
+    cmp x27,x2
+    b.ne 9f
+    mov x2,#0x99aa
+    cmp x28,x2
+    b.ne 9f
+    b 8f
+9:
+    mov x2,#1
+    str x2,[x0,#24]
+8:
+    ldp x27,x28,[sp],#16
+    ldp x25,x26,[sp],#16
+    ldp x23,x24,[sp],#16
+    ldp x21,x22,[sp],#16
+    ldp x19,x20,[sp],#16
+    ldp x29,x30,[sp],#16
+    ret
+.size nav_test_entry,.-nav_test_entry
+.section .note.GNU-stack,"",%progbits

@@ -1,0 +1,57 @@
+# 游戏专用 Box64
+
+PABox 为 The Jailhouse 1.02 的 Linux x86-64 版本预编译了少量 ARM64 代码。其余指令仍由 Box64 动态转译。基于 [Box64 e2345d7](https://github.com/ptitSeb/box64/tree/e2345d735af36f7915ab861a55b489d69f2350c7)，许可证见 [Box64 MIT](../../app/src/main/assets/licenses/box64-aot.txt)。
+
+## 加载范围
+
+游戏补丁模块校验游戏版本并创建当前会话的触控状态文件后，启动脚本才会选择专用转译器。游戏进程使用原有的图形桥。Steam 客户端不加载这些代码。未匹配的版本走原有转译器。专用转译器运行失败时，启动脚本保留 `box64-aot.log` 并尝试原有转译器。
+
+`activate.c` 核对 ELF 入口和关键调用位置。`box64.patch` 只在 ARM64 Dynarec 的指定位置插入代码。由于生成代码可能引用当前进程地址，专用路径关闭 Dynacache。启动日志中的 `PABox AOT active` 表示识别了目标程序，`PABox AOT emitted` 记录每处首次生成。生成记录不能用作调用次数。
+
+| 地址 | 实现 |
+| --- | --- |
+| 0xda915a | 跳过对象列表的前导空槽，全空时保留最后一个槽位供原循环处理 |
+| 0xda9185 | 成批检查邻近对象，按原顺序追加，扩容交还原循环 |
+| 0xc15f47、0xc15f59、0xc15f6b、0xc15f7d | 首个调用计算四邻格阻挡条件，保留调用方实际读取的四个字节 |
+| 0xd9d670 | 校验世界对象的槽位、占用标志和序列号 |
+| 0xbf79c0、0xdc9580 | 内联材料查找和数量读取 |
+
+这些位置依赖固定的客体寄存器和数据布局。更换游戏或 Box64 版本时需重新审核。不要跨版本复用生成代码。没有启用通用查询桥、实验库存短路、性能采样或运行时模块注入。
+
+## 重建
+
+常规 Gradle 构建和 Actions 直接打包 `gamepatch/src/main/jniLibs/arm64-v8a/libpabox_box64.so`。这是交给 GNU 加载器的 ARM64 可执行文件，文件名用于 Android 原生库的打包和解压。重建该文件需要 Python 3.10+、Git、CMake、Ninja、Android NDK 27.0.12077973 和 ARM64 GNU/Linux sysroot。交叉编译用的 Debian 包列在 [sysroot.json](sysroot.json)。解包至同一目录并保留包内链接，Windows 上可将链接实体化。sysroot 需包含 `usr/include/aarch64-linux-gnu` 和 GCC 14 的库文件。
+
+在仓库根目录运行以下命令。示例中的 LLVM 路径是 Linux 版本，Windows 上使用 `windows-x86_64/bin`。
+
+```sh
+git clone https://github.com/ptitSeb/box64.git ../box64
+LLVM="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+python tools/box64-aot/build.py --box64 ../box64 --llvm "$LLVM" --sysroot "$SYSROOT"
+```
+
+脚本在临时目录导出固定提交并应用补丁，保留上游工作区。可用 `--output` 指定独立输出。Windows 请使用较短的系统临时路径，以免上游生成包装函数的命令超过批处理长度限制。
+
+## 真机回归
+
+将 adb 加入 PATH 后指定 ARM64 Android 设备。测试在设备临时目录执行，完成后移除测试程序，无需游戏或登录。
+
+```sh
+python tools/box64-aot/tests/run.py --llvm "$LLVM" --serial "$ANDROID_SERIAL"
+```
+
+测试覆盖邻近对象输出顺序、容量不足、索引不一致、导航边界、损坏阈值、寄存器保留和空槽跳过。浮点参考实现独立编译。热路径只用整数寄存器，避免覆盖 Box64 保存的浮点状态。
+
+## xaga 实测
+
+在同一份大型监狱存档副本、1672 × 765、1 倍模拟速度下运行。三个版本都包含 NeedsSystem 补丁，沿用同一图形桥和渲染设置。每轮重新启动游戏并读档，预热 15 秒，再从 SurfaceFlinger 的游戏图层采集约 30 秒实际呈现间隔。
+
+| 方案 | 每轮 FPS | 总间隔数 | 汇总 FPS | 平均帧时间 | P95 帧时间 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| A 原有 Box64 | 13.46、13.44 | 826 | 13.45 | 74.34 ms | 91.01 ms |
+| B 专用 Box64 启用 AOT | 15.41、15.34 | 927 | 15.37 | 65.05 ms | 74.48 ms |
+| C 专用 Box64 关闭 AOT | 13.91、15.00 | 873 | 14.45 | 69.19 ms | 82.76 ms |
+
+测试顺序为 A、B、B、A、C、C。汇总 FPS 取总间隔数除以总呈现时长。B 两轮均确认九处生成记录。C 仅改变专用转译器中启用标志的赋值及对应日志，保持代码布局、Dynacache 设置和其他参数一致，未生成九处优化代码。
+
+B 相比 A 提高 14.29%，包含更换 Box64 版本的影响。B 相比 C 提高 6.36%。同版本对照位于最后两轮，数据存在时间和温度偏差，且 C 两轮波动较大。以上为单台设备、单个存档的短时测量，未分别测量九处代码的独立贡献。

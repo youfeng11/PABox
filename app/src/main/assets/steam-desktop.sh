@@ -557,18 +557,31 @@ launch_game() {
             fi
             printf '{"enableANGLE":2}\n' > "$mobileglues_config/config.json" || return 1
             printf 'mobileglues-sfpew\n' > "$session/engine"
-            if run_game /system/bin/env \
-                    MG_DIR_PATH="$mobileglues_config" MG_ANGLE_DIR= \
-                    SFPEW_EGL="$native/libmobileglues.so" PABOX_SFPEW="$native/libSimpleFPEWrapper.so" \
-                    SDL_VIDEODRIVER=x11 \
-                    BOX64_LIBGL="$worker/libpridroid_worker_egl.so" \
-                    SDL_VIDEO_GL_DRIVER=libGL.so.1 BOX64_EMULATED_LIBS=libSDL2-2.0.so.0 \
-                    /system/bin/sh -c 'exec "$@"' sh "$worker_host" \
-                    --game "$worker/ld-linux-aarch64.so.1" "$worker:$linux_libs" \
-                    "$worker/libpridroid_worker_egl.so" "$runtime/box64-linux" \
-                    "$game/PrisonArchitect.x86_64" "$session/gpu.sock"; then
-                return 0
-            fi
+            # Only a supported, verified game overlay has a touch-state file.
+            # The game-specific translator embeds ARM64 addresses in its JIT blocks.
+            for translator in "$native/libpabox_box64.so" "$runtime/box64-linux"; do
+                cache_policy=
+                if [ "$translator" = "$native/libpabox_box64.so" ]; then
+                    [ -s "$session/game-touch-state" ] && [ -x "$translator" ] || continue
+                    cache_policy=BOX64_DYNACACHE=0
+                fi
+                if run_game /system/bin/env $cache_policy \
+                        MG_DIR_PATH="$mobileglues_config" MG_ANGLE_DIR= \
+                        SFPEW_EGL="$native/libmobileglues.so" PABOX_SFPEW="$native/libSimpleFPEWrapper.so" \
+                        SDL_VIDEODRIVER=x11 \
+                        BOX64_LIBGL="$worker/libpridroid_worker_egl.so" \
+                        SDL_VIDEO_GL_DRIVER=libGL.so.1 BOX64_EMULATED_LIBS=libSDL2-2.0.so.0 \
+                        /system/bin/sh -c 'exec "$@"' sh "$worker_host" \
+                        --game "$worker/ld-linux-aarch64.so.1" "$worker:$linux_libs" \
+                        "$worker/libpridroid_worker_egl.so" "$translator" \
+                        "$game/PrisonArchitect.x86_64" "$session/gpu.sock"; then
+                    return 0
+                fi
+                kill -0 "$steam_pid" 2>/dev/null || return 24
+                if [ "$translator" = "$native/libpabox_box64.so" ]; then
+                    cp "$session/game.log" "$session/box64-aot.log"
+                fi
+            done
             cp "$session/game.log" "$session/mobileglues-sfpew.log"
             kill -0 "$steam_pid" 2>/dev/null || return 24
         fi

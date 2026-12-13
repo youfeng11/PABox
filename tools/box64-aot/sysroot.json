@@ -1,0 +1,34 @@
+[
+  {
+    "file": "libc6-dev_2.41-12+deb13u6_arm64.deb",
+    "url": "https://security.debian.org/debian-security/pool/updates/main/g/glibc/libc6-dev_2.41-12+deb13u6_arm64.deb",
+    "sha256": "8d673c98e7eace49037a0133dbb17dd0387ce7d23bee6d9b717df0c4f0e04a77",
+    "size": 1627404
+  },
+  {
+    "file": "libc6_2.41-12+deb13u6_arm64.deb",
+    "url": "https://security.debian.org/debian-security/pool/updates/main/g/glibc/libc6_2.41-12+deb13u6_arm64.deb",
+    "sha256": "ebcfd639bfc151e63d4826ea573aebc2a1cda2e0558b544fe712ea0fbd58ac30",
+    "size": 2480848
+  },
+  {
+    "file": "linux-libc-dev_6.12.121-1_all.deb",
+    "url": "https://security.debian.org/debian-security/pool/updates/main/l/linux/linux-libc-dev_6.12.121-1_all.deb",
+    "sha256": "7fbca56fa4db7ae4c5595b443eb3ff4dec98ab1294a79140d19e6dc9fb8c8904",
+    "size": 3172564
+  },
+  {
+    "file": "libgcc-14-dev_14.2.0-19_arm64.deb",
+    "url": "https://deb.debian.org/debian/pool/main/g/gcc-14/libgcc-14-dev_14.2.0-19_arm64.deb",
+    "sha256": "64b8ebc7182a69aa9525df6eab5e7eb849b947e350d821549f8a8a3e9b19e5ba",
+    "size": 2358568,
+    "primary_sha256_known": false
+  },
+  {
+    "file": "libgcc-s1_14.2.0-19_arm64.deb",
+    "url": "https://deb.debian.org/debian/pool/main/g/gcc-14/libgcc-s1_14.2.0-19_arm64.deb",
+    "sha256": "1108bc87879833d6d9a145f22a4a15cddb34e065b4b5f4b97bee586adbac2851",
+    "size": 54104,
+    "primary_sha256_known": true
+  }
+]

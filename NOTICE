@@ -68,7 +68,11 @@ app/src/main/assets/licenses/steam-linux-runtime/. The initial Steam client arch
 APK build; its URL and checksum are pinned in the same runtime manifest.
 
 Box64                   MIT License          Copyright (c) 2020 ptitSeb
-                        The Linux build is provided by Debian's arm64 Box64 package.
+                        The fallback Linux build comes from the Debian arm64 package.
+                        PABox also bundles a game-specific ARM64 build from
+                        https://github.com/ptitSeb/box64 at e2345d735af36f7915ab861a55b489d69f2350c7.
+                        Local changes and build instructions are in tools/box64-aot.
+                        MIT license in app/src/main/assets/licenses/box64-aot.txt
 
 Mesa                   MIT License          Copyright (c) The Mesa 3D Graphics
                                             Library contributors
