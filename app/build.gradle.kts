@@ -9,6 +9,9 @@ import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.security.MessageDigest
 import java.util.Properties
 import java.io.StringWriter
+import org.gradle.process.ExecOperations
+import javax.inject.Inject
+import java.util.Locale
 import com.github.luben.zstd.ZstdOutputStream
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
@@ -116,6 +119,55 @@ val steamClient = tasks.register<PrepareSteamClient>("prepareSteamClient") {
     offline.set(gradle.startParameter.isOffline)
 }
 
+/** Builds a read-only Steam entitlement probe independently of any game bundle. */
+abstract class BuildSteamAccountProbe : DefaultTask() {
+    @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sourceDirectory: DirectoryProperty
+    @get:Input abstract val ndkRevision: Property<String>
+    @get:Input abstract val hostToolchain: Property<String>
+    @get:Internal abstract val ndkDirectory: DirectoryProperty
+    @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
+    @get:LocalState abstract val linkDirectory: DirectoryProperty
+    @get:Inject protected abstract val execOperations: ExecOperations
+
+    @TaskAction fun compile() {
+        val host = hostToolchain.get()
+        val clang = ndkDirectory.get().asFile.resolve("toolchains/llvm/prebuilt/$host/bin/" +
+            if (host.startsWith("windows")) "clang.exe" else "clang")
+        val sources = sourceDirectory.get().asFile
+        val output = outputDirectory.get().asFile.apply { mkdirs() }
+        val stub = linkDirectory.get().asFile.apply { mkdirs() }.resolve("libc.so.6")
+        val flags = listOf("--target=aarch64-linux-gnu", "-fuse-ld=lld", "-shared", "-nostdlib",
+            "-ffreestanding", "-fPIC", "-O2", "-fvisibility=hidden", "-Wall", "-Wextra", "-Werror")
+        execOperations.exec {
+            executable(clang)
+            args(flags)
+            args("-Wl,-soname,libc.so.6", "-fvisibility=default", "-o", stub, sources.resolve("libc_link_stub.c"))
+        }
+        execOperations.exec {
+            executable(clang)
+            args(flags)
+            args("-Wl,-e,_start", "-Wl,--no-as-needed", "-o",
+                output.resolve("steam-license-probe-arm64.so"), sources.resolve("license_probe.c"), stub)
+        }
+    }
+}
+
+val steamAccountProbe = tasks.register<BuildSteamAccountProbe>("buildSteamAccountProbe") {
+    sourceDirectory.set(layout.projectDirectory.dir("src/main/cpp/steam_account"))
+    ndkDirectory.set(androidComponents.sdkComponents.ndkDirectory)
+    ndkRevision.set(libs.versions.ndk.get())
+    hostToolchain.set(providers.systemProperty("os.name").map { name ->
+        when {
+            name.lowercase(Locale.ROOT).startsWith("windows") -> "windows-x86_64"
+            name.lowercase(Locale.ROOT).startsWith("mac") -> "darwin-x86_64"
+            else -> "linux-x86_64"
+        }
+    })
+    outputDirectory.set(layout.buildDirectory.dir("generated/steamAccountAssets"))
+    linkDirectory.set(layout.buildDirectory.dir("intermediates/steamAccountLink"))
+}
+
 /** Optional local Linux depot; no Steam credentials or user profile are packaged. */
 abstract class PrepareSteamGame : DefaultTask() {
     @get:InputDirectory
@@ -200,6 +252,7 @@ val steamGame = tasks.register<PrepareSteamGame>("prepareSteamGame") {
 }
 
 androidComponents.onVariants { variant ->
+    variant.sources.assets?.addGeneratedSourceDirectory(steamAccountProbe, BuildSteamAccountProbe::outputDirectory)
     variant.sources.assets?.addGeneratedSourceDirectory(steamClient, PrepareSteamClient::outputDirectory)
     variant.sources.assets?.addGeneratedSourceDirectory(steamGame, PrepareSteamGame::outputDirectory)
 }

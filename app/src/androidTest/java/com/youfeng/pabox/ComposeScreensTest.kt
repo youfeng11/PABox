@@ -39,20 +39,26 @@ class ComposeScreensTest {
     @Test
     fun launcherOffersPlayWorkshopAndGitHub() {
         var installed by mutableStateOf(false)
+        var account by mutableStateOf(SteamAccountState.SIGNED_OUT)
         var action = ""
         compose.setContent {
             PABoxTheme {
-                LauncherScreen(installed, { action = "play" }, { action = "workshop" }, { action = "github" })
+                LauncherScreen(installed, { action = "play" }, { action = "workshop" }, { action = "github" },
+                    accountState = account, onAccount = { action = "account" })
             }
         }
         compose.onNodeWithText(label(R.string.steam_install_consent)).assertHeightIsAtLeast(56.dp).performClick()
         compose.runOnIdle { assertEquals("play", action); installed = true }
         compose.onNodeWithText(label(R.string.steam_play)).assertIsDisplayed()
-        compose.onAllNodes(hasClickAction()).assertCountEquals(3)
+        compose.onNodeWithText(label(R.string.steam_workshop_web)).assertDoesNotExist()
+        compose.onNodeWithText(label(R.string.steam_account_title)).performScrollTo().performClick()
+        compose.runOnIdle { assertEquals("account", action); account = SteamAccountState.READY }
+        compose.onNodeWithText(label(R.string.steam_account_title)).assertDoesNotExist()
+        compose.onAllNodes(hasClickAction()).assertCountEquals(4)
         val workshop = compose.onNodeWithText(label(R.string.steam_workshop_web))
         val github = compose.onNodeWithText(label(R.string.launcher_github))
         assertTrue(github.fetchSemanticsNode().positionInRoot.y > workshop.fetchSemanticsNode().positionInRoot.y)
-        workshop.assertHeightIsAtLeast(48.dp).performClick()
+        workshop.performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
         compose.runOnIdle { assertEquals("workshop", action) }
         github.performScrollTo().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
         compose.runOnIdle { assertEquals("github", action) }

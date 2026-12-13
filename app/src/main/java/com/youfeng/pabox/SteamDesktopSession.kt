@@ -35,7 +35,7 @@ class SteamDesktopSession private constructor(
     @JvmField val launchFilesReady: Boolean
 ) : AutoCloseable {
     enum class Mode(val scriptMode: String) {
-        GAME("game"), WORKSHOP("workshop"), IDLE("idle");
+        GAME("game"), ACCOUNT("account"), WORKSHOP("workshop"), IDLE("idle");
 
         fun runsGame(): Boolean = this == GAME
     }
@@ -102,6 +102,13 @@ class SteamDesktopSession private constructor(
             Files.copy(it, directory.resolve("steam-workshop-link.so"))
         }
 
+        context.assets.open("steam-license-probe-arm64.so").use {
+            Files.copy(it, directory.resolve("steam-license-probe"), REPLACE_EXISTING)
+        }
+        if (!directory.resolve("steam-license-probe").toFile().setExecutable(true, true)) {
+            throw IOException("Cannot prepare Steam license verification")
+        }
+
         val locale = SteamContainerLocale.prepare(context, runtimeDirectory, deviceLocale)
         steamLanguage = locale.steamLanguage
         if (mode.runsGame()) syncLauncherResolution(runtimeDirectory, width, height)
@@ -109,7 +116,8 @@ class SteamDesktopSession private constructor(
         val builder = ProcessBuilder(
             "/system/bin/sh", script.toString(), runtimeDirectory.toString(), context.applicationInfo.nativeLibraryDir,
             appData.toString(), directory.toString(), gameDirectory.toString(), context.dataDir.path,
-            width.toString(), height.toString(), gameUiScale, worker, mode.scriptMode
+            width.toString(), height.toString(), gameUiScale, worker,
+            if (mode.runsGame()) Mode.IDLE.scriptMode else mode.scriptMode
         )
         val environment = builder.environment()
         environment["LANG"] = locale.lang
@@ -137,13 +145,16 @@ class SteamDesktopSession private constructor(
         } else 0L
         starting.run()
         installProgress = SteamInstallProgress(runtimeDirectory)
+        val account = SteamAccountSession.begin(runtimeDirectory, directory)
         val launched = try {
             builder.redirectErrorStream(true)
                 .redirectOutput(directory.resolve("launch.log").toFile()).start()
         } catch (failure: IOException) {
+            account.failed()
             close()
             throw failure
         }
+        account.observe(launched)
         synchronized(this) {
             process = launched
             if (stopped || cancelled.asBoolean) {
@@ -166,8 +177,11 @@ class SteamDesktopSession private constructor(
     fun consumeWorkshopRequest(): Boolean = Files.deleteIfExists(directory.resolve("workshop-from-game"))
 
     @Throws(IOException::class)
-    fun openWorkshop() {
-        Files.write(directory.resolve("open-workshop"), ByteArray(0))
+    internal fun openClient(page: SteamClientPage) {
+        for (other in SteamClientPage.entries) {
+            if (other != page) Files.deleteIfExists(directory.resolve(other.request))
+        }
+        Files.write(directory.resolve(page.request), ByteArray(0))
     }
 
     /** Prepare the existing session for a Play request from the launcher. */

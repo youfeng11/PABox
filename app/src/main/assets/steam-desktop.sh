@@ -244,7 +244,9 @@ if [ -n "${PRIDROID_STEAM_UI_SCALE:-}" ]; then
     set -- "$@" -forcedesktopscaling "$PRIDROID_STEAM_UI_SCALE"
 fi
 if [ -n "${PRIDROID_STEAM_LANGUAGE:-}" ]; then set -- "$@" -language "$PRIDROID_STEAM_LANGUAGE"; fi
-if [ "$mode" = workshop ]; then
+if [ "$mode" = account ]; then
+    set -- "$@" 'steam://open/main'
+elif [ "$mode" = workshop ]; then
     set -- "$@" 'steam://url/SteamWorkshopPage/233450'
 elif [ -s "$steam/config/loginusers.vdf" ] &&
         { [ "$mode" = idle ] || { [ "$mode" = game ] && [ -f "$session/game-ready" ]; }; }; then
@@ -283,9 +285,32 @@ remove_applied_steam_archives() (
     done
 )
 
+check_steam_license() {
+    [ -s "$session/license-check-request" ] || return 0
+    mv -f "$session/license-check-request" "$session/license-check-pending" || return 0
+    request=$(cat "$session/license-check-pending")
+    case "$request" in ''|*[!0-9-]*) return 0 ;; esac
+    probe_result=0
+    LD_LIBRARY_PATH="$native:$linux_libs" LD_PRELOAD="$native/libpridroid_steam_talloc.so" \
+        timeout -s KILL 25 "$proot" --link2symlink --kill-on-exit -r / -w "$steam" \
+        -b "$session:/tmp" -b "$session/shm:/dev/shm" \
+        /system/bin/env -u LD_PRELOAD -u LD_LIBRARY_PATH -u SteamAppId -u SteamGameId \
+        "$ldr" --argv0 "$session/steam-license-probe" --library-path "$TGCOMPAT_LIBRARY_PATH" \
+        --preload "$TGCOMPAT_EXEC_LD_PRELOAD" "$session/steam-license-probe" "$client/steamclient.so" \
+        > "$session/license-check.log" 2>&1 || probe_result=$?
+    case "$probe_result" in
+        0) verdict=owned ;;
+        10) verdict=not-owned ;;
+        *) verdict=unavailable ;;
+    esac
+    printf '%s %s\n' "$request" "$verdict" > "$session/license-check-result.new"
+    mv -f "$session/license-check-result.new" "$session/license-check-result"
+}
+
 wait_for_steam_client() {
     last_update=
     while ! grep -q "steamwebhelper.sh: No such file" "$session/steam.log"; do
+        check_steam_license
         kill -0 "$steam_pid" 2>/dev/null || return 22
         update=$(tail -n 30 "$session/steam.log" |
             sed -n -e 's/^.*Set percent complete: \([0-9][0-9]*\)[[:space:]]*$/update:\1/p' \
@@ -314,20 +339,14 @@ wait_for_steam_client() {
     remove_applied_steam_archives
 }
 
-# Only a download/install request needs an authenticated library session.
-wait_for_steam_install_session() {
-    printf 'sign-in\n' > "$session/state"
-    while kill -0 "$steam_pid" 2>/dev/null; do
-        # Steam logs Success after the connection, library and user session are initialized.
-        if [ -f "$login_log" ]; then
-            if [ "$(wc -c < "$login_log")" -lt "$((login_offset - 1))" ]; then login_offset=1; fi
-            login_state=$(tail -c "+$login_offset" "$login_log" |
-                sed -n 's/^.*SetLoginState: \([A-Za-z][A-Za-z]*\) - OK.*$/\1/p' | tail -n 1)
-            [ "$login_state" != "Success" ] || break
-        fi
-        sleep 0.5
-    done
-    kill -0 "$steam_pid" 2>/dev/null || return 24
+# Login is a shared client concern, independent of the current screen.
+steam_signed_in() {
+    [ -f "$login_log" ] || return 1
+    if [ "$(wc -c < "$login_log")" -lt "$((login_offset - 1))" ]; then login_offset=1; fi
+    login_state=$(tail -c "+$login_offset" "$login_log" |
+        sed -n 's/^.*SetLoginState: \([A-Za-z][A-Za-z]*\) - OK.*$/\1/p' | tail -n 1)
+    [ "$login_state" = Success ] || return 1
+    [ -s "$session/license-check-granted" ]
 }
 
 retried_native_start=0
@@ -358,7 +377,12 @@ while :; do
     retried_native_start=1
 done
 
+open_account() {
+    [ -p "$pipe" ] && send_steam_command 'steam://open/main'
+}
+
 open_workshop() {
+    steam_signed_in || return 26
     [ -p "$pipe" ] && send_steam_command 'steam://url/SteamWorkshopPage/233450'
 }
 
@@ -383,7 +407,11 @@ run_game() {
 wait_for_game() {
     while kill -0 "$game_pid" 2>/dev/null; do
         kill -0 "$steam_pid" 2>/dev/null || return 24
-        if [ -f "$session/open-workshop" ]; then
+        check_steam_license
+        if [ -f "$session/open-account" ]; then
+            rm -f "$session/open-account"
+            open_account || printf 'Unable to open Steam account\n' >&2
+        elif [ -f "$session/open-workshop" ]; then
             rm -f "$session/open-workshop"
             open_workshop || printf 'Unable to open Steam Workshop\n' >&2
         fi
@@ -398,7 +426,10 @@ wait_for_game() {
 launch_game() {
     # Complete local files launch immediately; missing files still install through Steam.
     if [ ! -f "$session/game-ready" ]; then
-        wait_for_steam_install_session || return $?
+        if ! steam_signed_in; then
+            printf 'account-required\n' > "$session/state"
+            return 26
+        fi
         printf 'install\n' > "$session/state"
         ui_log="$steam/logs/webhelper_js.txt"
         if [ -f "$ui_log" ]; then
@@ -410,6 +441,7 @@ launch_game() {
         manifest="$steam/steamapps/appmanifest_233450.acf"
         checks=0
         until [ -f "$manifest" ] || [ "$checks" -ge 12 ]; do
+            check_steam_license
             kill -0 "$steam_pid" 2>/dev/null || return 24
             checks=$((checks + 1))
             sleep .5
@@ -418,12 +450,14 @@ launch_game() {
             printf 'install-confirm\n' > "$session/state"
             send_steam_command 'steam://install/233450' || return 25
             until [ -f "$manifest" ]; do
+                check_steam_license
                 kill -0 "$steam_pid" 2>/dev/null || return 24
                 sleep .5
             done
             printf 'install\n' > "$session/state"
         fi
         until [ -f "$session/game-ready" ]; do
+            check_steam_license
             kill -0 "$steam_pid" 2>/dev/null || return 24
             sleep 1
         done
@@ -526,11 +560,23 @@ launch_game() {
         "$game/PrisonArchitect.x86_64"
 }
 
+request_workshop() {
+    if open_workshop; then
+        printf 'workshop\n' > "$session/state"
+    else
+        result=$?
+        [ "$result" -eq 26 ] || return "$result"
+        printf 'account-required\n' > "$session/state"
+    fi
+}
+
 run_requested_game() {
     result=0
     launch_game || result=$?
     kill -0 "$steam_pid" 2>/dev/null || exit 24
-    if [ "$result" -eq 0 ]; then
+    if [ "$result" -eq 26 ]; then
+        printf 'account-required\n' > "$session/state"
+    elif [ "$result" -eq 0 ]; then
         printf 'idle\n' > "$session/state"
     else
         printf 'game-failed\n' > "$session/state"
@@ -540,20 +586,27 @@ run_requested_game() {
 case "$mode" in
     game) run_requested_game ;;
     idle) printf 'idle\n' > "$session/state" ;;
+    account)
+        open_account || exit 25
+        printf 'account\n' > "$session/state"
+        ;;
     workshop)
-        open_workshop || exit 25
-        printf 'workshop\n' > "$session/state"
+        request_workshop || exit 25
         ;;
 esac
 
 while kill -0 "$steam_pid" 2>/dev/null; do
+    check_steam_license
     if [ -f "$session/open-game" ]; then
         rm -f "$session/open-game"
         run_requested_game
+    elif [ -f "$session/open-account" ]; then
+        rm -f "$session/open-account"
+        open_account || exit 25
+        printf 'account\n' > "$session/state"
     elif [ -f "$session/open-workshop" ]; then
         rm -f "$session/open-workshop"
-        open_workshop || exit 25
-        printf 'workshop\n' > "$session/state"
+        request_workshop || exit 25
     fi
     sleep .25
 done

@@ -67,6 +67,10 @@ data class SteamStatusCard(
     val hint: String? = null,
     val progress: Float? = null,
     val waiting: Boolean = true,
+    val actionLabel: String? = null,
+    val onAction: (() -> Unit)? = null,
+    val secondaryActionLabel: String? = null,
+    val onSecondaryAction: (() -> Unit)? = null,
 )
 
 internal enum class SteamPage : NavKey { Desktop, Controls, Gamepad }
@@ -284,11 +288,11 @@ private fun StartupCard(status: SteamStatusCard, modifier: Modifier) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Surface(
                     shape = MaterialTheme.shapes.small,
-                    color = if (status.waiting) colors.primaryContainer else colors.errorContainer,
-                    contentColor = if (status.waiting) colors.onPrimaryContainer else colors.onErrorContainer,
+                    color = if (status.waiting || status.onAction != null) colors.primaryContainer else colors.errorContainer,
+                    contentColor = if (status.waiting || status.onAction != null) colors.onPrimaryContainer else colors.onErrorContainer,
                 ) {
                     Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
-                        if (status.waiting) Icon(painterResource(R.drawable.ic_steam), null, Modifier.size(24.dp))
+                        if (status.waiting || status.onAction != null) Icon(painterResource(R.drawable.ic_steam), null, Modifier.size(24.dp))
                         else Icon(Icons.Filled.Warning, null, Modifier.size(23.dp))
                     }
                 }
@@ -310,6 +314,14 @@ private fun StartupCard(status: SteamStatusCard, modifier: Modifier) {
             }
             status.hint?.let {
                 Text(it, color = colors.primary, style = MaterialTheme.typography.bodyMedium)
+            }
+            val action = status.onAction
+            if (action != null && status.actionLabel != null) {
+                FilledTonalButton(action) { Text(status.actionLabel) }
+            }
+            val secondary = status.onSecondaryAction
+            if (secondary != null && status.secondaryActionLabel != null) {
+                FilledTonalButton(secondary) { Text(status.secondaryActionLabel) }
             }
         }
     }

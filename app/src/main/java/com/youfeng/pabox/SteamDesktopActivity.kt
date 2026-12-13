@@ -88,14 +88,16 @@ class SteamDesktopActivity : AppCompatActivity() {
     private lateinit var controlOverlay: InputControlsView
     private lateinit var mode: SteamDesktopSession.Mode
     private var downloadServiceSession = 0L
-    @Volatile private var workshopOpen = false
+    @Volatile private var clientOpen = false
+    @Volatile private var clientPage = SteamClientPage.WORKSHOP
+    @Volatile private var accountManagement = false
     @Volatile private var gameRequested = false
     @Volatile private var pendingGameRequest = false
-    @Volatile private var pendingWorkshopRequest = false
+    @Volatile private var pendingClientRequest = false
     @Volatile private var observedPhase = ""
     private val refreshDesktopControls = AtomicBoolean(false)
     private val installConsent = AtomicBoolean(false)
-    private var workshopReturnsToGame = false
+    private var clientReturnsToGame = false
     private var returningToLauncher = false
     private var returnWhenResumed = false
     private var runtimeFailed = false
@@ -115,7 +117,7 @@ class SteamDesktopActivity : AppCompatActivity() {
     private val refreshEscapeFeedback = object : Runnable {
         override fun run() {
             controlOverlay.removeCallbacks(this)
-            if (closed || !resumed || !gameVisible || workshopOpen || !desktopUi.isDesktop ||
+            if (closed || !resumed || !gameVisible || clientOpen || !desktopUi.isDesktop ||
                 !touchAdaptation || !controlOverlay.inEscapeMode) return
             controlOverlay.setEscapeFeedback(runtimeSession?.escapeState()?.escapeFeedback ?: 0L)
             controlOverlay.postOnAnimation(this)
@@ -131,8 +133,8 @@ class SteamDesktopActivity : AppCompatActivity() {
             }
         }
     }
-    private val workshopBackCallback = object : OnBackPressedCallback(false) {
-        override fun handleOnBackPressed() = closeWorkshop()
+    private val clientBackCallback = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = closeClientPage()
     }
 
     override fun onCreate(state: Bundle?) {
@@ -142,16 +144,17 @@ class SteamDesktopActivity : AppCompatActivity() {
         mode = modeFrom(intent)
         gameRequested = mode.runsGame()
         readInstallConsent(intent)
-        if (mode != SteamDesktopSession.Mode.WORKSHOP &&
+        if (mode.runsGame() &&
             !SteamGameInstallation.isReadyToLaunch(SteamRuntimeProvisioner.location(this))
         ) {
             downloadServiceSession = DownloadKeepAliveService.start(this)
         }
-        workshopOpen = !mode.runsGame()
+        clientOpen = !mode.runsGame()
+        clientPage = if (mode == SteamDesktopSession.Mode.ACCOUNT) SteamClientPage.ACCOUNT else SteamClientPage.WORKSHOP
         SteamPage.entries.firstOrNull { it.name == state?.getString(SAVED_TOOL_PAGE) }?.let(desktopUi::showPage)
         onBackPressedDispatcher.addCallback(this, launcherBack)
         onBackPressedDispatcher.addCallback(this, gameBack)
-        onBackPressedDispatcher.addCallback(this, workshopBackCallback)
+        onBackPressedDispatcher.addCallback(this, clientBackCallback)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes = window.attributes.apply { preferredRefreshRate = FrameRateLimit.DEFAULT.fps.toFloat() }
 
@@ -227,9 +230,9 @@ class SteamDesktopActivity : AppCompatActivity() {
         gamepad = GamepadHandler(this, controlOverlay)
         startup = SteamStartupStatus(this, desktopUi::setStatus, mode.runsGame())
         startup.show(SteamStartupStatus.Stage.RUNTIME, R.string.steam_desktop_starting)
-        desktopUi.setControls(false, false, workshopOpen)
+        desktopUi.setControls(false, false, clientOpen)
         val screen = desktopUi.create(
-            this, contents, ::toggleGameKeyboard, ::showControlSettings, ::closeWorkshop, settings,
+            this, contents, ::toggleGameKeyboard, ::showControlSettings, ::closeClientPage, settings,
             onToolBack = ::closeToolPage, onControlsSaved = ::reloadControlLayout,
         )
         SteamWindowInsets.prepareFullscreen(window, screen)
@@ -255,6 +258,7 @@ class SteamDesktopActivity : AppCompatActivity() {
     }
 
     private fun modeFrom(intent: Intent): SteamDesktopSession.Mode = when {
+        intent.getBooleanExtra(EXTRA_ACCOUNT, false) -> SteamDesktopSession.Mode.ACCOUNT
         intent.getBooleanExtra(EXTRA_WORKSHOP, false) -> SteamDesktopSession.Mode.WORKSHOP
         else -> SteamDesktopSession.Mode.GAME
     }
@@ -276,11 +280,18 @@ class SteamDesktopActivity : AppCompatActivity() {
         returningToLauncher = false
         returnWhenResumed = false
         desktopUi.showPage(SteamPage.Desktop)
-        workshopReturnsToGame = false
-        val play = modeFrom(intent).runsGame()
-        workshopOpen = !play
+        clientReturnsToGame = false
+        val requestedMode = modeFrom(intent)
+        val play = requestedMode.runsGame()
+        if (observedPhase != "game") {
+            startup.hide()
+            startup = SteamStartupStatus(this, desktopUi::setStatus, play)
+        }
+        clientOpen = !play
+        accountManagement = false
+        clientPage = if (requestedMode == SteamDesktopSession.Mode.ACCOUNT) SteamClientPage.ACCOUNT else SteamClientPage.WORKSHOP
         if (play) {
-            pendingWorkshopRequest = false
+            pendingClientRequest = false
             if (!gameRequested) {
                 if (!SteamGameInstallation.isReadyToLaunch(SteamRuntimeProvisioner.location(this))) {
                     downloadServiceSession = DownloadKeepAliveService.start(this)
@@ -294,8 +305,11 @@ class SteamDesktopActivity : AppCompatActivity() {
                 showDesktop(false, false, "preparing")
             }
         } else {
-            pendingWorkshopRequest = true
-            showDesktop(false, false, "workshop")
+            if (observedPhase == "account-required") DownloadKeepAliveService.stop(this, downloadServiceSession)
+            pendingGameRequest = false
+            if (observedPhase != "game") gameRequested = false
+            pendingClientRequest = true
+            showDesktop(false, false, clientPage.phase)
         }
         refreshDesktopControls.set(true)
     }
@@ -379,10 +393,10 @@ class SteamDesktopActivity : AppCompatActivity() {
     private fun refreshGameInput() {
         if (!::gamepad.isInitialized) return
         val nativePage = desktopUi.isDesktop
-        if (!touchAdaptation || !gameVisible || workshopOpen) runtimeSession?.escapeState()?.clearEscapeTarget()
+        if (!touchAdaptation || !gameVisible || clientOpen) runtimeSession?.escapeState()?.clearEscapeTarget()
         launcherBack.isEnabled = nativePage
         gameBack.isEnabled = nativePage && gameVisible
-        workshopBackCallback.isEnabled = nativePage && workshopOpen
+        clientBackCallback.isEnabled = nativePage && clientOpen
         controlOverlay.visibility = if (nativePage && gameVisible) View.VISIBLE else View.GONE
         desktop.isFocusableInTouchMode = nativePage
         desktop.isFocusable = nativePage
@@ -510,18 +524,20 @@ class SteamDesktopActivity : AppCompatActivity() {
     }
 
     private fun openWorkshop() {
-        if (closed || workshopOpen || !gameVisible || returningToLauncher) return
-        workshopReturnsToGame = true
-        workshopOpen = true
+        if (closed || clientOpen || !gameVisible || returningToLauncher) return
+        clientReturnsToGame = true
+        clientPage = SteamClientPage.WORKSHOP
+        clientOpen = true
+        pendingClientRequest = true
         showDesktop(false, false, "workshop")
     }
 
-    private fun closeWorkshop() {
+    private fun closeClientPage() {
         getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(desktop.windowToken, 0)
-        workshopOpen = false
+        clientOpen = false
         refreshGameInput()
-        if (workshopReturnsToGame && gameRequested) {
-            workshopReturnsToGame = false
+        if (clientReturnsToGame && gameRequested) {
+            clientReturnsToGame = false
             desktopUi.setControls(false, false, false)
             refreshDesktopControls.set(true)
         } else {
@@ -576,10 +592,6 @@ class SteamDesktopActivity : AppCompatActivity() {
             })
             runtimeSession = session
             if (closed) return
-            if (prelaunched == null && mode.runsGame() && session.launchFilesReady) {
-                prepareGame(session)
-                DownloadKeepAliveService.stop(this, downloadServiceSession)
-            }
             if (closed) return
 
             if (prelaunched == null) session.configureDesktop()
@@ -592,20 +604,13 @@ class SteamDesktopActivity : AppCompatActivity() {
                 ) throw failure
                 Log.w(TAG, "Could not prepare Android game audio", failure)
             }
-            val process = if (prelaunched != null) {
-                if (workshopOpen) {
-                    pendingWorkshopRequest = true
-                } else if (gameRequested) {
-                    pendingGameRequest = true
-                }
-                prelaunched.process
-            } else {
-                session.start(config, worker) {
-                    runOnUiThread {
-                        if (!closed) startup.show(SteamStartupStatus.Stage.STEAM, R.string.steam_desktop_starting)
-                    }
+            val process = prelaunched?.process ?: session.start(config, worker) {
+                runOnUiThread {
+                    if (!closed) startup.show(SteamStartupStatus.Stage.STEAM, R.string.steam_desktop_starting)
                 }
             }
+            if (clientOpen) pendingClientRequest = true
+            else if (gameRequested) pendingGameRequest = true
             if (activityStopped) session.prepareForShutdown()
             val socket = session.directory.resolve(".X11-unix/X73")
             while (!closed && process.isAlive && !Files.exists(socket)) Thread.sleep(100)
@@ -623,7 +628,7 @@ class SteamDesktopActivity : AppCompatActivity() {
             if (!closed) {
                 val code = process.waitFor()
                 val phase = session.phase()
-                if (code == 0 && (phase == "idle" || phase == "shutdown" || phase == "workshop")) {
+                if (code == 0 && (phase == "idle" || phase == "shutdown" || (phase == "workshop" || phase == "account"))) {
                     runOnUiThread(::finish)
                 } else {
                     throw IOException("Steam runtime exited with status $code")
@@ -687,7 +692,8 @@ class SteamDesktopActivity : AppCompatActivity() {
         var startingGame = false
         var hasShownGameWindow = false
         var lastPhase = ""
-        var lastWorkshop = false
+        var lastAdmissionPhase: String? = null
+        var lastClient = false
         var lastCharacterMode = 0
         var lastCanConfirmPlacement = false
         var lastCanRotate = false
@@ -707,13 +713,13 @@ class SteamDesktopActivity : AppCompatActivity() {
             if (now >= nextWindowCheck) {
                 val phase = session.phase()
                 observedPhase = phase
-                val canOpenFromLauncher = phase == "workshop" || phase == "idle" || phase == "game-failed"
+                val canOpenFromLauncher = phase == "workshop" || phase == "account" || phase == "idle" || phase == "game-failed" || phase == "account-required"
 
                 if (phase != lastPhase && !pendingGameRequest && (phase == "idle" || phase == "game-failed")) {
                     gameRequested = false
-                    if (phase == "idle" && !workshopOpen) {
+                    if (phase == "idle" && !clientOpen) {
                         runOnUiThread {
-                            if (!closed && !pendingGameRequest && !gameRequested && !workshopOpen && !returningToLauncher) {
+                            if (!closed && !pendingGameRequest && !gameRequested && !clientOpen && !returningToLauncher) {
                                 if (resumed && desktopUi.isDesktop) returnToLauncher() else returnWhenResumed = true
                             }
                         }
@@ -730,16 +736,25 @@ class SteamDesktopActivity : AppCompatActivity() {
                     waitingForInstall = !installed
                     lastInstallStatus = null
                     nextInstallProgressCheck = 0
-                    if (!closed) session.openGame()
+                    if (!closed && gameRequested && !clientOpen) session.openGame()
                 }
-                if (pendingWorkshopRequest && (canOpenFromLauncher || phase == "game")) {
-                    pendingWorkshopRequest = false
-                    if (workshopOpen && phase != "game") session.openWorkshop()
+                if (pendingClientRequest && (canOpenFromLauncher || phase == "game")) {
+                    pendingClientRequest = false
+                    if (clientOpen) session.openClient(clientPage)
                 }
                 val installing = waitingForInstall && phase == "install"
                 if (phase == "game" && session.consumeWorkshopRequest()) runOnUiThread(::openWorkshop)
-                val workshop = workshopOpen
-                if (workshop && !lastWorkshop && phase == "game") session.openWorkshop()
+                val workshop = clientOpen
+                val accountState = SteamAccountSession.state.value
+                val admissionPhase = when (accountState) {
+                    SteamAccountState.VERIFYING -> "license-checking"
+                    SteamAccountState.REJECTED -> "account-rejected"
+                    SteamAccountState.VERIFY_FAILED -> "license-failed"
+                    else -> if (workshop && clientPage == SteamClientPage.WORKSHOP && !accountState.canUseWorkshop) "account-required" else null
+                }
+                val blockedAccount = workshop && !accountManagement && admissionPhase != null
+                if (workshop && clientPage == SteamClientPage.WORKSHOP && accountState.canUseWorkshop &&
+                    lastAdmissionPhase != null && phase == "account-required") pendingClientRequest = true
 
                 val game = !workshop && phase == "game"
                 val adaptedGame = game && touchAdaptation
@@ -763,13 +778,13 @@ class SteamDesktopActivity : AppCompatActivity() {
                         refreshEscapeFeedback.run()
                     }
                 }
-                val steamWindow = (workshop && (phase == "workshop" || phase == "game")) ||
+                val steamWindow = (workshop && (phase == "workshop" || phase == "account" || phase == "game")) ||
                     (waitingForInstall && phase == "install-confirm")
                 val isResumed = resumed
                 val ready = when {
-                    !isResumed -> false
+                    !isResumed || blockedAccount -> false
                     steamWindow || phase == "sign-in" -> {
-                        if (visible && lastPhase == phase && lastWorkshop == workshop && now < nextSteamWindowCheck) true
+                        if (visible && lastPhase == phase && lastClient == workshop && now < nextSteamWindowCheck) true
                         else {
                             nextSteamWindowCheck = now + 1000L
                             capture.foregroundSteam(
@@ -800,21 +815,23 @@ class SteamDesktopActivity : AppCompatActivity() {
                 // Xvfb includes its cursor in the mapped framebuffer.
                 capture.setCursorHidden(ready && workshop && steamWindow && phase != "install-confirm")
                 if (refreshDesktopControls.getAndSet(false) || visible != ready || game != startingGame ||
-                    workshop != lastWorkshop || phase != lastPhase
+                    workshop != lastClient || phase != lastPhase || admissionPhase != lastAdmissionPhase
                 ) {
                     visible = ready
                     startingGame = game
-                    lastWorkshop = workshop
+                    lastClient = workshop
                     lastPhase = phase
+                    lastAdmissionPhase = admissionPhase
                     val displayPhase = when {
+                        blockedAccount -> admissionPhase!!
                         phase == "install" -> if (waitingForInstall) "install" else "preparing"
-                        steamWindow && phase != "install-confirm" -> "workshop"
+                        steamWindow && phase != "install-confirm" -> clientPage.phase
                         isResumed && game && !ready && hasShownGameWindow -> "game-exiting"
-                        !workshop && gameRequested && (phase == "idle" || phase == "workshop") -> "preparing"
+                        !workshop && gameRequested && (phase == "idle" || (phase == "workshop" || phase == "account")) -> "preparing"
                         else -> phase
                     }
                     runOnUiThread {
-                        if (resumed && !returningToLauncher && workshop == workshopOpen) {
+                        if (resumed && !returningToLauncher && workshop == clientOpen) {
                             showDesktop(ready, game, displayPhase)
                         }
                     }
@@ -873,7 +890,7 @@ class SteamDesktopActivity : AppCompatActivity() {
             refresh = false
             val captureLimit = if (startingGame) frameRateLimit else FrameRateLimit.DEFAULT
             lastCapture = captureLimit.awaitNextFrame(lastCapture)
-            val workshopFrame = lastWorkshop && (lastPhase == "workshop" || lastPhase == "game")
+            val workshopFrame = lastClient && (lastPhase == "workshop" || lastPhase == "account" || lastPhase == "game")
             if (mapped == null || !desktop.updateMapped(
                     mapped.pixels, mapped.snapshot, capture.width, capture.height, startingGame, workshopFrame,
                 )
@@ -891,7 +908,7 @@ class SteamDesktopActivity : AppCompatActivity() {
     private fun prepareGame(session: SteamDesktopSession) {
         session.prepareGame { archive ->
             runOnUiThread {
-                if (!closed) startup.show(
+                if (!closed && gameRequested && !clientOpen) startup.show(
                     SteamStartupStatus.Stage.ARCHIVE,
                     getString(R.string.steam_preprocessing_archive, archive), -1
                 )
@@ -928,28 +945,62 @@ class SteamDesktopActivity : AppCompatActivity() {
 
     private fun showDesktop(visible: Boolean, startingGame: Boolean, phase: String) {
         if (closed) return
-        if (startingGame || phase == "workshop" || phase == "install" || phase == "install-confirm") {
+        if (startingGame || phase == "workshop" || phase == "account" || phase == "install" || phase == "install-confirm") {
             startup.complete(SteamStartupStatus.Stage.STEAM)
         }
         if (visible && startingGame) startup.complete(SteamStartupStatus.Stage.GAME)
-        workshopOutput.visibility = if (visible && phase == "workshop") View.VISIBLE else View.INVISIBLE
+        workshopOutput.visibility = if (visible && (phase == "workshop" || phase == "account")) View.VISIBLE else View.INVISIBLE
         desktop.visibility = if (visible) View.VISIBLE else View.INVISIBLE
         desktop.invalidate()
         gameVisible = visible && startingGame
-        desktop.pointerIcon = if (gameVisible || (visible && phase == "workshop")) {
+        desktop.pointerIcon = if (gameVisible || (visible && (phase == "workshop" || phase == "account"))) {
             PointerIcon.getSystemIcon(this, PointerIcon.TYPE_NULL)
         } else {
             null
         }
-        desktopUi.setControls(gameVisible, visible, workshopOpen)
+        desktopUi.setControls(gameVisible, visible, clientOpen)
         refreshGameInput()
         refreshFpsDisplay()
         when {
             visible || phase == "idle" -> startup.hide()
             phase == "game-exiting" -> startup.showMessage(R.string.steam_desktop_game_exiting)
+            phase == "account" -> startup.showMessage(R.string.steam_account_opening)
             phase == "workshop" -> startup.showMessage(R.string.steam_workshop_opening)
             phase == "shutdown" -> startup.showMessage(R.string.steam_desktop_shutting_down)
             phase == "retrying" -> startup.showMessage(R.string.steam_desktop_retrying)
+            phase == "license-checking" -> startup.showMessage(R.string.steam_account_verifying)
+            phase == "account-rejected" || phase == "license-failed" -> {
+                startup.hide()
+                val rejected = phase == "account-rejected"
+                desktopUi.setStatus(SteamStatusCard(
+                    getString(if (rejected) R.string.steam_account_rejected else R.string.steam_account_verify_failed),
+                    detail = getString(if (rejected) R.string.steam_account_rejected_detail else R.string.steam_account_verify_failed_detail),
+                    waiting = false,
+                    actionLabel = getString(if (rejected) R.string.steam_account_switch else R.string.steam_account_retry),
+                    onAction = {
+                        if (rejected) {
+                            accountManagement = true
+                            clientPage = SteamClientPage.ACCOUNT
+                            pendingClientRequest = true
+                            refreshDesktopControls.set(true)
+                        } else SteamAccountSession.retryLicense()
+                    },
+                    secondaryActionLabel = if (rejected) getString(R.string.steam_account_retry) else null,
+                    onSecondaryAction = if (rejected) ({ SteamAccountSession.retryLicense() }) else null,
+                ))
+            }
+            phase == "account-required" -> {
+                startup.hide()
+                desktopUi.setStatus(SteamStatusCard(
+                    getString(R.string.steam_account_required),
+                    detail = getString(if (clientOpen && clientPage == SteamClientPage.WORKSHOP)
+                        R.string.steam_account_workshop_required else R.string.steam_account_install_required), waiting = false,
+                    actionLabel = getString(R.string.steam_account_open), onAction = {
+                        startActivity(Intent(this, SteamDesktopActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT).putExtra(EXTRA_ACCOUNT, true))
+                    },
+                ))
+            }
             phase == "game-failed" -> startup.showMessage(R.string.steam_desktop_game_failed, waiting = false)
             startingGame -> startup.show(SteamStartupStatus.Stage.GAME, R.string.steam_desktop_game_starting)
             phase == "install" || phase == "install-confirm" ->
@@ -1252,7 +1303,7 @@ class SteamDesktopActivity : AppCompatActivity() {
                     current.width, current.height
                 )
             }
-            val workshopPresented = workshopOpen &&
+            val workshopPresented = clientOpen &&
                 presentedWorkshopSurface?.let { it === workshopSurface } == true
             if ((!gameVisible || !gpuFrameVisible) && !workshopPresented) {
                 canvas.drawBitmap(current, null, bounds, paint)
@@ -1406,7 +1457,7 @@ class SteamDesktopActivity : AppCompatActivity() {
                 if (beginsTouch && directTouch) controlOverlay.hideCursor()
                 return if (touchAdaptation) touchControls.onTouch(event) else classicTouchControls.onTouch(event)
             }
-            if (workshopOpen) return workshopTouch.onTouchEvent(event)
+            if (clientOpen) return workshopTouch.onTouchEvent(event)
             val x = gameX(event.x)
             val y = gameY(event.y)
             val buttonAction = when (action) {
@@ -1502,6 +1553,7 @@ class SteamDesktopActivity : AppCompatActivity() {
     }
 
     companion object {
+        const val EXTRA_ACCOUNT = "com.youfeng.pabox.extra.ACCOUNT"
         const val EXTRA_WORKSHOP = "com.youfeng.pabox.extra.WORKSHOP"
         internal const val EXTRA_INSTALL_CONSENT = "com.youfeng.pabox.extra.INSTALL_CONSENT"
 

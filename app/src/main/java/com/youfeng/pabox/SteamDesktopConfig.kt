@@ -28,10 +28,9 @@ internal data class SteamDesktopConfig(
     companion object {
         fun forLauncher(metrics: WindowMetrics, settings: InstanceSettings): SteamDesktopConfig {
             val bounds = metrics.bounds
-            val safe = SteamWindowInsets.displaySafeInsets(metrics.windowInsets)
-            val width = bounds.width() - safe.left - safe.right
-            val height = bounds.height() - safe.top - safe.bottom
-            return forViewport(maxOf(width, height), minOf(width, height), settings)
+            // A portrait launcher's cutout insets are not the landscape container's viewport.
+            // The desktop applies its own landscape insets; do not subtract portrait insets here.
+            return forViewport(maxOf(bounds.width(), bounds.height()), minOf(bounds.width(), bounds.height()), settings)
         }
 
         fun forViewport(width: Int, height: Int, settings: InstanceSettings): SteamDesktopConfig {

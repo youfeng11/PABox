@@ -74,4 +74,24 @@
     <string name="steam_place_object">Place</string>
     <string name="steam_drag_to_pan">Switch to drag-to-pan</string>
     <string name="steam_drag_to_build">Switch to drag-to-build</string>
+    <string name="steam_account_title">Steam account</string>
+    <string name="steam_account_stopped">Sign in and manage your Steam session</string>
+    <string name="steam_account_starting">Starting Steam…</string>
+    <string name="steam_account_signed_out">Not signed in · tap to sign in</string>
+    <string name="steam_account_connecting">Connecting to Steam…</string>
+    <string name="steam_account_ready">Signed in · game ownership verified</string>
+    <string name="steam_account_offline">Steam is offline</string>
+    <string name="steam_account_failed">Steam disconnected · tap to reopen</string>
+    <string name="steam_account_open">Open Steam account</string>
+    <string name="steam_account_opening">Opening Steam account…</string>
+    <string name="steam_account_required">Steam sign-in required</string>
+    <string name="steam_account_workshop_required">Sign in from the Steam account page, then return to Workshop.</string>
+    <string name="steam_account_install_required">Complete local game files were not found. Sign in from the Steam account page, then return to install.</string>
+    <string name="steam_account_verifying">Checking game ownership…</string>
+    <string name="steam_account_rejected">This account does not own the game</string>
+    <string name="steam_account_rejected_detail">PABox only accepts Steam accounts with a valid game license. Switch accounts in Steam, then return to verify again.</string>
+    <string name="steam_account_verify_failed">Game ownership could not be verified</string>
+    <string name="steam_account_verify_failed_detail">Steam did not return a usable ownership result. No login has been accepted; retry after the connection is ready.</string>
+    <string name="steam_account_retry">Retry verification</string>
+    <string name="steam_account_switch">Open Steam to switch accounts</string>
 </resources>

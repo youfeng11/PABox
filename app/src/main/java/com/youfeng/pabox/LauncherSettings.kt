@@ -46,7 +46,12 @@ private enum class DisplayPicker { Quality, FrameRate }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun LauncherSettingsScreen(settings: InstanceSettings, onBack: () -> Unit) {
+internal fun LauncherSettingsScreen(
+    settings: InstanceSettings,
+    onBack: () -> Unit,
+    accountState: SteamAccountState = SteamAccountState.STOPPED,
+    onAccount: () -> Unit = {},
+) {
     val context = LocalContext.current
     var quality by remember(settings) { mutableStateOf(RenderQuality.from(settings)) }
     var frameRate by remember(settings) { mutableStateOf(settings.getFrameRateLimit()) }
@@ -80,6 +85,12 @@ internal fun LauncherSettingsScreen(settings: InstanceSettings, onBack: () -> Un
                     color = colors.surfaceContainer,
                 ) {
                     Column {
+                        DisplaySetting(
+                            stringResource(R.string.steam_account_title),
+                            stringResource(accountState.summaryResource),
+                            onAccount,
+                        )
+                        HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                         DisplaySetting(
                             stringResource(R.string.steam_render_quality),
                             stringResource(quality.label),

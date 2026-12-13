@@ -45,6 +45,9 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -81,6 +84,7 @@ class LauncherActivity : AppCompatActivity() {
     private val pages = mutableStateListOf(LauncherPage.Home)
     private var installed by mutableStateOf(false)
     private var launchRequested = false
+    private var accountPrompt by mutableStateOf(false)
     private var prelaunchLifecycle = false
     private var closingSteam by mutableStateOf(false)
 
@@ -112,6 +116,17 @@ class LauncherActivity : AppCompatActivity() {
                         onKeyboard = {}, onSettings = {}, onBack = {},
                     ) {}
                 } else {
+                    if (accountPrompt) {
+                        AlertDialog(
+                            onDismissRequest = { accountPrompt = false },
+                            title = { Text(stringResource(R.string.steam_account_required)) },
+                            text = { Text(stringResource(R.string.steam_account_workshop_required)) },
+                            confirmButton = { TextButton({ accountPrompt = false; openSteam(SteamDesktopActivity.EXTRA_ACCOUNT) }) {
+                                Text(stringResource(R.string.steam_account_open))
+                            } },
+                            dismissButton = { TextButton({ accountPrompt = false }) { Text(stringResource(android.R.string.cancel)) } },
+                        )
+                    }
                     NavDisplay(
                         backStack = pages,
                         modifier = Modifier.fillMaxSize(),
@@ -121,17 +136,27 @@ class LauncherActivity : AppCompatActivity() {
                                 when (page) {
                                     LauncherPage.Home -> {
                                         val artwork by rememberSteamCover()
+                                        val accountState by SteamAccountSession.state.collectAsState()
                                         LauncherScreen(
                                             installed = installed,
                                             onPlay = ::launchGame,
-                                            onWorkshop = { openSteam(SteamDesktopActivity.EXTRA_WORKSHOP) },
+                                            onWorkshop = {
+                                                if (SteamAccountSession.state.value.canUseWorkshop) openSteam(SteamDesktopActivity.EXTRA_WORKSHOP)
+                                                else accountPrompt = true
+                                            },
+                                            onAccount = { openSteam(SteamDesktopActivity.EXTRA_ACCOUNT) },
+                                            accountState = accountState,
                                             onGitHub = ::openGitHub,
                                             onSettings = ::openSettings,
                                             artwork = artwork,
                                         )
                                     }
 
-                                    LauncherPage.Settings -> LauncherSettingsScreen(settings, ::closeSettings)
+                                    LauncherPage.Settings -> {
+                                        val accountState by SteamAccountSession.state.collectAsState()
+                                        LauncherSettingsScreen(settings, ::closeSettings, accountState,
+                                            onAccount = { openSteam(SteamDesktopActivity.EXTRA_ACCOUNT) })
+                                    }
                                 }
                             }
                         },
@@ -226,6 +251,8 @@ internal fun LauncherScreen(
     onGitHub: () -> Unit,
     onSettings: () -> Unit = {},
     artwork: ImageBitmap? = null,
+    accountState: SteamAccountState = SteamAccountState.STOPPED,
+    onAccount: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     BoxWithConstraints(
@@ -258,13 +285,13 @@ internal fun LauncherScreen(
                     ) {
                         GameCover(artwork, Modifier.weight(1.2f))
                         LauncherActions(
-                            installed, onPlay, onWorkshop, onGitHub, onSettings,
+                            installed, onPlay, onWorkshop, onGitHub, onSettings, accountState, onAccount,
                             Modifier.weight(1f),
                         )
                     }
                 } else {
                     GameCover(artwork, Modifier.fillMaxWidth())
-                    LauncherActions(installed, onPlay, onWorkshop, onGitHub, onSettings)
+                    LauncherActions(installed, onPlay, onWorkshop, onGitHub, onSettings, accountState, onAccount)
                 }
             }
         }
@@ -309,6 +336,8 @@ private fun LauncherActions(
     onWorkshop: () -> Unit,
     onGitHub: () -> Unit,
     onSettings: () -> Unit,
+    accountState: SteamAccountState,
+    onAccount: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -353,12 +382,21 @@ private fun LauncherActions(
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            LauncherLinkCard(
-                title = stringResource(R.string.steam_workshop_web),
-                summary = stringResource(R.string.steam_workshop_summary),
-                onClick = onWorkshop,
-            ) { iconModifier ->
-                Icon(painterResource(R.drawable.ic_steam), null, iconModifier)
+            if (!accountState.hasAcceptedAccount) {
+                LauncherLinkCard(
+                    title = stringResource(R.string.steam_account_title),
+                    summary = stringResource(accountState.summaryResource),
+                    onClick = onAccount,
+                ) { Icon(painterResource(R.drawable.ic_steam), null, it) }
+            }
+            if (accountState.canUseWorkshop) {
+                LauncherLinkCard(
+                    title = stringResource(R.string.steam_workshop_web),
+                    summary = stringResource(R.string.steam_workshop_summary),
+                    onClick = onWorkshop,
+                ) { iconModifier ->
+                    Icon(painterResource(R.drawable.ic_steam), null, iconModifier)
+                }
             }
             LauncherLinkCard(
                 title = stringResource(R.string.launcher_settings),
