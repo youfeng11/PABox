@@ -16,9 +16,8 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import com.youfeng.pabox.R
-import com.youfeng.pabox.EscapeContext
-import com.youfeng.pabox.gamepatch.GameTouchProtocol.AVATAR_NONE
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.AVATAR_ESCAPE
+import com.youfeng.pabox.gamepatch.GameTouchProtocol.AVATAR_NONE
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.AVATAR_WARDEN
 import kotlin.math.abs
 
@@ -113,7 +112,7 @@ class InputControlsView @JvmOverloads constructor(
             val vibrator = if (Build.VERSION.SDK_INT >= 31) {
                 context.getSystemService(VibratorManager::class.java)?.defaultVibrator
             } else {
-                context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator?
+                context.getSystemService(Vibrator::class.java)
             }
             if (vibrator == null || !vibrator.hasVibrator()) {
                 hapticFallback()
@@ -517,7 +516,7 @@ class InputControlsView @JvmOverloads constructor(
     fun saveToPrefs() = layouts.save(touchAdaptation, inEscapeMode, toJson())
 
     companion object {
-        private const val TAG = "PriDroid/Controls"
+        private const val TAG = "PABox/Controls"
         private const val CURSOR_IDLE_MILLIS = 3000L
         private const val EDIT_PANEL_TAP_MS = 350L
     }

@@ -1,12 +1,13 @@
 package com.youfeng.pabox.game
 
-import com.youfeng.pabox.AppStorage
-import com.youfeng.pabox.C
+import com.youfeng.pabox.data.AppStorage
 import java.io.DataInputStream
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+
+internal const val GAME_EXECUTABLE = "PrisonArchitect.x86_64"
 
 class GameInstance(private val name: String) {
     val gamePath: String
@@ -14,10 +15,10 @@ class GameInstance(private val name: String) {
 
     fun missingCoreFiles(): List<String> {
         val root = File(gamePath)
-        val required = listOf(C.files.GAME_BIN, "main.dat", "lib64/libSDL2-2.0.so.0")
+        val required = listOf(GAME_EXECUTABLE, "main.dat", "lib64/libSDL2-2.0.so.0")
         val missing = required.filterNot { File(root, it).isFile }
-        if (missing.isEmpty() && !isX86_64Elf(File(root, C.files.GAME_BIN))) {
-            return listOf("${C.files.GAME_BIN} (incomplete or corrupted)")
+        if (missing.isEmpty() && !isX86_64Elf(File(root, GAME_EXECUTABLE))) {
+            return listOf("$GAME_EXECUTABLE (incomplete or corrupted)")
         }
         return missing
     }

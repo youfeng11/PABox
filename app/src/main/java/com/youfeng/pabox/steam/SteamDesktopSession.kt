@@ -1,0 +1,436 @@
+package com.youfeng.pabox.steam
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
+import android.util.AtomicFile
+import android.util.Log
+import com.youfeng.pabox.gamepatch.GamePatches
+import com.youfeng.pabox.gamepatch.GameTouchState
+import com.youfeng.pabox.steam.account.SteamAccountSession
+import com.youfeng.pabox.steam.install.SteamGameInstallation
+import com.youfeng.pabox.steam.install.SteamInstallProgress
+import com.youfeng.pabox.steam.install.pendingPrisonArchitectAgreement
+import com.youfeng.pabox.steam.runtime.DatRepacker
+import com.youfeng.pabox.steam.runtime.RuntimeLibraries
+import com.youfeng.pabox.steam.runtime.SteamContainerLocale
+import com.youfeng.pabox.steam.runtime.SteamRuntimeProvisioner
+import com.youfeng.pabox.workshop.SteamNetworkProxy
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.FileDescriptor
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.io.RandomAccessFile
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.util.function.BooleanSupplier
+import java.util.function.Consumer
+
+/** One Steam container and the files it shares with the Android frontend. */
+class SteamDesktopSession private constructor(
+    private val context: Context,
+    private val mode: Mode,
+    private val cancelled: BooleanSupplier,
+    private val appData: Path,
+    private val runtimeDirectory: Path,
+    @JvmField val directory: Path,
+    private val gameDirectory: Path,
+    @JvmField val launchFilesReady: Boolean
+) : AutoCloseable {
+    enum class Mode(val scriptMode: String) {
+        GAME("game"), ACCOUNT("account"), WORKSHOP("workshop"), IDLE("idle");
+
+        fun runsGame(): Boolean = this == GAME
+    }
+
+    private var process: Process? = null
+    private var steamNetworkProxy: SteamNetworkProxy? = null
+    @Volatile private var stopped = false
+    private var shutdownPipe: FileDescriptor? = null
+    private lateinit var installProgress: SteamInstallProgress
+    private var cloudStart = 0L
+    private var steamLaunch = false
+    private var launchGrant = ""
+    private var steamLanguage = "english"
+    private val steamAgreementTitle by lazy { readSteamDialogTitle("EulaDialog_Header") }
+    private val steamInstallTitle by lazy { readSteamDialogTitle("Installer_Install") }
+    internal fun installDialogTitle(): String? = steamInstallTitle
+    internal val installDialogTitles by lazy { setOfNotNull(steamAgreementTitle, steamInstallTitle) }
+    @Volatile private var touchState: GameTouchState? = null
+
+    private fun isCancelled() = stopped || cancelled.asBoolean
+
+    @Throws(IOException::class, InterruptedException::class)
+    fun prepareGame(archiveProgress: Consumer<String>) {
+        if (Files.isRegularFile(directory.resolve("game-ready"))) return
+        RuntimeLibraries.prepare(context)
+        val archives = DatRepacker.prepare(context, gameDirectory, BooleanSupplier(::isCancelled), archiveProgress)
+        if (isCancelled()) return
+        val patches = try {
+            GamePatches.prepare(
+                context.assets, gameDirectory, context.cacheDir.toPath().resolve("game-patches"), directory, steamLaunch
+            )
+        } catch (failure: IOException) {
+            Log.w(TAG, "Game patches unavailable; using the Steam executable", failure)
+            null
+        }
+        if (isCancelled()) return
+        val overlays = archives + patches?.overlays.orEmpty()
+        if (overlays.isNotEmpty()) {
+            val bindings = overlays.map { (name, overlay) ->
+                "${overlay.toFile().canonicalPath}:${gameDirectory.resolve(name)}"
+            }
+            Files.write(directory.resolve("game-bindings"), bindings, Charsets.UTF_8)
+        }
+        touchState = patches?.touchState
+        Files.createFile(directory.resolve("game-ready"))
+    }
+
+    fun avatarMode(): Int = touchState?.avatarMode ?: 0
+
+    internal fun escapeState(): GameTouchState? = touchState?.takeIf { it.supportsEscapeTarget }
+
+    internal fun zoomState(): GameTouchState? = touchState?.takeIf { it.supportsZoom }
+
+    internal fun panState(): GameTouchState? = touchState?.takeIf { it.supportsPan }
+
+    internal fun placementState(flag: Int): GameTouchState? = touchState?.takeIf { it.hasPlacement(flag) }
+
+    internal fun showsRotationButton(): Boolean = touchState?.showsRotationButton() ?: true
+
+    @Throws(IOException::class, InterruptedException::class)
+    internal fun start(config: SteamDesktopConfig, worker: String, starting: Runnable): Process {
+        val (width, height, gameUiScale, steamUiScale, deviceLocale) = config
+        val script = directory.resolve("start.sh")
+        context.assets.open("steam-desktop.sh").use { Files.copy(it, script, REPLACE_EXISTING) }
+        context.assets.open("steam-workshop-link-x86_64.so").use {
+            Files.copy(it, directory.resolve("steam-workshop-link.so"))
+        }
+
+        context.assets.open("steam-license-probe-arm64.so").use {
+            Files.copy(it, directory.resolve("steam-license-probe"), REPLACE_EXISTING)
+        }
+        if (!directory.resolve("steam-license-probe").toFile().setExecutable(true, true)) {
+            throw IOException("Cannot prepare Steam license verification")
+        }
+
+        val locale = SteamContainerLocale.prepare(context, runtimeDirectory, deviceLocale)
+        steamLanguage = locale.steamLanguage
+        if (mode.runsGame()) syncLauncherResolution(runtimeDirectory, width, height)
+
+        val builder = ProcessBuilder(
+            "/system/bin/sh", script.toString(), runtimeDirectory.toString(), context.applicationInfo.nativeLibraryDir,
+            appData.toString(), directory.toString(), gameDirectory.toString(), context.dataDir.path,
+            width.toString(), height.toString(), gameUiScale, worker,
+            if (mode.runsGame()) Mode.IDLE.scriptMode else mode.scriptMode
+        )
+        val environment = builder.environment()
+        environment["LANG"] = locale.lang
+        environment["LANGUAGE"] = locale.messages
+        environment["PRIDROID_STEAM_LANGUAGE"] = locale.steamLanguage
+        environment["PRIDROID_STEAM_UI_SCALE"] = steamUiScale
+        try {
+            val proxy = SteamNetworkProxy.start(context, directory)
+            synchronized(this) {
+                if (isCancelled()) {
+                    proxy.close()
+                    throw InterruptedException("Steam launch was cancelled")
+                }
+                steamNetworkProxy = proxy
+            }
+            environment["PRIDROID_WORKSHOP_PROXY_PAC"] = proxy.pacUrl
+            environment["PRIDROID_STEAM_UPDATE_URL"] = proxy.updateUrl
+        } catch (failure: IOException) {
+            Log.w(TAG, "Steam acceleration unavailable; Steam will connect directly", failure)
+        }
+        if (isCancelled()) throw InterruptedException("Steam launch was cancelled")
+
+        // Include transfers that start during prelaunch, before the user presses Play.
+        cloudStart = SteamGameInstallation.cloudLog(runtimeDirectory).toFile().length()
+        starting.run()
+        installProgress = SteamInstallProgress(runtimeDirectory)
+        val account = SteamAccountSession.begin(runtimeDirectory, directory)
+        val launched = try {
+            builder.redirectErrorStream(true)
+                .redirectOutput(directory.resolve("launch.log").toFile()).start()
+        } catch (failure: IOException) {
+            account.failed()
+            close()
+            throw failure
+        }
+        account.observe(launched)
+        synchronized(this) {
+            process = launched
+            if (stopped || cancelled.asBoolean) {
+                stopped = true
+                launched.destroy()
+                throw InterruptedException("Steam launch was cancelled")
+            }
+        }
+        return launched
+    }
+
+    @Throws(IOException::class)
+    fun phase(): String {
+        val state = directory.resolve("state")
+        return if (Files.exists(state)) Files.readAllBytes(state).toString(Charsets.US_ASCII).trim { it <= ' ' }
+        else ""
+    }
+
+    @Throws(IOException::class)
+    fun consumeWorkshopRequest(): Boolean = Files.deleteIfExists(directory.resolve("workshop-from-game"))
+
+    @Throws(IOException::class)
+    internal fun openClient(page: SteamClientPage) {
+        for (other in SteamClientPage.entries) {
+            if (other != page) Files.deleteIfExists(directory.resolve(other.request))
+        }
+        Files.write(directory.resolve(page.request), ByteArray(0))
+    }
+
+    /** Prepare the existing session for a Play request from the launcher. */
+    fun prepareGameRequest(width: Int, height: Int, steam: Boolean): Boolean {
+        // A reused session may have prepared a different account or a local game earlier.
+        steamLaunch = steam
+        launchGrant = if (steam) directory.resolve("license-check-granted").toFile()
+            .takeIf { it.isFile }?.readText()?.trim().orEmpty() else ""
+        // A reused session may still name the software fallback from the previous game.
+        Files.deleteIfExists(directory.resolve("engine"))
+        Files.deleteIfExists(directory.resolve("game-ready"))
+        Files.deleteIfExists(directory.resolve("game-bindings"))
+        Files.deleteIfExists(directory.resolve("game-touch-state"))
+        touchState = null
+        syncLauncherResolution(runtimeDirectory, width, height)
+        if (!SteamGameInstallation.isReadyToLaunch(runtimeDirectory)) {
+            SteamGameInstallation().stageForSteam(context, runtimeDirectory, BooleanSupplier(::isCancelled))
+        }
+        return if (steam) isGameInstalled() else SteamGameInstallation.isReadyToLaunch(runtimeDirectory)
+    }
+
+    fun openGame() {
+        val request = if (steamLaunch) "steam $launchGrant" else "local"
+        val temporary = directory.resolve("open-game.new")
+        Files.write(temporary, request.toByteArray(Charsets.US_ASCII))
+        Files.move(temporary, directory.resolve("open-game"), java.nio.file.StandardCopyOption.ATOMIC_MOVE, REPLACE_EXISTING)
+    }
+
+    fun isGameInstalled(): Boolean = SteamGameInstallation.isInstalledInSteam(runtimeDirectory)
+
+    @Throws(IOException::class)
+    fun isSyncingCloudSaves(): Boolean =
+        SteamGameInstallation.isDownloadingCloudSaves(SteamGameInstallation.cloudLog(runtimeDirectory), cloudStart)
+
+    fun installationStatus(): SteamInstallProgress.Status = installProgress.read()
+
+    internal fun pendingAgreementTitle(): String? {
+        return try {
+            val offset = directory.resolve("install-eula-offset").toFile().readText().trim().toLongOrNull() ?: return null
+            val log = runtimeDirectory.resolve("profile/Steam/logs/webhelper_js.txt")
+            RandomAccessFile(log.toFile(), "r").use { reader ->
+                // Only prompts emitted since this install request qualify.
+                if (offset < 0L || offset > reader.length()) return null
+                reader.seek(offset)
+                if (pendingPrisonArchitectAgreement(generateSequence { reader.readLine() })) steamAgreementTitle else null
+            }
+        } catch (_: IOException) {
+            null
+        }
+    }
+
+    private fun readSteamDialogTitle(token: String): String? {
+        return try {
+            val path = runtimeDirectory.resolve("profile/Steam/steamui/localization/steamui_$steamLanguage-json.js")
+            val title = Regex("\"${Regex.escape(token)}\"\\s*:\\s*(\"(?:\\\\.|[^\"\\\\])*\")")
+            val quoted = title.find(path.toFile().readText())?.groupValues?.get(1) ?: return null
+            JSONArray("[$quoted]").getString(0)
+        } catch (_: IOException) {
+            null
+        } catch (_: JSONException) {
+            null
+        }
+    }
+
+    /** Open the command pipe without signalling Steam when the desktop leaves the screen. */
+    @Synchronized
+    fun prepareForShutdown() {
+        if (!stopped && shutdownPipe == null && process?.isAlive == true) {
+            shutdownPipe = openSteamCommandPipe()
+        }
+    }
+
+    @Synchronized
+    fun releasePreparedShutdown() {
+        shutdownPipe?.let(::closeCommandPipe)
+        shutdownPipe = null
+    }
+
+    @Synchronized
+    override fun close() {
+        if (stopped) return
+        stopped = true
+        steamNetworkProxy?.close()
+        steamNetworkProxy = null
+        val launched = process
+        if (launched?.isAlive == true) {
+            val prepared = shutdownPipe
+            shutdownPipe = null
+            val notified = (prepared != null && sendShutdown(prepared)) ||
+                openSteamCommandPipe()?.let(::sendShutdown) == true
+            if (notified) {
+                try {
+                    Files.createFile(directory.resolve("steam-shutdown-sent"))
+                } catch (_: IOException) {
+                    // The runtime can send the command itself if the acknowledgement cannot be written.
+                }
+                Log.d(TAG, "Sent Steam shutdown command through its command pipe")
+            }
+            launched.destroy()
+        } else {
+            releasePreparedShutdown()
+        }
+    }
+
+    private fun openSteamCommandPipe(): FileDescriptor? {
+        val pipe = runtimeDirectory.resolve("profile/.steam/steam.pipe")
+        return try {
+            val descriptor = Os.open(
+                pipe.toString(),
+                OsConstants.O_WRONLY or OsConstants.O_NONBLOCK or OsConstants.O_CLOEXEC or OsConstants.O_NOFOLLOW,
+                0,
+            )
+            try {
+                if (OsConstants.S_ISFIFO(Os.fstat(descriptor).st_mode)) return descriptor
+            } catch (_: ErrnoException) {
+            }
+            closeCommandPipe(descriptor)
+            null
+        } catch (_: ErrnoException) {
+            null
+        }
+    }
+
+    private fun sendShutdown(descriptor: FileDescriptor): Boolean = try {
+        Os.write(descriptor, STEAM_SHUTDOWN, 0, STEAM_SHUTDOWN.size) == STEAM_SHUTDOWN.size
+    } catch (_: ErrnoException) {
+        false
+    } catch (_: java.io.InterruptedIOException) {
+        false
+    } finally {
+        closeCommandPipe(descriptor)
+    }
+
+    private fun closeCommandPipe(descriptor: FileDescriptor) {
+        try {
+            Os.close(descriptor)
+        } catch (_: ErrnoException) {
+        }
+    }
+
+    fun awaitShutdown() {
+        val launched = synchronized(this) { process }
+        launched?.waitFor()
+    }
+
+    @Throws(IOException::class)
+    fun configureDesktop() {
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+        val dns = manager?.activeNetwork?.let { manager.getLinkProperties(it)?.dnsServers }.orEmpty()
+        val resolverConfig = buildString {
+            for (address in dns) appendLine("nameserver ${address.hostAddress}")
+        }
+        Files.write(directory.resolve("resolv.conf"), resolverConfig.toByteArray(Charsets.US_ASCII))
+
+        val path = runtimeDirectory.resolve("software-gl/usr/share/fonts/truetype")
+        val cache = runtimeDirectory.resolve("profile/fc-cache")
+        val fonts = """
+            <?xml version="1.0"?>
+            <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+            <fontconfig>
+              <dir>$path</dir>
+              <dir>/system/fonts</dir>
+              <cachedir>$cache</cachedir>
+            </fontconfig>
+        """.trimIndent() + "\n"
+        Files.write(directory.resolve("fonts.conf"), fonts.toByteArray(Charsets.UTF_8))
+    }
+
+    companion object {
+        private const val TAG = "SteamDesktop"
+        private val STEAM_SHUTDOWN = "steam -shutdown\n".toByteArray(Charsets.US_ASCII)
+
+        @JvmStatic
+        @Throws(IOException::class, InterruptedException::class)
+        fun prepare(
+            context: Context, mode: Mode, cancelled: BooleanSupplier,
+            runtimeProgress: SteamRuntimeProvisioner.Progress, staging: Runnable
+        ): SteamDesktopSession {
+            val app = context.applicationContext
+            val appData = app.dataDir.canonicalFile.toPath()
+            val root = SteamRuntimeProvisioner.prepare(app, cancelled, runtimeProgress).toFile().canonicalFile.toPath()
+            if (cancelled.asBoolean) throw InterruptedException("Steam preparation was cancelled")
+            if (!root.startsWith(appData)) throw IOException("Steam runtime is outside app storage")
+
+            val session = Files.createTempDirectory(app.cacheDir.canonicalFile.toPath(), "pa")
+            var launchFilesReady = SteamGameInstallation.isReadyToLaunch(root)
+            if (!launchFilesReady && mode.runsGame()) {
+                staging.run()
+                SteamGameInstallation().stageForSteam(app, root, cancelled)
+                launchFilesReady = SteamGameInstallation.isReadyToLaunch(root)
+            }
+            val game = SteamGameInstallation.steamGameDirectory(root).toFile().canonicalFile.toPath()
+            return SteamDesktopSession(app, mode, cancelled, appData, root, session, game, launchFilesReady)
+        }
+
+        internal fun prepareDirectGraphics(context: Context): String {
+            if (!java.io.File(context.applicationInfo.nativeLibraryDir, "libpridroid_worker_egl_host.so").canExecute()) {
+                return ""
+            }
+            return try {
+                SteamRuntimeProvisioner.prepareDirectGraphics(context).toFile().canonicalPath
+            } catch (failure: IOException) {
+                Log.w(TAG, "Could not prepare direct graphics", failure)
+                ""
+            }
+        }
+
+        private fun syncLauncherResolution(runtime: Path, width: Int, height: Int) {
+            // The game applies the Paradox launcher file after preferences.txt.
+            val file = AtomicFile(runtime.resolve("profile/.Prison Architect/settings.txt").toFile())
+            val settings = try {
+                JSONObject(file.readFully().toString(Charsets.UTF_8)).also { settings ->
+                    val graphics = settings.optJSONObject("Graphics") ?: JSONObject().also {
+                        settings.put("Graphics", it)
+                    }
+                    val resolution = "${width}x$height"
+                    if (graphics.optString("display_index") == "0" &&
+                        graphics.optString("display_mode") == "windowed" &&
+                        graphics.optString("windowed_resolution") == resolution
+                    ) return
+                    graphics.put("display_index", "0")
+                    graphics.put("display_mode", "windowed")
+                    graphics.put("windowed_resolution", resolution)
+                }
+            } catch (missing: FileNotFoundException) {
+                if (file.baseFile.exists()) throw missing
+                return
+            } catch (invalid: JSONException) {
+                Log.w(TAG, "Could not read Paradox launcher settings", invalid)
+                return
+            }
+
+            val output = file.startWrite()
+            try {
+                output.write("$settings\n".toByteArray(Charsets.UTF_8))
+                file.finishWrite(output)
+            } catch (failure: IOException) {
+                file.failWrite(output)
+                throw failure
+            }
+        }
+    }
+}

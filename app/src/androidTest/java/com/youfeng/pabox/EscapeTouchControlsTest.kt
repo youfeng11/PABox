@@ -1,23 +1,28 @@
 package com.youfeng.pabox
 
+import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.test.platform.app.InstrumentationRegistry
-import com.youfeng.pabox.gamepatch.GameTouchProtocol.AVATAR_ESCAPE
-import com.youfeng.pabox.gamepatch.GameTouchProtocol.AVATAR_WARDEN
-import com.youfeng.pabox.input.*
-import org.junit.Assert.*
-import org.junit.Test
-import android.app.Activity
-import android.os.ParcelFileDescriptor
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import com.youfeng.pabox.gamepatch.GameTouchProtocol.AVATAR_ESCAPE
+import com.youfeng.pabox.gamepatch.GameTouchProtocol.AVATAR_WARDEN
+import com.youfeng.pabox.input.Binding
+import com.youfeng.pabox.input.ButtonElement
+import com.youfeng.pabox.input.GameTouchLayout
+import com.youfeng.pabox.input.InputControlsView
+import com.youfeng.pabox.input.SteamTouchControls
+import com.youfeng.pabox.input.WasdStickElement
+import org.junit.Assert.*
+import org.junit.Test
 import java.io.File
 
 class EscapeTouchControlsTest {

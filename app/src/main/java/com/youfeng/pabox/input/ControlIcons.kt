@@ -7,7 +7,7 @@ import android.util.Log
 
 /** Caches the built-in button icons, including missing assets for which buttons draw a label. */
 object ControlIcons {
-    private const val TAG = "PriDroid/ControlIcons"
+    private const val TAG = "PABox/ControlIcons"
     private const val ASSET_DIR = "control_icons"
     private val cache = mutableMapOf<String, Bitmap?>()
 

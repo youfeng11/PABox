@@ -3,6 +3,9 @@ package com.youfeng.pabox
 import android.app.Application
 import android.util.Log
 import androidx.appcompat.app.AppCompatDelegate
+import com.youfeng.pabox.data.AppStorage
+import com.youfeng.pabox.data.settings.LauncherPreferences
+import com.youfeng.pabox.diagnostics.LauncherLog
 import java.io.File
 import java.io.FileWriter
 import java.io.PrintWriter
@@ -24,7 +27,7 @@ class PABoxApplication : Application() {
 
     /** Merge missing values from the pre-rename preferences, then remove the old file on commit. */
     private fun migrateLegacyPreferences() {
-        val current = getSharedPreferences(C.shprefs.NAME, MODE_PRIVATE)
+        val current = getSharedPreferences(LauncherPreferences.PREFS_NAME, MODE_PRIVATE)
         if (current.getBoolean(PREFS_MIGRATION_KEY, false)) return
 
         val legacy = getSharedPreferences(LEGACY_PREFS_NAME, MODE_PRIVATE)
@@ -78,7 +81,7 @@ class PABoxApplication : Application() {
     }
 
     companion object {
-        private const val TAG = "PriDroid"
+        private const val TAG = "PABox"
         private const val LEGACY_PREFS_NAME = "com.rimdroid.PREFS"
         private const val PREFS_MIGRATION_KEY = "_migrated_from_rimdroid_prefs_v1"
         const val CRASH_LOG = "crash_uncaught.log"

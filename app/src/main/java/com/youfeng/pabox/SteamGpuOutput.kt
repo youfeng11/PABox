@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import com.youfeng.pabox.data.settings.FrameRateLimit
 import java.io.IOException
 import java.nio.file.Path
 import java.util.function.Supplier

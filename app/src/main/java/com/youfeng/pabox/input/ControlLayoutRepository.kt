@@ -4,8 +4,8 @@ import android.content.res.AssetManager
 import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
-import com.youfeng.pabox.InstanceSettings
-import com.youfeng.pabox.LauncherPreferences
+import com.youfeng.pabox.data.settings.InstanceSettings
+import com.youfeng.pabox.data.settings.LauncherPreferences
 
 /** Reads, migrates and persists the three existing control layouts. */
 internal class ControlLayoutRepository(private val assets: AssetManager, instanceName: String?) {
@@ -124,7 +124,7 @@ internal class ControlLayoutRepository(private val assets: AssetManager, instanc
         private const val DEFAULT_ASSET = "default_controls.json"
         private const val ESCAPE_ASSET = "escape_controls.json"
         private const val CLASSIC_ASSET = "classic_controls.json"
-        private const val TAG = "PriDroid/Controls"
+        private const val TAG = "PABox/Controls"
         private val GSON = Gson()
         private val LAYOUT_TYPE = object : TypeToken<ArrayList<ControlElementDescription?>>() {}.type
     }
