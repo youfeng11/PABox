@@ -18,10 +18,11 @@ object GamePatches {
         // The Jailhouse 1.02 Steam Linux build.
         GameBinaryPatch(
             fileName = "PrisonArchitect.x86_64",
-            cacheKey = if (steam) "game-5-steam" else "game-5-local",
+            cacheKey = if (steam) "game-6-steam" else "game-6-local",
             sourceSize = 15_505_792,
             sourceSha256 = hex("7613efa9ab0efb266d3a879502b7517f45202fa1e07391a7ab22663fd38368a0"),
-            edits = BuildMenuBoundsPatch.edits + BuildToolbarSpacingPatch.edits + DlcAvailabilityPatch.edits + OffscreenBufferSizePatch.edit +
+            edits = BuildMenuBoundsPatch.edits + BuildToolbarSpacingPatch.edits + DlcAvailabilityPatch.edits +
+                OffscreenBufferSizePatch.edit + NeedsSystemPatch.edits +
                 if (steam) emptyList() else SteamInitializationPatch.edits
         )
 
