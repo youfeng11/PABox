@@ -3,7 +3,6 @@ package com.youfeng.pabox.steam
 import android.app.Application
 import android.view.WindowMetrics
 import com.youfeng.pabox.data.settings.InstanceSettings
-import com.youfeng.pabox.steam.install.SteamGameInstallation
 import com.youfeng.pabox.steam.runtime.SteamRuntimeProvisioner
 import java.io.IOException
 import kotlin.concurrent.withLock
@@ -25,7 +24,6 @@ internal class SteamSessionRepository(
     fun setStopped(owner: Any, stopped: Boolean) = SteamPrelaunch.setLauncherStopped(owner, stopped)
     fun closePrelaunch(owner: Any) = SteamPrelaunch.closeFromLauncher(owner)
     fun closeAll(owner: Any, done: () -> Unit) = SteamPrelaunch.closeAll(owner, done)
-    fun needsInstallation() = !SteamGameInstallation.isReadyToLaunch(SteamRuntimeProvisioner.location(app))
     fun graphics() = SteamDesktopSession.prepareDirectGraphics(app)
 
     fun runSession(

@@ -71,6 +71,28 @@ class SteamAccountSessionTest {
             assertFalse(Files.exists(directory.resolve("license-check-granted")))
         } finally { client.destroy() }
     }
+    @Test fun aVerifiedOfflineClientCanReconnectWithoutAnotherLoginEvent() {
+        val runtime = folder.newFolder("runtime").toPath()
+        val directory = folder.newFolder("session").toPath()
+        val client = Client()
+        val time = java.util.concurrent.atomic.AtomicLong()
+        try {
+            SteamAccountSession.begin(runtime, directory, time::get).observe(client)
+            login(runtime)
+            val initial = token(directory)
+            reply(directory, initial, "owned-offline")
+            until { SteamAccountSession.state.value == SteamAccountState.OFFLINE }
+            Files.delete(directory.resolve("license-check-request"))
+            time.set(31_000_000_000L)
+            val next = token(directory)
+            assertNotEquals(initial, next)
+            assertEquals(SteamAccountState.OFFLINE, SteamAccountSession.state.value)
+            reply(directory, next, "owned")
+            until { SteamAccountSession.state.value.canUseWorkshop }
+            assertTrue(directory.resolve("license-check-granted").toFile().readText().startsWith("online "))
+        } finally { client.destroy() }
+    }
+
     @Test fun verificationCanBeRetriedAfterAFileSystemFailure() {
         val runtime = folder.newFolder("runtime").toPath()
         val directory = runtime.resolve("not-created-yet")

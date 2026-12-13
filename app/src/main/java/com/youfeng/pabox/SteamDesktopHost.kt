@@ -63,6 +63,7 @@ import com.youfeng.pabox.steam.SteamSessionRepository
 import com.youfeng.pabox.steam.SteamX11Display
 import com.youfeng.pabox.steam.account.SteamAccountState
 import com.youfeng.pabox.steam.install.SteamGameInstallation
+import com.youfeng.pabox.steam.install.SteamCloudSync
 import com.youfeng.pabox.steam.install.SteamInstallProgress
 import com.youfeng.pabox.ui.controls.ControlsEditorViewModel
 import com.youfeng.pabox.ui.controls.GamepadViewModel
@@ -118,7 +119,7 @@ internal class SteamDesktopHost(
     private val desktopUi = SteamDesktopUi()
     private lateinit var controlOverlay: InputControlsView
     private lateinit var mode: SteamDesktopSession.Mode
-    private var downloadServiceSession = 0L
+    @Volatile private var downloadServiceSession = 0L
     @Volatile private var observedPhase = ""
     private val refreshDesktopControls = AtomicBoolean(false)
     private val installConsent = AtomicBoolean(false)
@@ -161,9 +162,7 @@ internal class SteamDesktopHost(
         mode = destination.mode
         model.start(mode)
         installConsent.set(destination == DesktopDestination.Install)
-        if (mode.runsGame() &&
-            sessions.needsInstallation()
-        ) {
+        if (destination == DesktopDestination.Install) {
             downloadServiceSession = DownloadKeepAliveService.start(activity)
         }
         contents = GameTouchLayout(activity).apply {
@@ -268,7 +267,7 @@ internal class SteamDesktopHost(
         val newGame = requested.runsGame() && !gameRequested
         model.request(requested, observedPhase == "game")
         if (requested.runsGame()) {
-            if (newGame && sessions.needsInstallation()) {
+            if (newGame && destination == DesktopDestination.Install) {
                 downloadServiceSession = DownloadKeepAliveService.start(activity)
             }
             val running = observedPhase == "game"
@@ -410,13 +409,28 @@ internal class SteamDesktopHost(
 
     private fun handleStatusAction(action: StatusAction) {
         when (action) {
-            StatusAction.OpenAccount -> open(DesktopDestination.Account)
+            StatusAction.OpenAccount -> {
+                if (model.requests.awaitingLaunch) DownloadKeepAliveService.stop(activity, downloadServiceSession)
+                open(DesktopDestination.Account)
+            }
             StatusAction.SwitchAccount -> {
+                if (model.requests.awaitingLaunch) DownloadKeepAliveService.stop(activity, downloadServiceSession)
                 model.requests.switchAccount()
                 refreshDesktopControls.set(true)
             }
             StatusAction.RetryLicense -> model.retryLicense()
             StatusAction.PlayOffline -> model.requests.playOffline()
+            StatusAction.RetryConnection -> {
+                model.requests.retryConnection()
+                model.retryLicense()
+            }
+            StatusAction.RetryLaunch -> {
+                model.retryLicense()
+                open(DesktopDestination.Play)
+            }
+            StatusAction.ReturnHome -> returnToLauncher()
+            StatusAction.KeepWaiting -> runtimeSession?.cloud?.keepWaiting()
+            StatusAction.UseLocalSaves -> runtimeSession?.cloud?.continueWithLocalSaves()
         }
     }
 
@@ -470,6 +484,9 @@ internal class SteamDesktopHost(
 
     private fun returnToLauncher() {
         if (closed || returningToLauncher) return
+        if (model.requests.awaitingLaunch || observedPhase == "account-required") {
+            DownloadKeepAliveService.stop(activity, downloadServiceSession)
+        }
         model.requests.cancelPending()
         returningToLauncher = true
         installConsent.set(false)
@@ -587,6 +604,7 @@ internal class SteamDesktopHost(
         var lastCanConfirmPlacement = false
         var lastCanRotate = false
         var waitingForInstall = mode.runsGame() && !session.launchFilesReady
+        var registrationComplete = false
         var lastInstallStatus: SteamInstallProgress.Status? = null
         var nextInstallProgressCheck = 0L
         var nextAgreementCheck = 0L
@@ -603,21 +621,34 @@ internal class SteamDesktopHost(
                 val phase = session.phase()
                 observedPhase = phase
                 val account = model.account
-                val cloudBusy = model.requests.awaitingLaunch && phase != "game" && account == SteamAccountState.READY &&
-                    session.isSyncingCloudSaves()
-                when (val command = model.requests.observe(phase, account, cloudBusy)) {
+                val checkInstall = waitingForInstall && phase == "install" && now >= nextInstallProgressCheck
+                if (checkInstall) registrationComplete = session.isGameInstalled()
+                val finishingInstall = waitingForInstall && phase == "install" && registrationComplete
+                val checkCloud = (model.requests.awaitingLaunch && phase != "game" && account == SteamAccountState.READY) ||
+                    finishingInstall
+                val cloud = if (checkCloud) session.cloud.status() else SteamCloudSync.Status.IDLE
+                when (val command = model.requests.observe(phase, account, cloud)) {
+                    DesktopCommand.RecheckSteam -> model.retryLicense()
                     DesktopCommand.ReturnHome -> runOnUiThread {
                         if (!closed && !gameRequested && !clientOpen && !returningToLauncher) {
                             if (resumed && model.isDesktop) returnToLauncher() else returnWhenResumed = true
                         }
                     }
                     is DesktopCommand.Launch -> {
-                        val installed = session.prepareGameRequest(screenWidth, screenHeight, command.steam)
+                        val offline = command.account == SteamAccountState.OFFLINE
+                        val installed = session.prepareGameRequest(screenWidth, screenHeight, command.account)
+                        // Login can finish after Play was tapped. Never infer consent from that earlier tap.
+                        if (!installed && (offline || !installConsent.get())) {
+                            model.requests.installationRequired(offline)
+                            DownloadKeepAliveService.stop(activity, downloadServiceSession)
+                            continue
+                        }
                         if (installed) {
                             prepareGame(session)
                             DownloadKeepAliveService.stop(activity, downloadServiceSession)
                         }
                         waitingForInstall = !installed
+                        registrationComplete = false
                         lastInstallStatus = null
                         nextInstallProgressCheck = 0
                         if (!closed && gameRequested && !clientOpen) session.openGame()
@@ -625,11 +656,11 @@ internal class SteamDesktopHost(
                     is DesktopCommand.Open -> session.openClient(command.destination)
                     null -> Unit
                 }
-                val installing = waitingForInstall && phase == "install"
                 if (phase == "game" && session.consumeWorkshopRequest()) runOnUiThread(::openWorkshop)
                 val route = model.route
                 val workshop = route.client != null
-                val admissionPhase = route.admissionPhase(account)
+                val admissionPhase = if (finishingInstall && cloud == SteamCloudSync.Status.STALLED)
+                    "cloud-stalled" else route.admissionPhase(account)
                 val blockedAccount = admissionPhase != null
 
                 val game = !workshop && phase == "game"
@@ -690,6 +721,10 @@ internal class SteamDesktopHost(
                     }
                 }
                 if (phase == "game") installConsent.set(false)
+                if (phase != lastPhase && (phase == "account-required" || phase == "game-failed" ||
+                    phase == "steam-init-failed")) {
+                    DownloadKeepAliveService.stop(activity, downloadServiceSession)
+                }
                 if (phase != "game") hasShownGameWindow = false
                 else if (game && ready) hasShownGameWindow = true
                 // Xvfb includes its cursor in the mapped framebuffer.
@@ -712,11 +747,11 @@ internal class SteamDesktopHost(
                     }
                 }
 
-                if (installing && now >= nextInstallProgressCheck) {
+                if (checkInstall && cloud != SteamCloudSync.Status.STALLED) {
                     nextInstallProgressCheck = now + 1000
                     val installStatus = when {
-                        !session.isGameInstalled() -> session.installationStatus()
-                        session.isSyncingCloudSaves() -> SteamInstallProgress.Status(
+                        !finishingInstall -> session.installationStatus()
+                        cloud == SteamCloudSync.Status.DOWNLOADING -> SteamInstallProgress.Status(
                             SteamInstallProgress.Phase.SYNCING_SAVES, -1
                         )
                         resumed -> {

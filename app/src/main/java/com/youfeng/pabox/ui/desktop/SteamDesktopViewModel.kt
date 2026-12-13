@@ -9,7 +9,6 @@ import com.youfeng.pabox.data.StartupHistory
 import com.youfeng.pabox.data.StartupText
 import com.youfeng.pabox.steam.SteamClientPage
 import com.youfeng.pabox.steam.SteamDesktopSession
-import com.youfeng.pabox.steam.account.hasAcceptedAccount
 import com.youfeng.pabox.steam.install.SteamInstallProgress
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,7 +16,10 @@ import kotlinx.coroutines.flow.update
 
 internal enum class SteamPage : NavKey { Desktop, Controls, Gamepad }
 internal enum class DesktopMenu { Controls, Quality, FrameRate }
-internal enum class StatusAction { OpenAccount, SwitchAccount, RetryLicense, PlayOffline }
+internal enum class StatusAction {
+    OpenAccount, SwitchAccount, RetryLicense, PlayOffline, RetryConnection, RetryLaunch,
+    KeepWaiting, UseLocalSaves, ReturnHome,
+}
 
 internal data class DesktopUiState(
     val page: SteamPage = SteamPage.Desktop,
@@ -47,7 +49,6 @@ internal class SteamDesktopViewModel(
     private lateinit var startup: SteamStartupStatus
 
     fun start(mode: SteamDesktopSession.Mode) {
-        if (mode.runsGame() && account.hasAcceptedAccount) accounts.retryLicense()
         requests.start(mode)
         resetStartup(mode.runsGame())
         setControls(false, false, route.client != null)
@@ -57,7 +58,6 @@ internal class SteamDesktopViewModel(
     fun request(mode: SteamDesktopSession.Mode, gameRunning: Boolean) {
         showPage(SteamPage.Desktop)
         if (!gameRunning) resetStartup(mode.runsGame())
-        if (mode.runsGame() && !gameRunning && account.hasAcceptedAccount) accounts.retryLicense()
         requests.request(mode)
     }
 
@@ -134,6 +134,36 @@ internal class SteamDesktopViewModel(
             phase == "workshop" -> startup.showMessage(R.string.steam_workshop_opening)
             phase == "shutdown" -> startup.showMessage(R.string.steam_desktop_shutting_down)
             phase == "retrying" -> startup.showMessage(R.string.steam_desktop_retrying)
+            phase == "cloud-stalled" -> {
+                startup.hide()
+                setStatus(SteamStatusCard(
+                    text.getString(R.string.steam_cloud_stalled),
+                    detail = text.getString(R.string.steam_cloud_stalled_detail), waiting = false,
+                    actionLabel = text.getString(R.string.steam_keep_waiting), action = StatusAction.KeepWaiting,
+                    secondaryActionLabel = text.getString(R.string.steam_use_local_saves),
+                    secondaryAction = StatusAction.UseLocalSaves,
+                ))
+            }
+            phase == "install-required" || phase == "offline-install" -> {
+                startup.hide()
+                setStatus(SteamStatusCard(
+                    text.getString(if (phase == "offline-install") R.string.steam_offline_install_required
+                        else R.string.steam_registration_required),
+                    waiting = false, actionLabel = text.getString(R.string.steam_return_home),
+                    action = StatusAction.ReturnHome,
+                ))
+            }
+            phase == "connection-timeout" || phase == "steam-init-failed" -> {
+                startup.hide()
+                val timeout = phase == "connection-timeout"
+                setStatus(SteamStatusCard(
+                    text.getString(if (timeout) R.string.steam_connection_timeout else R.string.steam_api_failed),
+                    waiting = false, actionLabel = text.getString(R.string.steam_retry_launch),
+                    action = if (timeout) StatusAction.RetryConnection else StatusAction.RetryLaunch,
+                    secondaryActionLabel = text.getString(R.string.steam_account_open),
+                    secondaryAction = StatusAction.OpenAccount,
+                ))
+            }
             phase == "offline-choice" -> {
                 startup.hide()
                 setStatus(SteamStatusCard(
@@ -169,7 +199,6 @@ internal class SteamDesktopViewModel(
                     actionLabel = text.getString(R.string.steam_account_open), action = StatusAction.OpenAccount,
                 ))
             }
-            phase == "steam-init-failed" -> startup.showMessage(R.string.steam_api_failed, waiting = false)
             phase == "game-failed" -> startup.showMessage(R.string.steam_desktop_game_failed, waiting = false)
             startingGame -> startup.show(SteamStartupStatus.Stage.GAME, R.string.steam_desktop_game_starting)
             phase == "install" || phase == "install-confirm" ->

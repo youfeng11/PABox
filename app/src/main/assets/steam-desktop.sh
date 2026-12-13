@@ -602,6 +602,8 @@ request_workshop() {
 }
 
 run_requested_game() {
+    # Never report an SDK failure left by an earlier launch in this session.
+    : > "$session/game.log"
     result=0
     launch_game || result=$?
     kill -0 "$steam_pid" 2>/dev/null || exit 24

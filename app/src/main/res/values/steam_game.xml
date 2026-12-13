@@ -98,4 +98,13 @@
     <string name="steam_api_failed">Steam could not initialize the game. Check your account and try again.</string>
     <string name="steam_offline_launch_detail">Steam verified your license but is disconnected. Retry for cloud saves, Workshop and achievements, or continue with installed files.</string>
     <string name="steam_offline_launch">Continue offline</string>
+    <string name="steam_connection_timeout">Steam is taking too long to connect. Retry or open Steam to check your sign-in.</string>
+    <string name="steam_retry_launch">Retry</string>
+    <string name="steam_cloud_stalled">Steam Cloud has not confirmed the download.</string>
+    <string name="steam_cloud_stalled_detail">Local saves may be older than the cloud copy. Continuing may cause a sync conflict.</string>
+    <string name="steam_keep_waiting">Keep waiting</string>
+    <string name="steam_use_local_saves">Use local saves</string>
+    <string name="steam_return_home">Return home</string>
+    <string name="steam_registration_required">Steam needs to register the existing files. Return home and select Agree and install.</string>
+    <string name="steam_offline_install_required">Game files are incomplete or an update is pending. Connect to Steam to finish installing.</string>
 </resources>

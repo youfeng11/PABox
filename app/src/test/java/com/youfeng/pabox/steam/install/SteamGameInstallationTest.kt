@@ -44,6 +44,9 @@ class SteamGameInstallationTest {
         game.resolve("PrisonArchitect.x86_64").toFile().setExecutable(true)
         assertFalse(SteamGameInstallation.isInstalledInSteam(runtime))
         assertTrue(SteamGameInstallation.isReadyToLaunch(runtime))
+        val imported = SteamGameInstallation.availabilityAt(runtime)
+        assertTrue(imported.readyFor(online = false))
+        assertFalse(imported.readyFor(online = true))
         Files.write(SteamGameInstallation.steamAppManifest(runtime), "\"StateFlags\" \"1026\"".toByteArray())
         assertFalse(SteamGameInstallation.isReadyToLaunch(runtime))
         Files.delete(SteamGameInstallation.steamAppManifest(runtime))
@@ -62,20 +65,48 @@ class SteamGameInstallationTest {
     }
 
     @Test
+    fun staleCloudTransferNeedsAChoiceAndARealDownloadResetsIt() {
+        val log = folder.root.toPath().resolve("cloud_log.txt")
+        var time = 0L
+        val sync = SteamCloudSync(log) { time }
+        fun event(line: String) {
+            Files.write(log, ("[AppID 233450] " + line + "\n").toByteArray(),
+                java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND)
+        }
+        event("Starting sync (down,)")
+        assertTrue(sync.status() == SteamCloudSync.Status.DOWNLOADING)
+        time += 80_000_000_000L
+        event("Downloaded one file")
+        assertTrue(sync.status() == SteamCloudSync.Status.DOWNLOADING)
+        time += 90_000_000_000L
+        assertTrue(sync.status() == SteamCloudSync.Status.STALLED)
+        sync.keepWaiting()
+        assertTrue(sync.status() == SteamCloudSync.Status.DOWNLOADING)
+        event("Download complete, result Timeout")
+        assertTrue(sync.status() == SteamCloudSync.Status.STALLED)
+        sync.continueWithLocalSaves()
+        assertTrue(sync.status() == SteamCloudSync.Status.IDLE)
+        event("Starting sync (down,)")
+        assertTrue(sync.status() == SteamCloudSync.Status.DOWNLOADING)
+        event("Currently already synced to global change number 29")
+        assertTrue(sync.status() == SteamCloudSync.Status.IDLE)
+    }
+
+    @Test
     fun waitsOnlyForThisSessionsGameCloudDownload() {
         val log = folder.root.toPath().resolve("cloud_log.txt")
         val previous = "[AppID 233450] Starting sync (down,)\n".toByteArray(StandardCharsets.UTF_8)
         Files.write(log, previous)
-        val offset = Files.size(log)
-        assertFalse(SteamGameInstallation.isDownloadingCloudSaves(log, offset))
+        val sync = SteamCloudSync(log)
+        assertFalse(sync.status() == SteamCloudSync.Status.DOWNLOADING)
 
         Files.write(log, ("[AppID 1070560] Starting sync (down,)\n" +
                 "[AppID 233450] Starting sync (down,)\n").toByteArray(StandardCharsets.UTF_8),
                 java.nio.file.StandardOpenOption.APPEND)
-        assertTrue(SteamGameInstallation.isDownloadingCloudSaves(log, offset))
+        assertTrue(sync.status() == SteamCloudSync.Status.DOWNLOADING)
 
         Files.write(log, "[AppID 233450] Download complete, result OK\n".toByteArray(StandardCharsets.UTF_8),
                 java.nio.file.StandardOpenOption.APPEND)
-        assertFalse(SteamGameInstallation.isDownloadingCloudSaves(log, offset))
+        assertFalse(sync.status() == SteamCloudSync.Status.DOWNLOADING)
     }
 }

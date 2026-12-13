@@ -95,4 +95,13 @@
     <string name="steam_api_failed">游戏未能连接 Steam，请检查账号状态后重试。</string>
     <string name="steam_offline_launch_detail">已验证游戏许可，Steam 尚未连接服务器。需要云存档、创意工坊和成就时请重新验证，也可以使用已安装的文件离线启动。</string>
     <string name="steam_offline_launch">继续离线启动</string>
+    <string name="steam_connection_timeout">连接 Steam 超时，请重试或打开 Steam 检查登录状态。</string>
+    <string name="steam_retry_launch">重试</string>
+    <string name="steam_cloud_stalled">Steam 云存档尚未确认下载完成</string>
+    <string name="steam_cloud_stalled_detail">本地存档可能比云端旧。继续使用本地存档可能导致同步冲突。</string>
+    <string name="steam_keep_waiting">继续等待</string>
+    <string name="steam_use_local_saves">使用本地存档</string>
+    <string name="steam_return_home">返回首页</string>
+    <string name="steam_registration_required">需要在 Steam 登记现有游戏文件。请返回首页，点击「同意并安装」。</string>
+    <string name="steam_offline_install_required">游戏文件不完整或有更新尚未完成，请连接 Steam 完成安装。</string>
 </resources>

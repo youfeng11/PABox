@@ -22,13 +22,17 @@ internal object SteamAccountSession {
     }
 
     @Synchronized
-    fun begin(runtime: Path, directory: Path): Monitor {
+    fun begin(runtime: Path, directory: Path, now: () -> Long = System::nanoTime): Monitor {
         val id = generation.incrementAndGet()
         current.value = SteamAccountState.STARTING
-        return Monitor(id, SteamAccountLog(runtime.resolve("profile/Steam/logs/steamui_login.txt")), directory)
+        return Monitor(id, SteamAccountLog(runtime.resolve("profile/Steam/logs/steamui_login.txt")), directory, now)
     }
 
-    class Monitor internal constructor(private val id: Long, private val log: SteamAccountLog, private val directory: Path) {
+    class Monitor internal constructor(
+        private val id: Long, private val log: SteamAccountLog, private val directory: Path,
+        private val now: () -> Long,
+    ) {
+        private var nextOnlineCheck = 0L
         private val admission = SteamAccountAdmission()
         private var requestNumber = 0L
         private var observedRetry = retries.get()
@@ -64,13 +68,21 @@ internal object SteamAccountSession {
                 Files.deleteIfExists(directory.resolve("license-check-granted"))
             }
             publish(status)
-            if (status == SteamAccountState.VERIFYING) {
+            // Steam can reconnect without writing another Success event. Keep the verified
+            // offline state visible until this login epoch receives an online verdict.
+            val reconnect = auth == SteamAccountState.READY && status == SteamAccountState.OFFLINE &&
+                now() - nextOnlineCheck >= 0L
+            if (status == SteamAccountState.VERIFYING || reconnect) {
                 val version = log.version
                 val result = verify(process, version)
                 val after = log.read()
-                if ((after == SteamAccountState.READY || after == SteamAccountState.OFFLINE) && log.version == version) admission.complete(version, result)
+                if (after.hasAcceptedAccount && log.version == version) {
+                    if (!reconnect || result != SteamLicenseResult.UNAVAILABLE) admission.complete(version, result)
+                }
                 val accepted = admission.state(after, log.version)
-                if (accepted == SteamAccountState.READY || accepted == SteamAccountState.OFFLINE) {
+                if (accepted == SteamAccountState.OFFLINE) nextOnlineCheck = now() + 30_000_000_000L
+                if (!accepted.hasAcceptedAccount) Files.deleteIfExists(directory.resolve("license-check-granted"))
+                if (accepted.hasAcceptedAccount && !(reconnect && accepted == status)) {
                     val grant = directory.resolve("license-check-granted.new")
                     val kind = if (accepted.canUseWorkshop) "online" else "offline"
                     Files.write(grant, "$kind $id-$version".toByteArray(Charsets.US_ASCII))

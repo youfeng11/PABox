@@ -5,9 +5,7 @@ import com.youfeng.pabox.game.GAME_EXECUTABLE
 import com.youfeng.pabox.game.GameInstance
 import com.youfeng.pabox.steam.runtime.SteamRuntimeProvisioner
 import java.io.File
-import java.io.FileNotFoundException
 import java.io.IOException
-import java.io.RandomAccessFile
 import java.nio.file.FileVisitResult.CONTINUE
 import java.nio.file.Files
 import java.nio.file.Path
@@ -17,14 +15,22 @@ import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.function.BooleanSupplier
 
+internal enum class GameAvailability {
+    MISSING, IMPORTED, REGISTERED;
+
+    fun readyFor(online: Boolean): Boolean = this == REGISTERED || (!online && this == IMPORTED)
+}
+
 /** The only installation shown by the Android launcher. */
 class SteamGameInstallation {
     private val game = GameInstance(DIRECTORY)
 
     private fun directory(): File = File(game.gamePath)
 
-    fun isReady(context: Context): Boolean =
-        isReadyToLaunch(SteamRuntimeProvisioner.location(context)) || hasLegacyInstallation()
+    internal fun availability(context: Context): GameAvailability {
+        val files = availabilityAt(SteamRuntimeProvisioner.location(context))
+        return if (files == GameAvailability.MISSING && hasLegacyInstallation()) GameAvailability.IMPORTED else files
+    }
 
     fun hasLegacyInstallation(): Boolean = File(directory(), INSTALLED_MARKER).isFile && game.isComplete()
 
@@ -93,7 +99,6 @@ class SteamGameInstallation {
         const val APP_ID = 233450
         const val DIRECTORY = "steam-233450"
         private const val INSTALLED_MARKER = ".steam-install-complete"
-        private const val CLOUD_APP = "[AppID $APP_ID] "
         private val STEAM_INSTALL_STATE = Regex("""(?m)^\s*"StateFlags"\s+"(\d+)"""")
         private val LINUX_FILES = listOf(
             "Launcher", "PrisonArchitect", GAME_EXECUTABLE, "lib64",
@@ -111,16 +116,19 @@ class SteamGameInstallation {
 
         /** Imported files can run without Steam registration; an active Steam install must finish first. */
         @JvmStatic
-        fun isReadyToLaunch(runtime: Path): Boolean {
-            if (isInstalledInSteam(runtime)) return true
-            if (Files.exists(steamAppManifest(runtime))) return false
+        fun isReadyToLaunch(runtime: Path): Boolean = availabilityAt(runtime).readyFor(online = false)
+
+        internal fun availabilityAt(runtime: Path): GameAvailability {
+            if (isInstalledInSteam(runtime)) return GameAvailability.REGISTERED
+            if (Files.exists(steamAppManifest(runtime))) return GameAvailability.MISSING
             val game = steamGameDirectory(runtime)
             val required = listOf(
                 GAME_EXECUTABLE, "main.dat", "sounds.dat", "collectables.dat", "prisons.dat",
                 "lib64/libsteam_api.so", "lib64/libpops_api.so", "lib64/libSDL2-2.0.so.0"
             )
-            return Files.isExecutable(game.resolve(GAME_EXECUTABLE)) &&
+            val complete = Files.isExecutable(game.resolve(GAME_EXECUTABLE)) &&
                 required.all { Files.isRegularFile(game.resolve(it)) && Files.size(game.resolve(it)) > 0 }
+            return if (complete) GameAvailability.IMPORTED else GameAvailability.MISSING
         }
 
         @JvmStatic
@@ -137,32 +145,6 @@ class SteamGameInstallation {
             val state = STEAM_INSTALL_STATE.find(manifest)?.groupValues?.get(1)?.toLongOrNull() ?: return false
             // Steam sets bit 2 once the game is fully installed.
             return state and 4L != 0L
-        }
-
-        @JvmStatic
-        @Throws(IOException::class)
-        fun isDownloadingCloudSaves(log: Path, start: Long): Boolean {
-            if (!Files.isRegularFile(log)) return false
-            try {
-                RandomAccessFile(log.toFile(), "r").use { history ->
-                    if (start <= history.length()) history.seek(start)
-                    var downloading = false
-                    while (true) {
-                        val line = history.readLine() ?: break
-                        val app = line.indexOf(CLOUD_APP)
-                        if (app < 0) continue
-                        val message = line.substring(app + CLOUD_APP.length)
-                        when {
-                            message.startsWith("Starting sync (down,") -> downloading = true
-                            message.startsWith("Download complete, result ") ||
-                                message.startsWith("Successfully synced") -> downloading = false
-                        }
-                    }
-                    return downloading
-                }
-            } catch (_: FileNotFoundException) {
-                return false
-            }
         }
 
         private fun steamLibrary(runtime: Path): Path = runtime.resolve("profile/Steam/steamapps")

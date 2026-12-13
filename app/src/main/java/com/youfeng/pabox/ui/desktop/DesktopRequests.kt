@@ -4,13 +4,14 @@ import com.youfeng.pabox.steam.SteamClientPage
 import com.youfeng.pabox.steam.SteamDesktopSession.Mode
 import com.youfeng.pabox.steam.account.SteamAccountState
 import com.youfeng.pabox.steam.account.canUseWorkshop
-import com.youfeng.pabox.steam.account.hasAcceptedAccount
+import com.youfeng.pabox.steam.install.SteamCloudSync
 
 /** Commands are consumed by the session thread once, even if the view is recreated. */
 internal sealed interface DesktopCommand {
-    data class Launch(val steam: Boolean) : DesktopCommand
+    data class Launch(val account: SteamAccountState) : DesktopCommand
     data class Open(val destination: SteamClientPage) : DesktopCommand
     data object ReturnHome : DesktopCommand
+    data object RecheckSteam : DesktopCommand
 }
 
 internal data class DesktopRoute(
@@ -36,19 +37,22 @@ internal data class DesktopRoute(
         phase == "install" -> if (installing) "install" else "preparing"
         client != null && (phase == "workshop" || phase == "account" || phase == "game") -> client.phase
         exiting -> "game-exiting"
-        client == null && gameRequested && (phase == "idle" || phase == "workshop" || phase == "account") -> "preparing"
+        client == null && gameRequested && (phase == "idle" || phase == "workshop" ||
+            phase == "account" || phase == "steam-init-failed" || phase == "game-failed") -> "preparing"
         else -> phase
     }
 }
 
 /** Serializes UI requests and runtime observations without holding the lock during disk or X11 work. */
-internal class DesktopRequests {
+internal class DesktopRequests(private val now: () -> Long = System::nanoTime) {
     @Volatile var route = DesktopRoute()
         private set
     private var pending: DesktopCommand? = null
     private var lastPhase = ""
     private var waitingForAccount = false
     private var acceptOffline = false
+    private var connectingSince: Long? = null
+    private var retrySteamInit = false
     @Volatile private var playPending = false
     val awaitingLaunch get() = playPending
 
@@ -65,8 +69,12 @@ internal class DesktopRequests {
     fun request(mode: Mode) {
         waitingForAccount = false
         acceptOffline = false
+        connectingSince = null
         if (mode.runsGame()) {
-            if (!route.gameRequested && lastPhase != "game") playPending = true
+            if (!route.gameRequested && lastPhase != "game") {
+                playPending = true
+                retrySteamInit = true
+            }
             pending = null
             route = DesktopRoute(gameRequested = true)
         } else {
@@ -109,17 +117,42 @@ internal class DesktopRequests {
     }
 
     @Synchronized
+    fun retryConnection() {
+        connectingSince = null
+    }
+
+    @Synchronized
+    fun installationRequired(offline: Boolean) {
+        if (route.gameRequested && route.client == null) {
+            playPending = true
+            route = route.copy(waiting = if (offline) "offline-install" else "install-required")
+        }
+    }
+
+    @Synchronized
     fun cancelPending() {
+        retrySteamInit = false
         if (playPending) route = DesktopRoute()
         playPending = false
         pending = null
     }
 
     @Synchronized
-    fun observe(phase: String, account: SteamAccountState, cloudBusy: Boolean = false): DesktopCommand? {
+    fun observe(
+        phase: String, account: SteamAccountState, cloud: SteamCloudSync.Status = SteamCloudSync.Status.IDLE,
+    ): DesktopCommand? {
         val changed = lastPhase != phase
         lastPhase = phase
         val idle = phase == "idle" || phase == "game-failed" || phase == "steam-init-failed"
+        // Retry a transient SDK startup failure once, in the same signed-in session.
+        if (changed && phase == "steam-init-failed" && retrySteamInit && route.gameRequested &&
+            !playPending && route.client == null && account == SteamAccountState.READY
+        ) {
+            retrySteamInit = false
+            playPending = true
+            route = route.copy(waiting = "license-checking")
+            return DesktopCommand.RecheckSteam
+        }
         if (changed && !playPending && (idle || phase == "account-required")) {
             val wasPlaying = route.gameRequested
             route = route.copy(gameRequested = false, returnToGame = false)
@@ -127,11 +160,17 @@ internal class DesktopRequests {
         }
         val available = idle || phase == "account" || phase == "workshop" || phase == "account-required"
         if (playPending && available) {
-            val wait = GameLaunchPolicy.waitingFor(account, cloudBusy, acceptOffline)
+            if (route.waiting == "install-required" || route.waiting == "offline-install") return null
+            var wait = GameLaunchPolicy.waitingFor(account, cloud, acceptOffline, requireSteam = !retrySteamInit)
+            if (wait == "connecting") {
+                val time = now()
+                val start = connectingSince ?: time.also { connectingSince = it }
+                if (time - start >= 30_000_000_000L) wait = "connection-timeout"
+            } else connectingSince = null
             if (route.waiting != wait) route = route.copy(waiting = wait)
             if (wait != null) return null
             playPending = false
-            return DesktopCommand.Launch(steam = account.hasAcceptedAccount)
+            return DesktopCommand.Launch(account)
         }
         if (route.client == SteamClientPage.WORKSHOP) {
             if (!account.canUseWorkshop) {

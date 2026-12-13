@@ -10,6 +10,9 @@ import android.util.Log
 import com.youfeng.pabox.gamepatch.GamePatches
 import com.youfeng.pabox.gamepatch.GameTouchState
 import com.youfeng.pabox.steam.account.SteamAccountSession
+import com.youfeng.pabox.steam.account.SteamAccountState
+import com.youfeng.pabox.steam.account.hasAcceptedAccount
+import com.youfeng.pabox.steam.install.SteamCloudSync
 import com.youfeng.pabox.steam.install.SteamGameInstallation
 import com.youfeng.pabox.steam.install.SteamInstallProgress
 import com.youfeng.pabox.steam.install.pendingPrisonArchitectAgreement
@@ -53,7 +56,8 @@ class SteamDesktopSession private constructor(
     @Volatile private var stopped = false
     private var shutdownPipe: FileDescriptor? = null
     private lateinit var installProgress: SteamInstallProgress
-    private var cloudStart = 0L
+    internal lateinit var cloud: SteamCloudSync
+        private set
     private var steamLaunch = false
     private var launchGrant = ""
     private var steamLanguage = "english"
@@ -151,7 +155,7 @@ class SteamDesktopSession private constructor(
         if (isCancelled()) throw InterruptedException("Steam launch was cancelled")
 
         // Include transfers that start during prelaunch, before the user presses Play.
-        cloudStart = SteamGameInstallation.cloudLog(runtimeDirectory).toFile().length()
+        cloud = SteamCloudSync(SteamGameInstallation.cloudLog(runtimeDirectory))
         starting.run()
         installProgress = SteamInstallProgress(runtimeDirectory)
         val account = SteamAccountSession.begin(runtimeDirectory, directory)
@@ -194,10 +198,11 @@ class SteamDesktopSession private constructor(
     }
 
     /** Prepare the existing session for a Play request from the launcher. */
-    fun prepareGameRequest(width: Int, height: Int, steam: Boolean): Boolean {
+    internal fun prepareGameRequest(width: Int, height: Int, account: SteamAccountState): Boolean {
+        require(account.hasAcceptedAccount || account == SteamAccountState.SIGNED_OUT)
         // A reused session may have prepared a different account or a local game earlier.
-        steamLaunch = steam
-        launchGrant = if (steam) directory.resolve("license-check-granted").toFile()
+        steamLaunch = account.hasAcceptedAccount
+        launchGrant = if (steamLaunch) directory.resolve("license-check-granted").toFile()
             .takeIf { it.isFile }?.readText()?.trim().orEmpty() else ""
         // A reused session may still name the software fallback from the previous game.
         Files.deleteIfExists(directory.resolve("engine"))
@@ -209,7 +214,7 @@ class SteamDesktopSession private constructor(
         if (!SteamGameInstallation.isReadyToLaunch(runtimeDirectory)) {
             SteamGameInstallation().stageForSteam(context, runtimeDirectory, BooleanSupplier(::isCancelled))
         }
-        return if (steam) isGameInstalled() else SteamGameInstallation.isReadyToLaunch(runtimeDirectory)
+        return SteamGameInstallation.availabilityAt(runtimeDirectory).readyFor(online = account == SteamAccountState.READY)
     }
 
     fun openGame() {
@@ -220,10 +225,6 @@ class SteamDesktopSession private constructor(
     }
 
     fun isGameInstalled(): Boolean = SteamGameInstallation.isInstalledInSteam(runtimeDirectory)
-
-    @Throws(IOException::class)
-    fun isSyncingCloudSaves(): Boolean =
-        SteamGameInstallation.isDownloadingCloudSaves(SteamGameInstallation.cloudLog(runtimeDirectory), cloudStart)
 
     fun installationStatus(): SteamInstallProgress.Status = installProgress.read()
 

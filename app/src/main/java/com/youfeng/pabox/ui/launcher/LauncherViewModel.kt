@@ -9,6 +9,7 @@ import com.youfeng.pabox.data.LauncherRepository
 import com.youfeng.pabox.steam.SteamDesktopSession
 import com.youfeng.pabox.steam.account.SteamAccountState
 import com.youfeng.pabox.steam.account.canUseWorkshop
+import com.youfeng.pabox.steam.install.GameAvailability
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,6 +48,7 @@ internal class LauncherViewModel(
         account = repository.account.value,
     ))
     val state = current.asStateFlow()
+    private var availability: GameAvailability? = null
     private var refresh: Job? = null
     private var artwork: Job? = null
     private var language: String? = null
@@ -54,7 +56,12 @@ internal class LauncherViewModel(
     init {
         viewModelScope.launch {
             repository.account.collect { account ->
-                current.update { it.copy(account = account, accountPrompt = it.accountPrompt && !account.canUseWorkshop) }
+                current.update {
+                    it.copy(
+                        account = account, installed = availability?.readyFor(account == SteamAccountState.READY),
+                        accountPrompt = it.accountPrompt && !account.canUseWorkshop,
+                    )
+                }
             }
         }
     }
@@ -62,8 +69,9 @@ internal class LauncherViewModel(
     fun resume(locale: String) {
         refresh?.cancel()
         refresh = viewModelScope.launch {
-            val installed = repository.installed()
-            current.update { it.copy(installed = installed) }
+            val files = repository.availability()
+            availability = files
+            current.update { it.copy(installed = files.readyFor(it.account == SteamAccountState.READY)) }
         }
         if (locale == language && (current.value.artwork != null || artwork?.isActive == true)) return
         language = locale
