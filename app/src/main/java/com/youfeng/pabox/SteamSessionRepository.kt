@@ -19,9 +19,9 @@ internal class SteamSessionRepository(
     }
 
     fun viewport(width: Int, height: Int) = SteamDesktopConfig.forViewport(width, height, settings)
-    fun setStopped(stopped: Boolean) = SteamPrelaunch.setLauncherStopped(stopped)
-    fun closePrelaunch() = SteamPrelaunch.closeFromLauncher()
-    fun closeAll(done: () -> Unit) = SteamPrelaunch.closeAll(done)
+    fun setStopped(owner: Any, stopped: Boolean) = SteamPrelaunch.setLauncherStopped(owner, stopped)
+    fun closePrelaunch(owner: Any) = SteamPrelaunch.closeFromLauncher(owner)
+    fun closeAll(owner: Any, done: () -> Unit) = SteamPrelaunch.closeAll(owner, done)
     fun needsInstallation() = !SteamGameInstallation.isReadyToLaunch(SteamRuntimeProvisioner.location(app))
     fun graphics() = SteamDesktopSession.prepareDirectGraphics(app)
 

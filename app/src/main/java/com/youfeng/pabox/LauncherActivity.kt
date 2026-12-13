@@ -48,7 +48,7 @@ class LauncherActivity : AppCompatActivity() {
     }
     private var host by mutableStateOf<SteamDesktopHost?>(null)
     private var desktopActive = false
-    private var appStarted = false
+    private val prelaunchOwner = Any()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -115,7 +115,7 @@ class LauncherActivity : AppCompatActivity() {
     private fun closeApplication() {
         host?.destroy()
         host = null
-        dependencies.sessions.closeAll {
+        dependencies.sessions.closeAll(prelaunchOwner) {
             if (!isDestroyed && !isFinishing) finishAffinity()
         }
     }
@@ -123,9 +123,8 @@ class LauncherActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         if (isFinishing) return
-        appStarted = true
         host?.start()
-        dependencies.sessions.setStopped(false)
+        dependencies.sessions.setStopped(prelaunchOwner, false)
         // A new installation still starts through the explicit install action.
         if (host == null) {
             dependencies.sessions.prelaunch(windowManager.currentWindowMetrics)
@@ -134,13 +133,13 @@ class LauncherActivity : AppCompatActivity() {
 
     override fun onStop() {
         host?.stop()
-        if (appStarted) dependencies.sessions.setStopped(true)
+        dependencies.sessions.setStopped(prelaunchOwner, true)
         super.onStop()
     }
 
     override fun onDestroy() {
         host?.destroy()
-        if (appStarted && !isChangingConfigurations) dependencies.sessions.closePrelaunch()
+        if (!isChangingConfigurations) dependencies.sessions.closePrelaunch(prelaunchOwner)
         super.onDestroy()
     }
 

@@ -25,6 +25,9 @@ internal object SteamPrelaunch {
 
     @Volatile private var pending: Attempt? = null
     @Volatile private var launcherStopped = false
+    // Activity destruction may run *after* the replacement launcher has resumed.
+    // Store only an opaque token, never the Activity or its window.
+    private var owner: Any? = null
 
     @Synchronized
     fun start(context: Context, config: SteamDesktopConfig) {
@@ -56,7 +59,10 @@ internal object SteamPrelaunch {
         }, "steam-prelaunch").start()
     }
 
-    fun setLauncherStopped(stopped: Boolean) {
+    @Synchronized
+    fun setLauncherStopped(launcher: Any, stopped: Boolean) {
+        if (stopped && owner !== launcher) return
+        if (!stopped) owner = launcher
         launcherStopped = stopped
         val session = pending?.session ?: return
         if (stopped) session.prepareForShutdown() else session.releasePreparedShutdown()
@@ -85,7 +91,9 @@ internal object SteamPrelaunch {
     private fun takePending(): Attempt? = pending.also { pending = null }
 
     @Synchronized
-    fun cancel(): Boolean {
+    private fun cancel(launcher: Any): Boolean {
+        if (owner !== launcher) return false
+        owner = null
         val attempt = pending ?: return false
         attempt.cancel()
         return true
@@ -99,15 +107,15 @@ internal object SteamPrelaunch {
         attempt?.session?.awaitShutdown()
     }
 
-    fun closeFromLauncher() {
-        if (!cancel()) return
+    fun closeFromLauncher(launcher: Any) {
+        if (!cancel(launcher)) return
         Thread({
             containerLock.withLock { drainCancelled() }
         }, "steam-prelaunch-exit").start()
     }
 
-    fun closeAll(onClosed: () -> Unit) {
-        if (!cancel() && !containerLock.isLocked) {
+    fun closeAll(launcher: Any, onClosed: () -> Unit) {
+        if (!cancel(launcher) && !containerLock.isLocked) {
             onClosed()
             return
         }
