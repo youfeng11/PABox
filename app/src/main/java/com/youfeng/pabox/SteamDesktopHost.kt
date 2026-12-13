@@ -13,6 +13,7 @@ import android.os.SystemClock
 import android.system.ErrnoException
 import android.text.InputType
 import android.util.Log
+import android.util.Size
 import android.util.SparseIntArray
 import android.view.GestureDetector
 import android.view.InputDevice
@@ -50,6 +51,7 @@ import com.youfeng.pabox.input.GameTouchLayout
 import com.youfeng.pabox.input.Binding
 import com.youfeng.pabox.input.GamepadHandler
 import com.youfeng.pabox.input.InputControlsView
+import com.youfeng.pabox.steam.GameOutput
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -145,7 +147,7 @@ internal class SteamDesktopHost(
             setBackgroundColor(activity.getColor(R.color.pabox_desktop_background))
             isMotionEventSplittingEnabled = true
         }
-        desktop = DesktopView(activity)
+        desktop = DesktopView(activity).apply { visibility = View.INVISIBLE }
         if (File(activity.applicationInfo.nativeLibraryDir, "libpridroid_worker_egl_host.so").canExecute()) {
             gpuOutput = SteamGpuOutput(activity, { ready ->
                 gpuFrameVisible = ready
@@ -247,7 +249,7 @@ internal class SteamDesktopHost(
                 downloadServiceSession = DownloadKeepAliveService.start(activity)
             }
             val running = observedPhase == "game"
-            showDesktop(running, running, if (running) "game" else "preparing")
+            showDesktop(running && gameVisible, running, if (running) "game" else "preparing")
         } else {
             if (observedPhase == "account-required") DownloadKeepAliveService.stop(activity, downloadServiceSession)
             showDesktop(false, false, requireNotNull(model.route.client).phase)
@@ -541,6 +543,9 @@ internal class SteamDesktopHost(
         config: SteamDesktopConfig,
     ) {
         val (screenWidth, screenHeight) = config
+        desktop.sourceSize = Size(capture.width, capture.height)
+        val engine = session.directory.resolve("engine")
+        var gameOutput = GameOutput.WAITING
         val steamUiScale = config.steamUiScale.toFloatOrNull() ?: 1f
         var framebuffer = try {
             val pixels = capture.mapFramebuffer(session.directory.resolve("framebuffer/Xvfb_screen0"))
@@ -640,7 +645,11 @@ internal class SteamDesktopHost(
                             )
                         }
                     }
-                    game -> capture.foregroundGame()
+                    game -> {
+                        // SDL maps the input window before the direct renderer submits its first frame.
+                        gameOutput = GameOutput.select(capture.foregroundGame(), gpuFrameVisible, engine)
+                        gameOutput != GameOutput.WAITING
+                    }
                     else -> false
                 }
                 if (ready && !workshop && phase == "install-confirm" && installConsent.get() && now >= nextAgreementCheck) {
@@ -711,7 +720,7 @@ internal class SteamDesktopHost(
                 lastCapture = 0
                 continue
             }
-            if (startingGame && gpuFrameVisible && !refresh) {
+            if (startingGame && gameOutput == GameOutput.GPU) {
                 Thread.sleep(WINDOW_CHECK_MILLIS)
                 continue
             }
@@ -886,6 +895,8 @@ internal class SteamDesktopHost(
         private val workshopTransform = Matrix()
         @Volatile private var presentedWorkshopSurface: Surface? = null
         private var failedWorkshopSurface: Surface? = null
+        // Input and overlays use X11 geometry even when no desktop pixels are captured.
+        @Volatile var sourceSize: Size? = null
         private var frame: Bitmap? = null
         private var hasMappedFrame = false
         private var frameForGame = false
@@ -992,10 +1003,7 @@ internal class SteamDesktopHost(
                 val result = presentMappedX11Frame(surface, pixels, snapshot, width, height, alreadyPresented)
                 if (result >= 0) {
                     if (!alreadyPresented) {
-                        synchronized(this) {
-                            if (frame == null) frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                            hasMappedFrame = false
-                        }
+                        hasMappedFrame = false
                         presentedWorkshopSurface = surface
                         postInvalidateOnAnimation()
                     }
@@ -1009,7 +1017,7 @@ internal class SteamDesktopHost(
             }
             val result = synchronized(this) {
                 val target = frame ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { frame = it }
-                val copied = copyMappedX11Frame(target, pixels, snapshot, hasMappedFrame)
+                val copied = copyMappedX11Frame(target, pixels, snapshot, hasMappedFrame && frameForGame == game)
                 if (copied > 0) {
                     hasMappedFrame = true
                     frameForGame = game
@@ -1038,7 +1046,7 @@ internal class SteamDesktopHost(
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             if (gameVisible && gpuFrameVisible) model.gameShown()
-            val current = frame ?: return
+            val current = sourceSize ?: return
             val scale = minOf(width.toFloat() / current.width, height.toFloat() / current.height)
             var frameWidth = current.width * scale
             var frameHeight = current.height * scale
@@ -1061,9 +1069,11 @@ internal class SteamDesktopHost(
             }
             val workshopPresented = clientOpen &&
                 presentedWorkshopSurface?.let { it === workshopSurface } == true
-            if ((!gameVisible || !gpuFrameVisible) && !workshopPresented) {
-                canvas.drawBitmap(current, null, bounds, paint)
-                if (gameVisible && frameForGame) model.gameShown()
+            if ((!gameVisible || !gpuFrameVisible) && !workshopPresented && frameForGame == gameVisible) {
+                frame?.let {
+                    canvas.drawBitmap(it, null, bounds, paint)
+                    if (gameVisible) model.gameShown()
+                }
             }
             val preview = areaBounds
             if (gameVisible && touchAdaptation && preview != 0L) {
@@ -1131,14 +1141,14 @@ internal class SteamDesktopHost(
 
         @Synchronized
         private fun gameX(x: Float): Int {
-            val current = frame ?: return 0
+            val current = sourceSize ?: return 0
             if (bounds.isEmpty) return 0
             return ((x - bounds.left) * current.width / bounds.width()).toInt().coerceIn(0, current.width - 1)
         }
 
         @Synchronized
         private fun gameY(y: Float): Int {
-            val current = frame ?: return 0
+            val current = sourceSize ?: return 0
             if (bounds.isEmpty) return 0
             return ((y - bounds.top) * current.height / bounds.height()).toInt().coerceIn(0, current.height - 1)
         }
@@ -1148,7 +1158,7 @@ internal class SteamDesktopHost(
             gesture: Int, x: Float, y: Float, endX: Float, endY: Float, dx: Float, dy: Float, flags: Int,
         ) {
             val state = runtimeSession?.panState() ?: return
-            val current = frame ?: return
+            val current = sourceSize ?: return
             if (bounds.isEmpty) return
             val horizontal = (dx * current.width / bounds.width() * TOUCH_PAN_SUBPIXELS).roundToInt()
             val vertical = (dy * current.height / bounds.height() * TOUCH_PAN_SUBPIXELS).roundToInt()
@@ -1205,7 +1215,7 @@ internal class SteamDesktopHost(
                 updateMouse(event)
                 return true
             }
-            synchronized(this) { if (frame == null || bounds.isEmpty) return false }
+            synchronized(this) { if (sourceSize == null || bounds.isEmpty) return false }
             if (gameVisible) {
                 val beginsTouch = action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN
                 val directTouch = event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN) ||

@@ -189,7 +189,10 @@ internal fun DesktopScreen(
     Box(Modifier.fillMaxSize().background(colorResource(R.color.pabox_desktop_background))) {
         screen()
         if (status != null) {
-            StartupCard(status, onStatusAction, Modifier.align(Alignment.Center).padding(18.dp))
+            // Keep the native surface attached for the first GPU buffer, but cover any previous window.
+            Box(Modifier.fillMaxSize().background(colorResource(R.color.pabox_desktop_background))) {
+                StartupCard(status, onStatusAction, Modifier.align(Alignment.Center).padding(18.dp))
+            }
         }
         if (gameVisible) {
             fps?.let { MovableFps(it, fpsPosition, onFpsMoved) }

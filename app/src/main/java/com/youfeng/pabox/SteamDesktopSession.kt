@@ -191,6 +191,8 @@ class SteamDesktopSession private constructor(
         steamLaunch = steam
         launchGrant = if (steam) directory.resolve("license-check-granted").toFile()
             .takeIf { it.isFile }?.readText()?.trim().orEmpty() else ""
+        // A reused session may still name the software fallback from the previous game.
+        Files.deleteIfExists(directory.resolve("engine"))
         Files.deleteIfExists(directory.resolve("game-ready"))
         Files.deleteIfExists(directory.resolve("game-bindings"))
         Files.deleteIfExists(directory.resolve("game-touch-state"))
