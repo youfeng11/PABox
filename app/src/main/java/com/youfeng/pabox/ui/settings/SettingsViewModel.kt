@@ -31,6 +31,5 @@ internal class SettingsViewModel(private val repository: GameSettingsRepository)
     fun setTouchAdaptation(value: Boolean) = repository.change { it.copy(touchAdaptation = value) }
     fun toggleDragPan() = repository.change { it.copy(dragPan = !it.dragPan) }
     fun moveSettings(value: Offset) = repository.change { it.copy(settingsPosition = value) }
-    fun moveFps(value: Offset) = repository.change { it.copy(fpsPosition = value) }
     fun moveEditor(value: Offset) = repository.change { it.copy(editorPosition = value) }
 }

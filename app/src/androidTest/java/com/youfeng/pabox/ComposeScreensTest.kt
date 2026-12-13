@@ -11,6 +11,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
@@ -194,28 +195,64 @@ class ComposeScreensTest {
     }
 
     @Test
-    fun draggingFpsSavesItsOwnPositionAndKeepsTheCounterVisible() {
-        var position by mutableStateOf<Offset?>(null)
-        var fps by mutableStateOf(60)
-        var settingsMoved = false
+    fun fpsSharesTheSettingsButtonAndKeepsItsPositionWhenToggled() {
+        var position by mutableStateOf(Offset(1f, 1f))
+        var fps by mutableStateOf<Int?>(-1)
+        var opens = 0
         compose.setContent {
             PABoxTheme {
                 DesktopScreen(
                     status = null, gameVisible = true, keyboardEnabled = false, backVisible = false,
-                    onKeyboard = {}, onSettings = {}, onBack = {}, onSettingsMoved = { settingsMoved = true },
-                    fps = fps, fpsPosition = position, onFpsMoved = { position = it },
+                    onKeyboard = {}, onSettings = { opens++ }, onBack = {},
+                    settingsPosition = position, onSettingsMoved = { position = it }, fps = fps,
                 ) {}
             }
         }
-        compose.onNodeWithText("FPS: 60").performTouchInput {
-            swipe(center, center + Offset(-70.dp.toPx(), 90.dp.toPx()))
+        val settings = compose.onNodeWithContentDescription(label(R.string.steam_game_controls))
+        settings.assertTextContains("--").assertTextContains("FPS")
+            .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        compose.runOnIdle { fps = 60 }
+        settings.assertTextContains("60").performTouchInput {
+            swipe(center, center - Offset(90.dp.toPx(), 75.dp.toPx()))
         }
         compose.runOnIdle {
-            assertTrue((position?.y ?: 0f) > 0f)
-            assertTrue(!settingsMoved)
-            fps = 120
+            assertTrue(position.x < 1f && position.y < 1f)
+            assertEquals(0, opens)
         }
-        compose.onNodeWithText("FPS: 120").assertIsDisplayed()
+        val moved = settings.fetchSemanticsNode().boundsInRoot
+        compose.runOnIdle { fps = 120 }
+        settings.assertTextContains("120").performTouchInput { click(center) }
+        compose.runOnIdle { assertEquals(1, opens); fps = null }
+        compose.onNodeWithText("FPS").assertDoesNotExist()
+        assertEquals(moved, settings.fetchSemanticsNode().boundsInRoot)
+        settings.performClick()
+        compose.runOnIdle { assertEquals(2, opens) }
+    }
+
+    @Test
+    fun cancelledSettingsDragSavesOnceWithoutOpeningTheMenu() {
+        val writes = mutableListOf<Offset>()
+        var opens = 0
+        compose.setContent {
+            PABoxTheme {
+                DesktopScreen(
+                    status = null, gameVisible = true, keyboardEnabled = false, backVisible = false,
+                    onKeyboard = {}, onSettings = { opens++ }, onBack = {},
+                    onSettingsMoved = { writes.add(it) },
+                ) {}
+            }
+        }
+        compose.onNodeWithContentDescription(label(R.string.steam_game_controls)).performTouchInput {
+            down(center)
+            moveTo(center - Offset(50.dp.toPx(), 40.dp.toPx()))
+            moveTo(center - Offset(90.dp.toPx(), 75.dp.toPx()))
+            cancel()
+        }
+        compose.runOnIdle {
+            assertEquals(0, opens)
+            val position = writes.single()
+            assertTrue(position.x < 1f && position.y < 1f)
+        }
     }
 
     @Test

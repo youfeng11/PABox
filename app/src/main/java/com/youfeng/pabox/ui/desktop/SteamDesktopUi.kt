@@ -44,21 +44,18 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavEntry
@@ -126,8 +123,7 @@ internal class SteamDesktopUi {
                 keyboard::run, settings::run, back::run,
                 settingsPosition = values.settingsPosition,
                 onSettingsMoved = preferences::moveSettings,
-                fps = ui.fps, fpsPosition = values.fpsPosition,
-                onFpsMoved = preferences::moveFps,
+                fps = ui.fps,
                 onStatusAction = onStatusAction,
             ) {
                 AndroidView(factory = { screen }, modifier = Modifier.fillMaxSize())
@@ -211,12 +207,9 @@ internal fun DesktopScreen(
     settingsPosition: Offset = Offset(1f, 1f),
     onSettingsMoved: (Offset) -> Unit = {},
     fps: Int? = null,
-    fpsPosition: Offset? = null,
-    onFpsMoved: (Offset) -> Unit = {},
     onStatusAction: (StatusAction) -> Unit = {},
     screen: @Composable () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
     Box(Modifier.fillMaxSize().background(colorResource(R.color.pabox_desktop_background))) {
         screen()
         // Cover the previous native window immediately. Only fade the cover out after the first frame.
@@ -230,8 +223,7 @@ internal fun DesktopScreen(
             }
         }
         if (gameVisible) {
-            fps?.let { MovableFps(it, fpsPosition, onFpsMoved) }
-            MovableSettingsButton(settingsPosition, onSettingsMoved, onSettings)
+            MovableSettingsButton(settingsPosition, fps, onSettingsMoved, onSettings)
         } else if (keyboardEnabled || backVisible) {
             Row(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -254,38 +246,46 @@ internal fun DesktopScreen(
 }
 
 @Composable
-private fun MovableSettingsButton(position: Offset, onMoved: (Offset) -> Unit, onClick: () -> Unit) {
+private fun MovableSettingsButton(
+    position: Offset,
+    fps: Int?,
+    onMoved: (Offset) -> Unit,
+    onClick: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
-    MovableOverlay(position, MinimumTouchTarget, MinimumTouchTarget, 9.dp, onMoved) { modifier, drag ->
+    val label = stringResource(R.string.steam_game_controls)
+    MovableOverlay(
+        position, MinimumTouchTarget, MinimumTouchTarget, 9.dp, onMoved, saveInterruptedDrag = true,
+    ) { modifier, drag ->
         FilledTonalIconButton(
-            onClick, modifier.then(drag),
+            onClick, modifier.then(drag).semantics { contentDescription = label },
             colors = IconButtonDefaults.filledTonalIconButtonColors(
                 containerColor = colors.inverseSurface.copy(alpha = 0.92f),
                 contentColor = colors.inverseOnSurface,
             ),
         ) {
-            Icon(painterResource(R.drawable.ic_game_settings), stringResource(R.string.steam_game_controls),
-                Modifier.size(23.dp))
-        }
-    }
-}
-
-@Composable
-private fun MovableFps(fps: Int, position: Offset?, onMoved: (Offset) -> Unit) {
-    val density = LocalDensity.current
-    val width = maxOf(72.dp, with(density) { 72.sp.toDp() })
-    MovableOverlay(position, width, MinimumTouchTarget, 8.dp, onMoved, defaultCenterX = 0.73f) { modifier, drag ->
-        Box(modifier.then(drag), contentAlignment = Alignment.TopCenter) {
-            Text(
-                if (fps >= 0) "FPS: $fps" else "FPS: --",
-                color = Color(0xfff49022),
-                style = TextStyle(
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                    shadow = Shadow(Color.Black, blurRadius = with(density) { 2.dp.toPx() }),
-                ),
-                maxLines = 1,
-            )
+            if (fps == null) {
+                Icon(painterResource(R.drawable.ic_game_settings), null, Modifier.size(23.dp))
+            } else {
+                // Keep three digits inside the same circle at every system font scale.
+                val density = LocalDensity.current
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        if (fps >= 0) fps.toString() else "--",
+                        fontSize = with(density) { 16.dp.toSp() },
+                        lineHeight = with(density) { 18.dp.toSp() },
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                    Text(
+                        "FPS",
+                        fontSize = with(density) { 9.dp.toSp() },
+                        lineHeight = with(density) { 10.dp.toSp() },
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
     }
 }

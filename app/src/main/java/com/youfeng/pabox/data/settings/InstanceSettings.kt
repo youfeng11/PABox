@@ -39,10 +39,16 @@ class InstanceSettings(instanceName: String) {
         preferences.edit().putInt(prefix + "max_fps", limit.fps).apply()
     }
 
-    fun getSettingsButtonPosition(): Offset = Offset(
-        preferences.getFloat(prefix + "settings_button_x", 1f).coerceIn(0f, 1f),
-        preferences.getFloat(prefix + "settings_button_y", 1f).coerceIn(0f, 1f),
-    )
+    private fun savedPosition(name: String): Offset? {
+        val x = preferences.getFloat(prefix + name + "_x", Float.NaN)
+        val y = preferences.getFloat(prefix + name + "_y", Float.NaN)
+        if (!x.isFinite() || !y.isFinite()) return null
+        return Offset(x.coerceIn(0f, 1f), y.coerceIn(0f, 1f))
+    }
+
+    // Before the overlays were merged, some players moved only the FPS counter.
+    fun getSettingsButtonPosition(): Offset =
+        savedPosition("settings_button") ?: savedPosition("fps_position") ?: Offset(1f, 1f)
 
     fun setSettingsButtonPosition(position: Offset) {
         preferences.edit()
@@ -51,26 +57,7 @@ class InstanceSettings(instanceName: String) {
             .apply()
     }
 
-    fun getFpsPosition(): Offset? {
-        val x = preferences.getFloat(prefix + "fps_position_x", Float.NaN)
-        val y = preferences.getFloat(prefix + "fps_position_y", Float.NaN)
-        if (!x.isFinite() || !y.isFinite()) return null
-        return Offset(x.coerceIn(0f, 1f), y.coerceIn(0f, 1f))
-    }
-
-    fun setFpsPosition(position: Offset) {
-        preferences.edit()
-            .putFloat(prefix + "fps_position_x", position.x)
-            .putFloat(prefix + "fps_position_y", position.y)
-            .apply()
-    }
-
-    fun getEditorMenuPosition(): Offset? {
-        val x = preferences.getFloat(prefix + "editor_menu_x", Float.NaN)
-        val y = preferences.getFloat(prefix + "editor_menu_y", Float.NaN)
-        if (!x.isFinite() || !y.isFinite()) return null
-        return Offset(x.coerceIn(0f, 1f), y.coerceIn(0f, 1f))
-    }
+    fun getEditorMenuPosition(): Offset? = savedPosition("editor_menu")
 
     fun setEditorMenuPosition(position: Offset) {
         preferences.edit()

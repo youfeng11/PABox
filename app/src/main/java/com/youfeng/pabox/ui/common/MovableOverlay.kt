@@ -27,7 +27,7 @@ internal fun MovableOverlay(
     height: Dp,
     inset: Dp,
     onMoved: (Offset) -> Unit,
-    defaultCenterX: Float = 0.5f,
+    saveInterruptedDrag: Boolean = false,
     content: @Composable (Modifier, Modifier) -> Unit,
 ) {
     val density = LocalDensity.current
@@ -40,28 +40,33 @@ internal fun MovableOverlay(
         val heightPx = with(density) { height.roundToPx() }
         val travelX = (constraints.maxWidth - widthPx - 2 * margin).coerceAtLeast(0)
         val travelY = (constraints.maxHeight - heightPx - 2 * margin).coerceAtLeast(0)
-        val defaultLeft = constraints.maxWidth * defaultCenterX - widthPx / 2f - margin
-        val savedPosition by rememberUpdatedState(position ?: Offset(
-            if (travelX > 0) (defaultLeft / travelX).coerceIn(0f, 1f) else 0f, 0f,
-        ))
+        val savedPosition by rememberUpdatedState(position ?: Offset(0.5f, 0f))
 
         val placement = Modifier.absoluteOffset {
             val location = preview ?: savedPosition
             IntOffset(margin + (location.x * travelX).roundToInt(), margin + (location.y * travelY).roundToInt())
         }.size(width, height)
-        val drag = Modifier.pointerInput(travelX, travelY) {
-            detectDragGestures(
-                onDragEnd = {
-                    preview?.let(savePosition)
-                    preview = null
-                },
-                onDragCancel = { preview = null },
-            ) { change, amount ->
-                change.consume()
-                val start = preview ?: savedPosition
-                val dx = if (travelX > 0) amount.x / travelX else 0f
-                val dy = if (travelY > 0) amount.y / travelY else 0f
-                preview = Offset((start.x + dx).coerceIn(0f, 1f), (start.y + dy).coerceIn(0f, 1f))
+        val drag = Modifier.pointerInput(travelX, travelY, saveInterruptedDrag) {
+            fun finishDrag(save: Boolean) {
+                val last = preview ?: return
+                preview = null
+                if (save) savePosition(last)
+            }
+
+            try {
+                detectDragGestures(
+                    onDragEnd = { finishDrag(true) },
+                    onDragCancel = { finishDrag(saveInterruptedDrag) },
+                ) { change, amount ->
+                    change.consume()
+                    val start = preview ?: savedPosition
+                    val dx = if (travelX > 0) amount.x / travelX else 0f
+                    val dy = if (travelY > 0) amount.y / travelY else 0f
+                    preview = Offset((start.x + dx).coerceIn(0f, 1f), (start.y + dy).coerceIn(0f, 1f))
+                }
+            } finally {
+                // Resizing or detaching the overlay can cancel pointer input before the up event.
+                finishDrag(saveInterruptedDrag)
             }
         }
         content(placement, drag)

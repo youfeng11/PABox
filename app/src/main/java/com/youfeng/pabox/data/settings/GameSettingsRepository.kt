@@ -12,7 +12,6 @@ internal data class GameSettings(
     val fullscreen: Boolean = true,
     val dragPan: Boolean = false,
     val settingsPosition: Offset = Offset(1f, 1f),
-    val fpsPosition: Offset? = null,
     val editorPosition: Offset? = null,
     val editorScale: Float = 1f,
 )
@@ -44,7 +43,6 @@ internal class GameSettingsRepository(
                 fullscreen = store.isFullscreen(),
                 dragPan = store.isDragPan(),
                 settingsPosition = store.getSettingsButtonPosition(),
-                fpsPosition = store.getFpsPosition(),
                 editorPosition = store.getEditorMenuPosition(),
                 editorScale = store.getEffectiveRenderScale(),
             )
@@ -56,7 +54,6 @@ internal class GameSettingsRepository(
             if (old.touchAdaptation != new.touchAdaptation) store.setTouchAdaptation(new.touchAdaptation)
             if (old.dragPan != new.dragPan) store.setDragPan(new.dragPan)
             if (old.settingsPosition != new.settingsPosition) store.setSettingsButtonPosition(new.settingsPosition)
-            if (old.fpsPosition != new.fpsPosition) new.fpsPosition?.let(store::setFpsPosition)
             if (old.editorPosition != new.editorPosition) new.editorPosition?.let(store::setEditorMenuPosition)
         }
     }
