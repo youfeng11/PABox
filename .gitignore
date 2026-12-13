@@ -10,6 +10,12 @@ app/build
 .externalNativeBuild
 .cxx
 local.properties
+/signing/
+keystore.properties
+*.keystore
+*.jks
+*.p12
+*.pfx
 
 # Local scratch / debugging artifacts (not part of the project)
 __pycache__/
