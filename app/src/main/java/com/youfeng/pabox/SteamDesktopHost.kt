@@ -61,6 +61,7 @@ import com.youfeng.pabox.steam.SteamDesktopSession
 import com.youfeng.pabox.steam.SteamPcmOutput
 import com.youfeng.pabox.steam.SteamSessionRepository
 import com.youfeng.pabox.steam.SteamX11Display
+import com.youfeng.pabox.steam.X11FrameCapture
 import com.youfeng.pabox.steam.account.SteamAccountState
 import com.youfeng.pabox.steam.install.SteamGameInstallation
 import com.youfeng.pabox.steam.install.SteamCloudSync
@@ -493,13 +494,6 @@ internal class SteamDesktopHost(
         onReturn()
     }
 
-    private fun openFrameMonitor(socket: Path): SteamX11Display? = try {
-        SteamX11Display.watchFrames(socket.toString())
-    } catch (unavailable: IOException) {
-        Log.w(TAG, "X11 Damage unavailable", unavailable)
-        null
-    }
-
     private fun runDesktop(config: SteamDesktopConfig) {
         var audio: SteamPcmOutput? = null
         try {
@@ -553,10 +547,15 @@ internal class SteamDesktopHost(
         if (!closed && process.isAlive) {
             SteamX11Display(socket.toString()).use { capture ->
                 SteamX11Display(socket.toString()).use { controls ->
-                    openFrameMonitor(socket).use { updates ->
+                    val frames = X11FrameCapture(
+                        map = { capture.mapFramebuffer(session.directory.resolve("framebuffer/Xvfb_screen0")) },
+                        watch = { SteamX11Display.watchFrames(socket.toString()) },
+                        onFailure = { Log.w(TAG, "X11 capture fallback", it) },
+                    )
+                    frames.use {
                         controls.enableInput()
                         input = controls
-                        runCaptureLoop(session, process, capture, updates, config)
+                        runCaptureLoop(session, process, capture, frames, config)
                     }
                 }
             }
@@ -576,10 +575,8 @@ internal class SteamDesktopHost(
         }
     }
 
-    private class MappedFrame(val pixels: ByteBuffer, val snapshot: ByteBuffer)
-
     private fun runCaptureLoop(
-        session: SteamDesktopSession, process: Process, capture: SteamX11Display, updates: SteamX11Display?,
+        session: SteamDesktopSession, process: Process, capture: SteamX11Display, frames: X11FrameCapture,
         config: SteamDesktopConfig,
     ) {
         val (screenWidth, screenHeight) = config
@@ -587,13 +584,6 @@ internal class SteamDesktopHost(
         val engine = session.directory.resolve("engine")
         var gameOutput = GameOutput.WAITING
         val steamUiScale = config.steamUiScale.toFloatOrNull() ?: 1f
-        var framebuffer = try {
-            val pixels = capture.mapFramebuffer(session.directory.resolve("framebuffer/Xvfb_screen0"))
-            MappedFrame(pixels, ByteBuffer.allocateDirect(pixels.capacity()))
-        } catch (unavailable: IOException) {
-            Log.w(TAG, "Using X11 image requests", unavailable)
-            null
-        }
         var visible = false
         var startingGame = false
         var hasShownGameWindow = false
@@ -611,8 +601,6 @@ internal class SteamDesktopHost(
         var nextWindowCheck = 0L
         var nextSteamWindowCheck = 0L
         var lastCapture = 0L
-        var canWaitForDamage = updates != null && framebuffer != null
-        if (updates != null && !canWaitForDamage) updates.close()
         var refresh = false
 
         while (!closed && process.isAlive) {
@@ -701,7 +689,8 @@ internal class SteamDesktopHost(
                     }
                     game -> {
                         // SDL maps the input window before the direct renderer submits its first frame.
-                        gameOutput = GameOutput.select(capture.foregroundGame(), gpuFrameVisible, engine)
+                        val direct = gpuFrameVisible
+                        gameOutput = GameOutput.select(capture.foregroundGame(direct), direct, engine)
                         gameOutput != GameOutput.WAITING
                     }
                     else -> false
@@ -773,30 +762,16 @@ internal class SteamDesktopHost(
                 refresh = true
             }
 
-            if (!visible || !resumed) {
+            if (!visible || !resumed || (startingGame && gameOutput == GameOutput.GPU)) {
+                frames.pause()
                 Thread.sleep(WINDOW_CHECK_MILLIS)
                 lastCapture = 0
                 continue
             }
-            if (startingGame && gameOutput == GameOutput.GPU) {
-                Thread.sleep(WINDOW_CHECK_MILLIS)
-                continue
-            }
-            val mapped = framebuffer
-            if (canWaitForDamage && mapped != null && updates != null) {
-                try {
-                    val wait = if (refresh) 0 else maxOf(0L, nextWindowCheck - now).toInt()
-                    if (!updates.awaitDamage(wait) && !refresh) continue
-                } catch (unavailable: IOException) {
-                    canWaitForDamage = false
-                    try {
-                        updates.close()
-                    } catch (closeFailure: IOException) {
-                        unavailable.addSuppressed(closeFailure)
-                    }
-                    Log.w(TAG, "Using periodic framebuffer capture", unavailable)
-                }
-            }
+
+            val mapped = frames.acquire()
+            val wait = if (refresh) 0 else maxOf(0L, nextWindowCheck - now).toInt()
+            if (mapped != null && !frames.awaitDamage(wait) && !refresh) continue
             refresh = false
             val captureLimit = if (startingGame) frameRateLimit else FrameRateLimit.DEFAULT
             lastCapture = captureLimit.awaitNextFrame(lastCapture)
@@ -805,11 +780,7 @@ internal class SteamDesktopHost(
                     mapped.pixels, mapped.snapshot, capture.width, capture.height, startingGame, workshopFrame,
                 )
             ) {
-                framebuffer = null
-                if (canWaitForDamage) {
-                    canWaitForDamage = false
-                    updates?.close()
-                }
+                if (mapped != null) frames.useImageRequests()
                 capture.captureFrame()?.let { desktop.update(it, capture.width, capture.height, startingGame) }
             }
         }

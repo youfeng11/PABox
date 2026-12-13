@@ -9,7 +9,6 @@ import android.system.StructPollfd
 import com.youfeng.pabox.steam.install.SteamAgreementButton
 import com.youfeng.pabox.steam.install.steamAgreementButton
 import com.youfeng.pabox.steam.install.steamInstallButton
-import java.io.Closeable
 import java.io.DataInputStream
 import java.io.IOException
 import java.io.OutputStream
@@ -21,7 +20,7 @@ import java.nio.file.StandardOpenOption.READ
 import kotlin.math.abs
 
 /** The pixels and input of the app-private Xvfb display. */
-class SteamX11Display @Throws(IOException::class) constructor(path: String) : Closeable {
+class SteamX11Display @Throws(IOException::class) constructor(path: String) : X11FrameCapture.Monitor {
     private val socket = LocalSocket()
     private val input: DataInputStream
     private val output: OutputStream
@@ -38,6 +37,7 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : Cl
     private var xfixesOpcode = -1
     private var cursorHidden = false
     private var lastSteamWindow = 0
+    private var lastGameWindow = 0
     private var damageEvent = -1
     private var frameDamaged = false
     private var image: ByteArray? = null
@@ -128,12 +128,21 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : Cl
     }
 
     @Throws(IOException::class)
-    fun foregroundGame(): Boolean {
+    fun foregroundGame(directOutput: Boolean): Boolean {
+        // X11 reverts focus when the focused window is unmapped or destroyed. With
+        // direct output we only need input focus, not the stacking order of X11 pixels.
+        if (directOutput && lastGameWindow != 0) {
+            output.write(INPUT_FOCUS_REQUEST)
+            if (readReply() != 0) throw IOException("Invalid X11 focus reply")
+            if (wrap(reply).getInt(8) == lastGameWindow) return true
+        }
+        lastGameWindow = 0
         val ids = rootWindows()
         for (index in (ids.limit() / Int.SIZE_BYTES - 1) downTo 0) {
             val window = ids.getInt(index * Int.SIZE_BYTES)
             if (!isViewable(window) || !isGameWindow(window)) continue
             lastSteamWindow = 0
+            lastGameWindow = window
             raiseAndFocus(window)
             return true
         }
@@ -142,6 +151,7 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : Cl
 
     @Throws(IOException::class)
     fun foregroundSteam(prioritizeDialog: Boolean = false, dialogTitles: Set<String> = emptySet()): Boolean {
+        lastGameWindow = 0
         val ids = rootWindows()
         var desktop = 0
         var visibleClient = 0
@@ -316,7 +326,7 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : Cl
 
         val operation = if (hidden) 29 else 30 // XFixes HideCursor / ShowCursor
         output.write(request(xfixesOpcode, operation, 8).putInt(root).array())
-        output.write(request(43, 0, 4).array()) // GetInputFocus waits for the visibility change.
+        output.write(INPUT_FOCUS_REQUEST) // GetInputFocus waits for the visibility change.
         readReply()
         cursorHidden = hidden
     }
@@ -331,13 +341,13 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : Cl
         val create = request(opcode, 1, 16)
         create.putInt(resourceId).putInt(root).putInt(0) // ReportRawRectangles
         output.write(create.array())
-        output.write(request(43, 0, 4).array()) // GetInputFocus confirms creation.
+        output.write(INPUT_FOCUS_REQUEST) // GetInputFocus confirms creation.
         readReply()
         return true
     }
 
     @Throws(IOException::class)
-    fun awaitDamage(timeoutMillis: Int): Boolean {
+    override fun awaitDamage(timeoutMillis: Int): Boolean {
         if (!frameDamaged && timeoutMillis > 0) {
             val descriptor = StructPollfd().apply {
                 fd = socket.fileDescriptor
@@ -470,6 +480,7 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : Cl
     companion object {
         const val MAX_FRAME_WIDTH = 3840
         const val MAX_FRAME_HEIGHT = 2160
+        private val INPUT_FOCUS_REQUEST = request(43, 0, 4).array()
         private const val WM_NAME = 39
         private const val WM_CLASS = 67
         private const val WINDOW_VIEWABLE = 2
