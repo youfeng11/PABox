@@ -26,6 +26,7 @@ import com.youfeng.pabox.ui.launcher.DesktopDestination
 import com.youfeng.pabox.ui.launcher.LauncherAction
 import com.youfeng.pabox.ui.launcher.LauncherPage
 import com.youfeng.pabox.ui.launcher.LauncherViewModel
+import com.youfeng.pabox.ui.settings.SettingChange
 import com.youfeng.pabox.ui.settings.SettingsViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -230,6 +231,20 @@ class ArchitectureTest {
         assertFalse(queue.awaitingLaunch)
         queue.request(Mode.GAME)
         assertEquals(DesktopCommand.Launch(SteamAccountState.READY), queue.observe("steam-init-failed", SteamAccountState.READY))
+    }
+
+    @Test fun fullscreenDefaultsOnAndChangesAreSharedAcrossScreens() {
+        val writes = mutableListOf<Boolean>()
+        val store = GameSettingsRepository(GameSettings()) { _, next -> writes.add(next.fullscreen) }
+        val home = SettingsViewModel(store)
+        val game = SettingsViewModel(store)
+        assertTrue(home.state.value.fullscreen)
+        home.applyChange(SettingChange.Fullscreen(false))
+        assertFalse(game.state.value.fullscreen)
+        game.applyChange(SettingChange.Fullscreen(false))
+        game.applyChange(SettingChange.Fullscreen(true))
+        assertTrue(home.state.value.fullscreen)
+        assertEquals(listOf(false, true), writes)
     }
 
     @Test fun sharedSettingsArePersistedOnceAndImmediatelyVisibleAcrossScreens() {

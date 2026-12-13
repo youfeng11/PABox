@@ -9,6 +9,7 @@ internal data class GameSettings(
     val frameRate: FrameRateLimit = FrameRateLimit.DEFAULT,
     val showFps: Boolean = false,
     val touchAdaptation: Boolean = true,
+    val fullscreen: Boolean = true,
     val dragPan: Boolean = false,
     val settingsPosition: Offset = Offset(1f, 1f),
     val fpsPosition: Offset? = null,
@@ -36,14 +37,22 @@ internal class GameSettingsRepository(
     companion object {
         fun from(store: InstanceSettings) = GameSettingsRepository(
             GameSettings(
-                RenderQuality.from(store), store.getFrameRateLimit(), store.isFpsVisible(),
-                store.usesTouchAdaptation(), store.isDragPan(), store.getSettingsButtonPosition(),
-                store.getFpsPosition(), store.getEditorMenuPosition(), store.getEffectiveRenderScale(),
+                quality = RenderQuality.from(store),
+                frameRate = store.getFrameRateLimit(),
+                showFps = store.isFpsVisible(),
+                touchAdaptation = store.usesTouchAdaptation(),
+                fullscreen = store.isFullscreen(),
+                dragPan = store.isDragPan(),
+                settingsPosition = store.getSettingsButtonPosition(),
+                fpsPosition = store.getFpsPosition(),
+                editorPosition = store.getEditorMenuPosition(),
+                editorScale = store.getEffectiveRenderScale(),
             )
         ) { old, new ->
             if (old.quality != new.quality) store.setRenderScalePercent(new.quality.preferenceValue)
             if (old.frameRate != new.frameRate) store.setFrameRateLimit(new.frameRate)
             if (old.showFps != new.showFps) store.setFpsVisible(new.showFps)
+            if (old.fullscreen != new.fullscreen) store.setFullscreen(new.fullscreen)
             if (old.touchAdaptation != new.touchAdaptation) store.setTouchAdaptation(new.touchAdaptation)
             if (old.dragPan != new.dragPan) store.setDragPan(new.dragPan)
             if (old.settingsPosition != new.settingsPosition) store.setSettingsButtonPosition(new.settingsPosition)

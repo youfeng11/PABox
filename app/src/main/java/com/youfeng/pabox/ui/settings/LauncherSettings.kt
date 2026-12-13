@@ -109,6 +109,10 @@ internal fun LauncherSettingsScreen(
                             onChange(SettingChange.FpsVisible(it))
                         }
                         HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                        SwitchSetting(stringResource(R.string.steam_fullscreen), settings.fullscreen) {
+                            onChange(SettingChange.Fullscreen(it))
+                        }
+                        HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                         SwitchSetting(
                             stringResource(R.string.launcher_touch_adaptation),
                             touchAdaptation,

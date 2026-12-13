@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
@@ -112,7 +113,12 @@ internal class SteamDesktopUi {
         val ui by desktop.state.collectAsStateWithLifecycle()
         val values by preferences.state.collectAsStateWithLifecycle()
         val editorSettings by rememberUpdatedState(values)
-        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout.union(WindowInsets.ime))) {
+        val insets = if (values.fullscreen) {
+            WindowInsets.displayCutout.union(WindowInsets.ime)
+        } else {
+            WindowInsets.safeDrawing
+        }
+        Box(Modifier.fillMaxSize().windowInsetsPadding(insets)) {
             // Keep the render surface attached while navigating through the tools.
             DesktopScreen(
                 ui.status.takeIf { ui.isDesktop },
@@ -153,7 +159,7 @@ internal class SteamDesktopUi {
     }
 }
 
-internal enum class ControlAction { ToggleControls, Edit, Gamepad, Keyboard, TogglePan, Quality, ToggleFps, FrameRate }
+internal enum class ControlAction { ToggleControls, Edit, Gamepad, Keyboard, TogglePan, Quality, ToggleFps, FrameRate, ToggleFullscreen }
 
 @Composable
 private fun DesktopOptions(
@@ -173,6 +179,9 @@ private fun DesktopOptions(
                     ControlAction.TogglePan -> stringResource(if (values.dragPan) R.string.steam_drag_to_build else R.string.steam_drag_to_pan)
                     ControlAction.Quality -> stringResource(R.string.steam_render_quality)
                     ControlAction.ToggleFps -> stringResource(if (values.showFps) R.string.steam_hide_fps else R.string.steam_show_fps)
+                    ControlAction.ToggleFullscreen -> stringResource(
+                        if (values.fullscreen) R.string.steam_exit_fullscreen else R.string.steam_enter_fullscreen
+                    )
                     ControlAction.FrameRate -> stringResource(R.string.steam_max_fps_value, values.frameRate.fps)
                 }
             }

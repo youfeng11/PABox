@@ -401,6 +401,7 @@ internal class SteamDesktopHost(
             ControlAction.TogglePan -> settings.toggleDragPan()
             ControlAction.Quality -> model.showMenu(DesktopMenu.Quality)
             ControlAction.FrameRate -> model.showMenu(DesktopMenu.FrameRate)
+            ControlAction.ToggleFullscreen -> settings.setFullscreen(!settings.state.value.fullscreen)
             ControlAction.ToggleFps -> {
                 settings.setFpsVisible(!settings.state.value.showFps)
                 refreshFpsDisplay()

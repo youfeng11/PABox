@@ -69,12 +69,14 @@ class LauncherActivity : AppCompatActivity() {
             override fun handleOnBackPressed() = back()
         })
         enableEdgeToEdge()
-        SteamWindowInsets.setImmersive(window, false)
         setContent {
             PABoxTheme {
                 val ui by launcher.state.collectAsStateWithLifecycle()
                 val preferences by settings.state.collectAsStateWithLifecycle()
                 LaunchedEffect(ui.desktop) { showDestination(ui.desktop) }
+                LaunchedEffect(ui.desktop != null, preferences.fullscreen) {
+                    SteamWindowInsets.update(window, ui.desktop != null, preferences.fullscreen)
+                }
                 LaunchedEffect(ui.closing) {
                     if (ui.closing) closeApplication()
                 }
@@ -100,7 +102,6 @@ class LauncherActivity : AppCompatActivity() {
             desktopActive = false
             host?.pause()
             WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.ime())
-            SteamWindowInsets.setImmersive(window, false)
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             window.attributes = window.attributes.apply { preferredRefreshRate = 0f }
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -114,7 +115,6 @@ class LauncherActivity : AppCompatActivity() {
             preferredRefreshRate = FrameRateLimit.DEFAULT.fps.toFloat()
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         }
-        SteamWindowInsets.setImmersive(window, true)
         val existing = host
         if (existing == null || existing.failed) {
             existing?.destroy()
@@ -169,7 +169,7 @@ class LauncherActivity : AppCompatActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) SteamWindowInsets.setImmersive(window, desktopActive)
+        if (hasFocus) SteamWindowInsets.update(window, desktopActive, settings.state.value.fullscreen)
         if (desktopActive) host?.focusChanged()
     }
 

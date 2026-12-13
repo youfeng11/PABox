@@ -9,6 +9,7 @@ import com.youfeng.pabox.data.settings.RenderQuality
 internal sealed interface SettingChange {
     data class Quality(val value: RenderQuality) : SettingChange
     data class FrameRate(val value: FrameRateLimit) : SettingChange
+    data class Fullscreen(val value: Boolean) : SettingChange
     data class FpsVisible(val value: Boolean) : SettingChange
     data class TouchAdaptation(val value: Boolean) : SettingChange
 }
@@ -18,12 +19,14 @@ internal class SettingsViewModel(private val repository: GameSettingsRepository)
     fun applyChange(change: SettingChange) = when (change) {
         is SettingChange.Quality -> setQuality(change.value)
         is SettingChange.FrameRate -> setFrameRate(change.value)
+        is SettingChange.Fullscreen -> setFullscreen(change.value)
         is SettingChange.FpsVisible -> setFpsVisible(change.value)
         is SettingChange.TouchAdaptation -> setTouchAdaptation(change.value)
     }
 
     fun setQuality(value: RenderQuality) = repository.change { it.copy(quality = value, editorScale = value.preferenceValue / 100f) }
     fun setFrameRate(value: FrameRateLimit) = repository.change { it.copy(frameRate = value) }
+    fun setFullscreen(value: Boolean) = repository.change { it.copy(fullscreen = value) }
     fun setFpsVisible(value: Boolean) = repository.change { it.copy(showFps = value) }
     fun setTouchAdaptation(value: Boolean) = repository.change { it.copy(touchAdaptation = value) }
     fun toggleDragPan() = repository.change { it.copy(dragPan = !it.dragPan) }

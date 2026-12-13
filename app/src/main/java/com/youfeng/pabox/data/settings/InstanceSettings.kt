@@ -20,6 +20,12 @@ class InstanceSettings(instanceName: String) {
         preferences.edit().putBoolean(prefix + "drag_pan", enabled).apply()
     }
 
+    fun isFullscreen(): Boolean = preferences.getBoolean(prefix + "fullscreen", true)
+
+    fun setFullscreen(enabled: Boolean) {
+        preferences.edit().putBoolean(prefix + "fullscreen", enabled).apply()
+    }
+
     fun isFpsVisible(): Boolean = preferences.getBoolean(prefix + "show_fps", false)
 
     fun setFpsVisible(visible: Boolean) {

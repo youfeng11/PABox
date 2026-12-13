@@ -42,6 +42,9 @@
     <string name="steam_workshop_back">返回</string>
     <string name="steam_existing_files_preparing">正在准备现有游戏文件，请稍候…</string>
     <string name="steam_game_controls">游戏设置</string>
+    <string name="steam_fullscreen">全屏</string>
+    <string name="steam_enter_fullscreen">进入全屏</string>
+    <string name="steam_exit_fullscreen">退出全屏</string>
     <string name="steam_show_fps">显示 FPS</string>
     <string name="steam_max_fps">最大 FPS</string>
     <string name="steam_max_fps_value">最大 FPS（%1$d）</string>
