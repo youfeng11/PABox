@@ -18,7 +18,6 @@ import android.view.View
 import com.youfeng.pabox.R
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.AVATAR_ESCAPE
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.AVATAR_NONE
-import com.youfeng.pabox.gamepatch.GameTouchProtocol.AVATAR_WARDEN
 import kotlin.math.abs
 
 /** Routes touch to the control layout and lets the editor select and position the same elements. */
@@ -204,7 +203,6 @@ class InputControlsView @JvmOverloads constructor(
     internal fun escapeInteractionLabel(): String =
         context.getString(escapeContext?.actionLabel ?: R.string.escape_interact)
 
-    fun setCharacterMode(active: Boolean) = setAvatarMode(if (active) AVATAR_WARDEN else AVATAR_NONE)
 
     fun setAvatarMode(mode: Int) {
         if (avatarMode == mode) return
@@ -417,7 +415,6 @@ class InputControlsView @JvmOverloads constructor(
     }
 
     fun isEditMode(): Boolean = editMode
-    fun getSelected(): ControlElement? = selectedElement
 
     private fun handleEditTouch(event: MotionEvent) {
         when (event.actionMasked) {

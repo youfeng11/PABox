@@ -1,26 +1,20 @@
 package com.youfeng.pabox.diagnostics
 
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class GpuInfoTest {
-
-    @Test
-    fun detectsPowerVrFromRenderer() {
-        val gpu = GpuInfo("PowerVR B-Series BXM-8-256", "Imagination Technologies", 0, 0)
-        assertTrue(gpu.isPowerVr())
+    @Test fun unavailableRendererIsNotCachedAsADevice() {
+        for (renderer in listOf(null, "", "   ")) {
+            val gpu = GpuInfo(renderer, null)
+            assertFalse(gpu.isKnownGpu())
+            assertEquals("unknown GPU", gpu.displayName())
+        }
     }
 
-    @Test
-    fun detectsImgRendererFromVendor() {
-        val gpu = GpuInfo("IMG BXM-8-256", "Imagination Technologies", 0, 0)
-        assertTrue(gpu.isPowerVr())
-    }
-
-    @Test
-    fun doesNotClassifyAdrenoOrMaliAsPowerVr() {
-        assertFalse(GpuInfo("Adreno (TM) 750", "Qualcomm", 7, 750).isPowerVr())
-        assertFalse(GpuInfo("Mali-G57 MC2", "ARM", 0, 0).isPowerVr())
+    @Test fun preservesTheDriverRendererName() {
+        val gpu = GpuInfo("Mali-G610 MC6", "ARM")
+        assertTrue(gpu.isKnownGpu())
+        assertEquals("Mali-G610 MC6", gpu.displayName())
     }
 }

@@ -3,30 +3,17 @@ package com.youfeng.pabox.diagnostics
 import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.GLES20
-import java.util.Locale
 
 /** Detects the GPU by reading the renderer and vendor strings from the system GLES driver. */
 class GpuInfo(
     @JvmField val renderer: String?,
     @JvmField val vendor: String?,
-    @JvmField val adrenoSeries: Int,
-    @JvmField val adrenoModel: Int
 ) {
-    fun isAdreno(): Boolean = adrenoModel > 0
+    fun isKnownGpu(): Boolean = !renderer.isNullOrBlank()
 
-    fun isPowerVr(): Boolean {
-        val rendererName = renderer.orEmpty().lowercase(Locale.ROOT)
-        val vendorName = vendor.orEmpty().lowercase(Locale.ROOT)
-        return "powervr" in rendererName || "imagination" in rendererName ||
-            "powervr" in vendorName || "imagination" in vendorName
-    }
-
-    fun isKnownGpu(): Boolean = renderer != null && renderer.trim { it <= ' ' }.isNotEmpty()
-
-    fun displayName(): String = renderer ?: "unknown GPU"
+    fun displayName(): String = renderer?.takeIf { it.isNotBlank() } ?: "unknown GPU"
 
     companion object {
-        private val ADRENO_MODEL = Regex("""(?i)\badreno(?:\s*\(tm\))?[^0-9]{0,24}(\d{3,4})\b""")
         @Volatile private var cached: GpuInfo? = null
 
         /** Probe with a 1×1 offscreen buffer. Retry on a later call if EGL fails. */
@@ -85,13 +72,7 @@ class GpuInfo(
                     }
                 }
             }
-            val model = parseAdrenoModel(renderer)
-            val series = if (model >= 1000) model / 1000 else model / 100
-            return GpuInfo(renderer, vendor, series, model)
+            return GpuInfo(renderer, vendor)
         }
-
-        @JvmStatic
-        fun parseAdrenoModel(renderer: String?): Int =
-            renderer?.let { ADRENO_MODEL.find(it)?.groupValues?.get(1)?.toIntOrNull() } ?: 0
     }
 }

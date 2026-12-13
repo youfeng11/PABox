@@ -11,8 +11,6 @@ enum class FrameRateLimit(@JvmField val fps: Int) {
     fun nextFrameNanos(lastFrame: Long, now: Long): Long =
         if (lastFrame == 0L) now else maxOf(lastFrame + intervalNanos, now)
 
-    fun remainingNanos(lastFrame: Long, now: Long): Long = nextFrameNanos(lastFrame, now) - now
-
     /** Returns the scheduled time so submission costs and sleep overshoot count toward the next interval. */
     @Throws(InterruptedException::class)
     fun awaitNextFrame(lastFrame: Long): Long {
