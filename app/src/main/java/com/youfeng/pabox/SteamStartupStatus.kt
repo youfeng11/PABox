@@ -104,6 +104,7 @@ internal class SteamStartupStatus(
             detail = "$details\n${text.getString(R.string.steam_wait)}",
             hint = if (showFirstLaunchHint) text.getString(R.string.steam_first_game_start_hint) else null,
             progress = displayedProgress,
+            progressStage = current,
         ))
     }
 }

@@ -40,6 +40,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,9 +65,20 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.ui.NavDisplay
+import com.youfeng.pabox.ui.common.popPage
+import com.youfeng.pabox.ui.common.pushPage
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 
 @Composable
@@ -101,13 +113,28 @@ internal fun LauncherContent(
     val preferences by rememberUpdatedState(settings)
     val currentDesktop by rememberUpdatedState(desktopContent)
     NavDisplay(
-        backStack = ui.pages, modifier = Modifier.fillMaxSize(),
+        backStack = ui.pages,
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         onBack = { if (ui.desktop != null) onDesktopBack() else onAction(LauncherAction.Back) },
-        transitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
-        popTransitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
-        predictivePopTransitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
+        // Rotation and SurfaceView attachment belong to the desktop. Never slide the live surface
+        // or preview the launcher when a back gesture is being forwarded to the game as Escape.
+        transitionSpec = {
+            if (targetState.entries.lastOrNull()?.contentKey == LauncherPage.Desktop.name) {
+                EnterTransition.None togetherWith ExitTransition.None
+            } else pushPage()
+        },
+        popTransitionSpec = {
+            if (initialState.entries.lastOrNull()?.contentKey == LauncherPage.Desktop.name) {
+                fadeIn(tween(160)) togetherWith ExitTransition.None
+            } else popPage()
+        },
+        predictivePopTransitionSpec = {
+            if (initialState.entries.lastOrNull()?.contentKey == LauncherPage.Desktop.name) {
+                EnterTransition.None togetherWith ExitTransition.None
+            } else popPage()
+        },
         entryProvider = { page ->
-            NavEntry(page) {
+            NavEntry(page, contentKey = page.name) {
                 when (page) {
                     LauncherPage.Home -> latest.installed?.let { installed ->
                         LauncherScreen(
@@ -117,7 +144,7 @@ internal fun LauncherContent(
                             onAccount = { onAction(LauncherAction.Account) },
                             onGitHub = onGitHub,
                             onSettings = { onAction(LauncherAction.Settings) },
-                            artwork = latest.artwork?.asImageBitmap(),
+                            artwork = remember(latest.artwork) { latest.artwork?.asImageBitmap() },
                         )
                     }
                     LauncherPage.Desktop -> currentDesktop()
@@ -192,16 +219,19 @@ private fun GameCover(artwork: ImageBitmap?, modifier: Modifier) {
     val gameTitle = stringResource(R.string.steam_game_title)
     Surface(modifier, shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainerLow) {
         Column {
-            val header = Modifier.fillMaxWidth().aspectRatio(460f / 215f)
-            if (artwork != null) {
-                Image(
-                    artwork, gameTitle, header.semantics { heading() },
-                    contentScale = ContentScale.Fit,
-                )
-            } else {
-                Box(header.background(colors.tertiaryContainer), contentAlignment = Alignment.Center) {
-                    Text(gameTitle, Modifier.padding(20.dp).semantics { heading() },
-                        color = colors.onTertiaryContainer, style = MaterialTheme.typography.displaySmall)
+            Crossfade(
+                targetState = artwork,
+                modifier = Modifier.fillMaxWidth().aspectRatio(460f / 215f).semantics { heading() },
+                animationSpec = tween(180),
+                label = "Game cover",
+            ) { image ->
+                if (image != null) {
+                    Image(image, gameTitle, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                } else {
+                    Box(Modifier.fillMaxSize().background(colors.tertiaryContainer), contentAlignment = Alignment.Center) {
+                        Text(gameTitle, Modifier.padding(20.dp),
+                            color = colors.onTertiaryContainer, style = MaterialTheme.typography.displaySmall)
+                    }
                 }
             }
             Row(
@@ -236,27 +266,29 @@ private fun LauncherActions(
             color = colors.surfaceContainerLow,
         ) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (installed) {
-                    Row(
-                        Modifier.padding(horizontal = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Filled.CheckCircle, null, Modifier.size(19.dp), tint = colors.secondary)
-                        Text(stringResource(R.string.steam_ready), color = colors.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyMedium)
+                Box(Modifier.fillMaxWidth().animateContentSize(tween(200))) {
+                    if (installed) {
+                        Row(
+                            Modifier.padding(horizontal = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Filled.CheckCircle, null, Modifier.size(19.dp), tint = colors.secondary)
+                            Text(stringResource(R.string.steam_ready), color = colors.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodyMedium)
+                        }
+                    } else {
+                        Text(
+                            AnnotatedString.fromHtml(
+                                stringResource(R.string.steam_first_install_terms),
+                                linkStyles = TextLinkStyles(style = SpanStyle(
+                                    color = colors.primary, textDecoration = TextDecoration.Underline,
+                                )),
+                            ),
+                            Modifier.padding(horizontal = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                            color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
+                        )
                     }
-                } else {
-                    Text(
-                        AnnotatedString.fromHtml(
-                            stringResource(R.string.steam_first_install_terms),
-                            linkStyles = TextLinkStyles(style = SpanStyle(
-                                color = colors.primary, textDecoration = TextDecoration.Underline,
-                            )),
-                        ),
-                        Modifier.padding(horizontal = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                        color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
-                    )
                 }
                 Button(onPlay, Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = MaterialTheme.shapes.large) {
                     if (installed) {
@@ -270,25 +302,29 @@ private fun LauncherActions(
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (!accountState.hasAcceptedAccount) {
-                LauncherLinkCard(
-                    title = stringResource(R.string.steam_account_title),
-                    summary = stringResource(
-                        when (accountState) {
-                            SteamAccountState.STOPPED, SteamAccountState.SIGNED_OUT -> R.string.steam_sign_in_summary
-                            else -> accountState.summaryResource
-                        }
-                    ),
-                    onClick = onAccount,
-                ) { Icon(painterResource(R.drawable.ic_steam), null, it) }
-            }
-            if (accountState.canUseWorkshop) {
-                LauncherLinkCard(
-                    title = stringResource(R.string.steam_workshop_web),
-                    summary = stringResource(R.string.steam_workshop_summary),
-                    onClick = onWorkshop,
-                ) { iconModifier ->
-                    Icon(painterResource(R.drawable.ic_steam), null, iconModifier)
+            AnimatedVisibility(
+                visible = accountState != SteamAccountState.OFFLINE,
+                enter = expandVertically(tween(200)) + fadeIn(tween(160)),
+                exit = shrinkVertically(tween(180)) + fadeOut(tween(100)),
+            ) {
+                // Only change cards when the destination changes, not on each sign-in status update.
+                AnimatedContent(
+                    targetState = accountState,
+                    contentKey = { it.canUseWorkshop },
+                    transitionSpec = { fadeIn(tween(160, delayMillis = 70)) togetherWith fadeOut(tween(90)) },
+                    label = "Steam shortcut",
+                ) { account ->
+                    val workshop = account.canUseWorkshop
+                    val summary = when (account) {
+                        SteamAccountState.READY -> R.string.steam_workshop_summary
+                        SteamAccountState.STOPPED, SteamAccountState.SIGNED_OUT -> R.string.steam_sign_in_summary
+                        else -> account.summaryResource
+                    }
+                    LauncherLinkCard(
+                        title = stringResource(if (workshop) R.string.steam_workshop_web else R.string.steam_account_title),
+                        summary = stringResource(summary),
+                        onClick = if (workshop) onWorkshop else onAccount,
+                    ) { Icon(painterResource(R.drawable.ic_steam), null, it) }
                 }
             }
             LauncherLinkCard(

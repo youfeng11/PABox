@@ -14,9 +14,11 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.colorResource
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -67,7 +69,9 @@ class LauncherActivity : AppCompatActivity() {
                 }
                 LauncherContent(ui, preferences, launcher::dispatch, settings::applyChange, ::openGitHub, ::back) {
                     // A SurfaceView attached during portrait layout can keep its old crop after rotation.
-                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                    BoxWithConstraints(
+                        Modifier.fillMaxSize().background(colorResource(R.color.pabox_desktop_background))
+                    ) {
                         if (maxWidth >= maxHeight || isInMultiWindowMode) host?.Content()
                     }
                 }

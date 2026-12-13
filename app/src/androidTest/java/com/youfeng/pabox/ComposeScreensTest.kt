@@ -66,6 +66,36 @@ class ComposeScreensTest {
     }
 
     @Test
+    fun settingsMovesInAndOutBeforeThePreviousPageIsDisposed() {
+        var ui by mutableStateOf(LauncherUiState(installed = true))
+        compose.setContent {
+            PABoxTheme { LauncherContent(ui, GameSettings(), {}, {}, {}, {}, {}) }
+        }
+        val back = compose.onNodeWithContentDescription(label(R.string.steam_workshop_back))
+        val play = compose.onNodeWithText(label(R.string.steam_play))
+        play.assertExists()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnUiThread { ui = ui.copy(page = LauncherPage.Settings) }
+            compose.mainClock.advanceTimeBy(80)
+            val entering = back.fetchSemanticsNode().positionInRoot.x
+            compose.mainClock.advanceTimeBy(350)
+            val settled = back.fetchSemanticsNode().positionInRoot.x
+            assertTrue("Settings should slide into place", entering > settled)
+            play.assertDoesNotExist()
+
+            compose.runOnUiThread { ui = ui.copy(page = LauncherPage.Home) }
+            compose.mainClock.advanceTimeBy(112)
+            assertTrue("Back should reverse the slide", back.fetchSemanticsNode().positionInRoot.x > settled)
+            compose.mainClock.advanceTimeBy(350)
+            back.assertDoesNotExist()
+            play.assertExists()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
     fun unchangedNavigationEntryReflectsAccountAndSettingsChanges() {
         var ui by mutableStateOf(LauncherUiState(installed = true))
         var settings by mutableStateOf(GameSettings())

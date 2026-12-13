@@ -2,9 +2,12 @@ package com.youfeng.pabox
 
 import android.view.KeyEvent
 import android.view.View
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
@@ -35,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +61,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.ui.NavDisplay
+import com.youfeng.pabox.ui.common.popPage
+import com.youfeng.pabox.ui.common.pushPage
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 internal data class SteamStatusCard(
@@ -69,6 +75,7 @@ internal data class SteamStatusCard(
     val action: StatusAction? = null,
     val secondaryActionLabel: String? = null,
     val secondaryAction: StatusAction? = null,
+    val progressStage: SteamStartupStatus.Stage? = null,
 )
 
 /** The X11 surface and the key callback live only as long as this view. */
@@ -108,9 +115,9 @@ internal class SteamDesktopUi {
                 backStack = ui.pages,
                 onBack = onToolBack,
                 modifier = Modifier.fillMaxSize(),
-                transitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
-                popTransitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
-                predictivePopTransitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
+                transitionSpec = { pushPage() },
+                popTransitionSpec = { popPage() },
+                predictivePopTransitionSpec = { popPage() },
                 entryProvider = { route ->
                     NavEntry(route) {
                         when (route) {
@@ -188,10 +195,14 @@ internal fun DesktopScreen(
     val colors = MaterialTheme.colorScheme
     Box(Modifier.fillMaxSize().background(colorResource(R.color.pabox_desktop_background))) {
         screen()
-        if (status != null) {
-            // Keep the native surface attached for the first GPU buffer, but cover any previous window.
+        // Cover the previous native window immediately. Only fade the cover out after the first frame.
+        AnimatedVisibility(
+            visible = status != null,
+            enter = EnterTransition.None,
+            exit = fadeOut(tween(150)),
+        ) {
             Box(Modifier.fillMaxSize().background(colorResource(R.color.pabox_desktop_background))) {
-                StartupCard(status, onStatusAction, Modifier.align(Alignment.Center).padding(18.dp))
+                if (status != null) StartupCard(status, onStatusAction, Modifier.align(Alignment.Center).padding(18.dp))
             }
         }
         if (gameVisible) {
@@ -264,7 +275,7 @@ private fun StartupCard(status: SteamStatusCard, onStatusAction: (StatusAction) 
         color = colors.surfaceContainer,
     ) {
         Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(22.dp),
+            Modifier.animateContentSize(tween(180)).verticalScroll(rememberScrollState()).padding(22.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -288,7 +299,11 @@ private fun StartupCard(status: SteamStatusCard, onStatusAction: (StatusAction) 
                 if (progress == null) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 } else {
-                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                    // A new stage starts its own counter. Never animate from the last stage's percentage.
+                    key(status.progressStage) {
+                        val fraction = animateFloatAsState(progress, tween(200), label = "Installation progress")
+                        LinearProgressIndicator(progress = { fraction.value }, modifier = Modifier.fillMaxWidth())
+                    }
                 }
             }
             status.detail?.let {

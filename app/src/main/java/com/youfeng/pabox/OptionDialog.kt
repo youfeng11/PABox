@@ -1,5 +1,11 @@
 package com.youfeng.pabox
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,7 +33,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -54,8 +59,6 @@ internal fun OptionDialog(
     val colors = MaterialTheme.colorScheme
     val categories = sections.entries.sortedBy { it.key }
     var category by rememberSaveable { mutableIntStateOf(0) }
-    val start = categories.getOrNull(category)?.key ?: 0
-    val end = categories.getOrNull(category + 1)?.key ?: options.size
     Dialog(onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
@@ -85,13 +88,23 @@ internal fun OptionDialog(
                     }
                 }
                 HorizontalDivider(color = colors.outlineVariant)
-                key(category) {
+                AnimatedContent(
+                    targetState = category,
+                    modifier = Modifier.weight(1f, fill = false),
+                    transitionSpec = {
+                        (fadeIn(tween(130, delayMillis = 70)) togetherWith fadeOut(tween(90)))
+                            .using(SizeTransform { _, _ -> tween(200) })
+                    },
+                    label = "Settings category",
+                ) { section ->
+                    val start = categories.getOrNull(section)?.key ?: 0
+                    val end = categories.getOrNull(section + 1)?.key ?: options.size
                     val initialItem = if (selected != null && selected in start until end) {
                         (selected - start - 1).coerceAtLeast(0)
                     } else 0
                     val state = rememberLazyListState(initialFirstVisibleItemIndex = initialItem)
                     LazyColumn(
-                        (if (selected == null) Modifier else Modifier.selectableGroup()).weight(1f, fill = false),
+                        if (selected == null) Modifier else Modifier.selectableGroup(),
                         state = state,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -99,7 +112,7 @@ internal fun OptionDialog(
                         items(end - start, key = { start + it }) { offset ->
                             val index = start + offset
                             val active = index == selected
-                            val choose = { onSelect(index) }
+                            val choose = { if (section == category) onSelect(index) }
                             val action = if (selected == null) {
                                 Modifier.clickable(role = Role.Button, onClick = choose)
                             } else {
