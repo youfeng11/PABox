@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -60,9 +61,12 @@ internal fun OptionDialog(
     val colors = MaterialTheme.colorScheme
     val categories = sections.entries.sortedBy { it.key }
     var category by rememberSaveable { mutableIntStateOf(0) }
-    Dialog(onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(
+        onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
         Surface(
-            Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+            Modifier.safeDrawingPadding().padding(horizontal = 20.dp, vertical = 12.dp)
                 .widthIn(max = 532.dp).fillMaxWidth().heightIn(max = 620.dp),
             shape = MaterialTheme.shapes.extraLarge,
             color = colors.surfaceContainerHigh,

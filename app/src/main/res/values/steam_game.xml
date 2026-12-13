@@ -46,6 +46,7 @@
     <string name="steam_existing_files_preparing">Preparing existing game files for Steam…</string>
     <string name="steam_game_controls">Game settings</string>
     <string name="steam_fullscreen">Fullscreen</string>
+    <string name="steam_fullscreen_summary">Extend the display into the notch and camera cutout area</string>
     <string name="steam_enter_fullscreen">Enter fullscreen</string>
     <string name="steam_exit_fullscreen">Exit fullscreen</string>
     <string name="steam_show_fps">Show FPS</string>

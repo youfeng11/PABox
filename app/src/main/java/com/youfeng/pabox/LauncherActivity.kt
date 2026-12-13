@@ -3,6 +3,7 @@ package com.youfeng.pabox
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.view.KeyEvent
@@ -11,6 +12,7 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
@@ -68,14 +70,20 @@ class LauncherActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = back()
         })
-        enableEdgeToEdge()
+        val transparentBars = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = transparentBars, navigationBarStyle = transparentBars)
+        window.isNavigationBarContrastEnforced = false
+        // Keep a single edge-to-edge window. Each screen handles its own insets.
+        window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        }
         setContent {
             PABoxTheme {
                 val ui by launcher.state.collectAsStateWithLifecycle()
                 val preferences by settings.state.collectAsStateWithLifecycle()
                 LaunchedEffect(ui.desktop) { showDestination(ui.desktop) }
-                LaunchedEffect(ui.desktop != null, preferences.fullscreen) {
-                    SteamWindowInsets.update(window, ui.desktop != null, preferences.fullscreen)
+                LaunchedEffect(ui.desktop != null) {
+                    SteamWindowInsets.update(window, ui.desktop != null)
                 }
                 LaunchedEffect(ui.closing) {
                     if (ui.closing) closeApplication()
@@ -113,7 +121,6 @@ class LauncherActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes = window.attributes.apply {
             preferredRefreshRate = FrameRateLimit.DEFAULT.fps.toFloat()
-            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         }
         val existing = host
         if (existing == null || existing.failed) {
@@ -169,7 +176,7 @@ class LauncherActivity : AppCompatActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) SteamWindowInsets.update(window, desktopActive, settings.state.value.fullscreen)
+        if (hasFocus) SteamWindowInsets.update(window, desktopActive)
         if (desktopActive) host?.focusChanged()
     }
 

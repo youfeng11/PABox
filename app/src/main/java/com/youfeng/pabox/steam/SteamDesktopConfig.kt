@@ -1,7 +1,6 @@
 package com.youfeng.pabox.steam
 
 import android.content.res.Resources
-import android.graphics.Insets
 import android.view.WindowInsets
 import android.view.WindowMetrics
 import com.youfeng.pabox.data.settings.InstanceSettings
@@ -19,17 +18,15 @@ internal data class SteamDesktopConfig(
     companion object {
         fun forLauncher(metrics: WindowMetrics, settings: InstanceSettings): SteamDesktopConfig {
             val bounds = metrics.bounds
-            val window = metrics.windowInsets
-            val cutout = window.getInsetsIgnoringVisibility(WindowInsets.Type.displayCutout())
-            // Project the cutout into landscape. System bars stay on their screen edges.
-            val landscape = bounds.width() >= bounds.height()
-            val edges = if (landscape) cutout else Insets.of(cutout.top, cutout.right, cutout.bottom, cutout.left)
-            val insets = if (settings.isFullscreen()) edges else {
-                Insets.max(edges, window.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars()))
+            // Match the desktop padding before projecting the launcher viewport into landscape.
+            var width = bounds.width()
+            var height = bounds.height()
+            if (!settings.isFullscreen()) {
+                val cutout = metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.displayCutout())
+                width = (width - cutout.left - cutout.right).coerceAtLeast(1)
+                height = (height - cutout.top - cutout.bottom).coerceAtLeast(1)
             }
-            val width = maxOf(bounds.width(), bounds.height()) - insets.left - insets.right
-            val height = minOf(bounds.width(), bounds.height()) - insets.top - insets.bottom
-            return forViewport(width.coerceAtLeast(1), height.coerceAtLeast(1), settings)
+            return forViewport(maxOf(width, height), minOf(width, height), settings)
         }
 
         fun forViewport(width: Int, height: Int, settings: InstanceSettings): SteamDesktopConfig {

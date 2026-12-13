@@ -43,6 +43,7 @@
     <string name="steam_existing_files_preparing">正在准备现有游戏文件，请稍候…</string>
     <string name="steam_game_controls">游戏设置</string>
     <string name="steam_fullscreen">全屏</string>
+    <string name="steam_fullscreen_summary">画面延伸到刘海和摄像头挖孔区域</string>
     <string name="steam_enter_fullscreen">进入全屏</string>
     <string name="steam_exit_fullscreen">退出全屏</string>
     <string name="steam_show_fps">显示 FPS</string>

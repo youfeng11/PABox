@@ -4,10 +4,16 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.InputDevice
 import android.view.MotionEvent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
@@ -17,6 +23,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -169,6 +176,32 @@ class ComposeScreensTest {
         compose.onNodeWithContentDescription(label(R.string.steam_game_controls))
             .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
         compose.runOnIdle { assertEquals("settings", action) }
+    }
+
+    @Test
+    fun fullscreenExpandsTheSurfaceWithoutMovingTheButtonIntoTheCutout() {
+        var fullscreen by mutableStateOf(true)
+        val cutout = WindowInsets(left = 96, top = 0, right = 0, bottom = 0)
+        compose.setContent {
+            PABoxTheme {
+                val padding = if (fullscreen) WindowInsets(0, 0, 0, 0) else cutout
+                Box(Modifier.fillMaxSize().windowInsetsPadding(padding)) {
+                    DesktopScreen(
+                        status = null, gameVisible = true, keyboardEnabled = false, backVisible = false,
+                        onKeyboard = {}, onSettings = {}, onBack = {},
+                        settingsPosition = Offset.Zero, overlayInsets = cutout,
+                    ) { Box(Modifier.fillMaxSize().testTag("game-surface")) }
+                }
+            }
+        }
+        val surface = compose.onNodeWithTag("game-surface")
+        val button = compose.onNodeWithContentDescription(label(R.string.steam_game_controls))
+        val fullBounds = surface.fetchSemanticsNode().boundsInRoot
+        val buttonBounds = button.fetchSemanticsNode().boundsInRoot
+        assertTrue(buttonBounds.left >= fullBounds.left + 96f)
+        compose.runOnIdle { fullscreen = false }
+        assertEquals(fullBounds.left + 96f, surface.fetchSemanticsNode().boundsInRoot.left, 0.5f)
+        assertEquals(buttonBounds, button.fetchSemanticsNode().boundsInRoot)
     }
 
     @Test

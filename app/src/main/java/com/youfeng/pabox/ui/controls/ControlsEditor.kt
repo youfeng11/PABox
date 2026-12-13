@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -175,49 +176,52 @@ internal fun ControlsEditorScreen(
 ) {
     val colors = MaterialTheme.colorScheme
     var dialog by rememberSaveable { mutableStateOf<EditorDialog?>(null) }
-    BoxWithConstraints(Modifier.fillMaxSize().background(colorResource(R.color.pabox_desktop_background))) {
-        val panelWidth = minOf(326.dp, maxWidth * 0.62f)
+    Box(Modifier.fillMaxSize().background(colorResource(R.color.pabox_desktop_background))) {
         if (background != null) {
             Image(background.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         } else {
             EditorGrid()
         }
         controlsLayer()
-        if (selected != null) {
-            key(selected) {
-                EditControlPanel(
-                    selected,
-                    Modifier.align(Alignment.TopEnd)
-                        .padding(top = 9.dp, end = 9.dp, bottom = 9.dp).width(panelWidth),
-                    onDismissPanel, onDelete, onInvalidate, onApplyAlpha,
-                )
+        // Keep the editable layer in game coordinates and inset just the editor UI.
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+            val panelWidth = minOf(326.dp, maxWidth * 0.62f)
+            if (selected != null) {
+                key(selected) {
+                    EditControlPanel(
+                        selected,
+                        Modifier.align(Alignment.TopEnd)
+                            .padding(top = 9.dp, end = 9.dp, bottom = 9.dp).width(panelWidth),
+                        onDismissPanel, onDelete, onInvalidate, onApplyAlpha,
+                    )
+                }
+            } else {
+                Surface(
+                    Modifier.align(Alignment.BottomStart).padding(12.dp),
+                    shape = MaterialTheme.shapes.small, color = colors.inverseSurface,
+                    contentColor = colors.inverseOnSurface,
+                ) {
+                    Text(
+                        stringResource(R.string.editor_preview_hint),
+                        Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
-        } else {
-            Surface(
-                Modifier.align(Alignment.BottomStart).padding(12.dp),
-                shape = MaterialTheme.shapes.small, color = colors.inverseSurface,
-                contentColor = colors.inverseOnSurface,
-            ) {
-                Text(
-                    stringResource(R.string.editor_preview_hint),
-                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
+            val menuInset = 10.dp
+            FloatingEditorMenu(
+                width = minOf(216.dp, (maxWidth - menuInset * 2).coerceAtLeast(0.dp)),
+                inset = menuInset,
+                position = menuPosition ?: Offset(0.5f, 0.1f),
+                onMoved = onMenuMoved,
+                hasBackground = background != null,
+                onAdd = { dialog = EditorDialog.ADD },
+                onBackground = onBackground,
+                onClear = onClear,
+                onReset = { dialog = EditorDialog.RESET },
+                onDone = onDone,
+            )
         }
-        val menuInset = 10.dp
-        FloatingEditorMenu(
-            width = minOf(216.dp, (maxWidth - menuInset * 2).coerceAtLeast(0.dp)),
-            inset = menuInset,
-            position = menuPosition ?: Offset(0.5f, 0.1f),
-            onMoved = onMenuMoved,
-            hasBackground = background != null,
-            onAdd = { dialog = EditorDialog.ADD },
-            onBackground = onBackground,
-            onClear = onClear,
-            onReset = { dialog = EditorDialog.RESET },
-            onDone = onDone,
-        )
     }
     when (dialog) {
         EditorDialog.ADD -> OptionDialog(

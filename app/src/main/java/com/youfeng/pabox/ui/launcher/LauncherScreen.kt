@@ -18,25 +18,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CheckCircle
@@ -75,9 +66,9 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
-import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.ui.NavDisplay
 import com.youfeng.pabox.R
+import com.youfeng.pabox.ui.common.EdgeToEdgePage
 import com.youfeng.pabox.data.settings.GameSettings
 import com.youfeng.pabox.steam.account.SteamAccountState
 import com.youfeng.pabox.steam.account.canUseWorkshop
@@ -180,44 +171,36 @@ internal fun LauncherScreen(
     onAccount: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
-    BoxWithConstraints(
-        Modifier.fillMaxSize().background(colors.background)
-            .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.ime)),
-    ) {
+    EdgeToEdgePage {
         val wide = maxWidth >= 720.dp
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            Modifier.widthIn(max = if (wide) 1100.dp else 516.dp).fillMaxWidth()
+                .padding(horizontal = if (wide) 32.dp else 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Column(
-                Modifier.widthIn(max = if (wide) 1100.dp else 516.dp).fillMaxWidth()
-                    .padding(horizontal = if (wide) 32.dp else 20.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+            Row(
+                Modifier.heightIn(min = 40.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                Image(painterResource(R.drawable.pridroid_logo), null, Modifier.size(30.dp))
+                Text(stringResource(R.string.app_name), color = colors.onBackground,
+                    style = MaterialTheme.typography.titleLarge)
+            }
+            if (wide) {
                 Row(
-                    Modifier.heightIn(min = 40.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(24.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Image(painterResource(R.drawable.pridroid_logo), null, Modifier.size(30.dp))
-                    Text(stringResource(R.string.app_name), color = colors.onBackground,
-                        style = MaterialTheme.typography.titleLarge)
+                    GameCover(artwork, Modifier.weight(1.2f))
+                    LauncherActions(
+                        installed, onPlay, onWorkshop, onGitHub, onSettings, accountState, onAccount,
+                        Modifier.weight(1f),
+                    )
                 }
-                if (wide) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(24.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        GameCover(artwork, Modifier.weight(1.2f))
-                        LauncherActions(
-                            installed, onPlay, onWorkshop, onGitHub, onSettings, accountState, onAccount,
-                            Modifier.weight(1f),
-                        )
-                    }
-                } else {
-                    GameCover(artwork, Modifier.fillMaxWidth())
-                    LauncherActions(installed, onPlay, onWorkshop, onGitHub, onSettings, accountState, onAccount)
-                }
+            } else {
+                GameCover(artwork, Modifier.fillMaxWidth())
+                LauncherActions(installed, onPlay, onWorkshop, onGitHub, onSettings, accountState, onAccount)
             }
         }
     }

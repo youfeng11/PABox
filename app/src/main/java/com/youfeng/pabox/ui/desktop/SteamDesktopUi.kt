@@ -111,9 +111,9 @@ internal class SteamDesktopUi {
         val values by preferences.state.collectAsStateWithLifecycle()
         val editorSettings by rememberUpdatedState(values)
         val insets = if (values.fullscreen) {
-            WindowInsets.displayCutout.union(WindowInsets.ime)
+            WindowInsets.ime
         } else {
-            WindowInsets.safeDrawing
+            WindowInsets.ime.union(WindowInsets.displayCutout)
         }
         Box(Modifier.fillMaxSize().windowInsetsPadding(insets)) {
             // Keep the render surface attached while navigating through the tools.
@@ -208,25 +208,31 @@ internal fun DesktopScreen(
     onSettingsMoved: (Offset) -> Unit = {},
     fps: Int? = null,
     onStatusAction: (StatusAction) -> Unit = {},
+    overlayInsets: WindowInsets = WindowInsets.safeDrawing,
     screen: @Composable () -> Unit,
 ) {
     Box(Modifier.fillMaxSize().background(colorResource(R.color.pabox_desktop_background))) {
         screen()
+        // Only the controls avoid cutouts in fullscreen. Parent padding is already consumed.
+        val safeControls = Modifier.windowInsetsPadding(overlayInsets)
         // Cover the previous native window immediately. Only fade the cover out after the first frame.
         AnimatedVisibility(
             visible = status != null,
             enter = EnterTransition.None,
             exit = fadeOut(tween(150)),
         ) {
-            Box(Modifier.fillMaxSize().background(colorResource(R.color.pabox_desktop_background))) {
+            Box(Modifier.fillMaxSize().background(colorResource(R.color.pabox_desktop_background)).then(safeControls)) {
                 if (status != null) StartupCard(status, onStatusAction, Modifier.align(Alignment.Center).padding(18.dp))
             }
         }
         if (gameVisible) {
-            MovableSettingsButton(settingsPosition, fps, onSettingsMoved, onSettings)
+            Box(Modifier.fillMaxSize().then(safeControls)) {
+                MovableSettingsButton(settingsPosition, fps, onSettingsMoved, onSettings)
+            }
         } else if (keyboardEnabled || backVisible) {
             Row(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().then(safeControls)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = if (backVisible && keyboardEnabled) Arrangement.SpaceBetween
                 else if (backVisible) Arrangement.Start else Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,

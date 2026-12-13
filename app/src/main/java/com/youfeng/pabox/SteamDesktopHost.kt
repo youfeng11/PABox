@@ -1080,9 +1080,11 @@ internal class SteamDesktopHost(
             val scale = minOf(width.toFloat() / current.width, height.toFloat() / current.height)
             var frameWidth = current.width * scale
             var frameHeight = current.height * scale
-            // Snap away thin edges introduced by rounding the X11 dimensions.
-            if (width - frameWidth <= 2f) frameWidth = width.toFloat()
-            if (height - frameHeight <= 2f) frameHeight = height.toFloat()
+            // The GPU surface fills its viewport even when the cutout setting changes mid-game.
+            // Match its bounds for input and placement previews. X11 only needs rounding correction.
+            val fillSurface = gameVisible && gpuFrameVisible
+            if (fillSurface || width - frameWidth <= 2f) frameWidth = width.toFloat()
+            if (fillSurface || height - frameHeight <= 2f) frameHeight = height.toFloat()
             val x = (width - frameWidth) / 2f
             val y = (height - frameHeight) / 2f
             if (bounds.left != x || bounds.top != y || bounds.right != x + frameWidth ||

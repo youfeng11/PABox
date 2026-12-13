@@ -7,7 +7,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
 object SteamWindowInsets {
-    fun update(window: Window, desktop: Boolean, fullscreen: Boolean) {
+    fun update(window: Window, desktop: Boolean) {
         WindowCompat.getInsetsController(window, window.decorView).apply {
             val bars = WindowInsetsCompat.Type.systemBars()
             // The desktop background stays dark even when the launcher uses the light theme.
@@ -15,7 +15,7 @@ object SteamWindowInsets {
             val lightBars = !desktop && night != Configuration.UI_MODE_NIGHT_YES
             isAppearanceLightStatusBars = lightBars
             isAppearanceLightNavigationBars = lightBars
-            if (desktop && fullscreen) {
+            if (desktop) {
                 systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 hide(bars)
             } else {
