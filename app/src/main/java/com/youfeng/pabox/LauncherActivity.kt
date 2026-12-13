@@ -294,7 +294,7 @@ private fun GameCover(artwork: ImageBitmap?, modifier: Modifier) {
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Image(painterResource(R.drawable.ic_steam), null, Modifier.size(20.dp))
+                Icon(painterResource(R.drawable.ic_steam), null, Modifier.size(20.dp))
                 Text(stringResource(R.string.steam_linux_platform), color = colors.onSurfaceVariant,
                     style = MaterialTheme.typography.labelLarge)
             }
@@ -345,7 +345,7 @@ private fun LauncherActions(
                     if (installed) {
                         Icon(Icons.Filled.PlayArrow, null, Modifier.size(21.dp))
                     } else {
-                        Image(painterResource(R.drawable.ic_steam), null, Modifier.size(21.dp))
+                        Icon(painterResource(R.drawable.ic_steam), null, Modifier.size(21.dp))
                     }
                     Spacer(Modifier.size(8.dp))
                     Text(stringResource(if (installed) R.string.steam_play else R.string.steam_install_consent))
@@ -358,7 +358,7 @@ private fun LauncherActions(
                 summary = stringResource(R.string.steam_workshop_summary),
                 onClick = onWorkshop,
             ) { iconModifier ->
-                Image(painterResource(R.drawable.ic_steam), null, iconModifier)
+                Icon(painterResource(R.drawable.ic_steam), null, iconModifier)
             }
             LauncherLinkCard(
                 title = stringResource(R.string.launcher_settings),
