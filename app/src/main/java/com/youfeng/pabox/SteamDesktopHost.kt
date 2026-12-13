@@ -601,6 +601,7 @@ internal class SteamDesktopHost(
         var nextAgreementCheck = 0L
         var nextWindowCheck = 0L
         var nextSteamWindowCheck = 0L
+        var steamBackgrounded = false
         var lastCapture = 0L
         var refresh = false
 
@@ -696,6 +697,17 @@ internal class SteamDesktopHost(
                     }
                     else -> false
                 }
+                // Only scan X11 on a transition. Reopening the client must bypass the focus cache.
+                val backgroundSteam = when (phase) {
+                    "game" -> if (workshop) !isResumed else ready || !isResumed
+                    "account", "workshop" -> !workshop || !isResumed
+                    else -> false
+                }
+                if (backgroundSteam && !steamBackgrounded) {
+                    capture.hideSteamDesktop()
+                    nextSteamWindowCheck = 0L
+                }
+                steamBackgrounded = backgroundSteam
                 if (ready && !workshop && phase == "install-confirm" && installConsent.get() && now >= nextAgreementCheck) {
                     nextAgreementCheck = now + 750
                     val agreement = session.pendingAgreementTitle()

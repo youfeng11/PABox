@@ -45,8 +45,8 @@ class SteamDesktopSession private constructor(
     private val gameDirectory: Path,
     @JvmField val launchFilesReady: Boolean
 ) : AutoCloseable {
-    enum class Mode(val scriptMode: String) {
-        GAME("game"), ACCOUNT("account"), WORKSHOP("workshop"), IDLE("idle");
+    enum class Mode {
+        GAME, ACCOUNT, WORKSHOP, IDLE;
 
         fun runsGame(): Boolean = this == GAME
     }
@@ -131,7 +131,6 @@ class SteamDesktopSession private constructor(
             "/system/bin/sh", script.toString(), runtimeDirectory.toString(), context.applicationInfo.nativeLibraryDir,
             appData.toString(), directory.toString(), gameDirectory.toString(), context.dataDir.path,
             width.toString(), height.toString(), gameUiScale, worker,
-            if (mode.runsGame()) Mode.IDLE.scriptMode else mode.scriptMode
         )
         val environment = builder.environment()
         environment["LANG"] = locale.lang

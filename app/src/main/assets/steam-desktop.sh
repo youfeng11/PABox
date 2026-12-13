@@ -11,7 +11,6 @@ screen_width=${7:-1280}
 screen_height=${8:-720}
 ui_scale=${9:-1.000000}
 worker=${10:-}
-mode=${11:-game}
 
 home=$runtime/profile
 steam="$home/Steam"
@@ -224,6 +223,18 @@ case "$1" in
     */steamwebhelper.sh|steamwebhelper.sh) shift ;;
     *) exec /system/bin/sh "$@" ;;
 esac
+# Keep Chromium's background throttling and avoid speculative page rendering.
+# Merge with Steam's feature list rather than overriding it with a second switch.
+disabled=Prerender2
+for arg do
+    shift
+    case "$arg" in
+        --disable-background-timer-throttling|--disable-renderer-backgrounding|--disable-backgrounding-occluded-windows) ;;
+        --disable-features=*) disabled="${arg#*=},$disabled" ;;
+        *) set -- "$@" "$arg" ;;
+    esac
+done
+set -- "$@" "--disable-features=$disabled"
 export TGCOMPAT_PROC_SELF_EXE="$PRIDROID_STEAM_CLIENT/steamwebhelper"
 cd "$PRIDROID_STEAM_CLIENT" || exit 1
 if [ -n "${PRIDROID_WORKSHOP_PROXY_PAC:-}" ]; then
@@ -248,12 +259,9 @@ if [ -n "${PRIDROID_STEAM_UI_SCALE:-}" ]; then
     set -- "$@" -forcedesktopscaling "$PRIDROID_STEAM_UI_SCALE"
 fi
 if [ -n "${PRIDROID_STEAM_LANGUAGE:-}" ]; then set -- "$@" -language "$PRIDROID_STEAM_LANGUAGE"; fi
-if [ "$mode" = account ]; then
-    set -- "$@" 'steam://open/main'
-elif [ "$mode" = workshop ]; then
-    set -- "$@" 'steam://url/SteamWorkshopPage/233450'
-elif [ -s "$steam/config/loginusers.vdf" ] &&
-        { [ "$mode" = idle ] || { [ "$mode" = game ] && [ -f "$session/game-ready" ]; }; }; then
+# DesktopRequests opens the requested page once Steam is ready, including cold starts.
+# Keep the first sign-in flow visible when there is no remembered user.
+if [ -s "$steam/config/loginusers.vdf" ]; then
     set -- "$@" -silent
 fi
 start_native_steam() {
@@ -633,16 +641,7 @@ run_requested_game() {
     fi
 }
 
-case "$mode" in
-    game|idle) printf 'idle\n' > "$session/state" ;;
-    account)
-        open_account || exit 25
-        printf 'account\n' > "$session/state"
-        ;;
-    workshop)
-        request_workshop || exit 25
-        ;;
-esac
+printf 'idle\n' > "$session/state"
 
 while kill -0 "$steam_pid" 2>/dev/null; do
     check_steam_license

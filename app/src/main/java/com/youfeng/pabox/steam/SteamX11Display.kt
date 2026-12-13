@@ -149,6 +149,21 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : X1
         return false
     }
 
+    // Xvfb has no window manager to minimize the desktop when PABox stops showing it.
+    // Leave login, Guard and install dialogs alone. maximizeSteamWindow maps it again.
+    @Throws(IOException::class)
+    internal fun hideSteamDesktop() {
+        val ids = rootWindows()
+        while (ids.hasRemaining()) {
+            val window = ids.int
+            if (readWindowString(window, WM_CLASS) != STEAM_WINDOW_CLASS ||
+                readWindowString(window, WM_NAME, Charsets.UTF_8) != "Steam" || !isViewable(window)
+            ) continue
+            output.write(request(10, 0, 8).putInt(window).array()) // UnmapWindow
+            if (lastSteamWindow == window) lastSteamWindow = 0
+        }
+    }
+
     @Throws(IOException::class)
     fun foregroundSteam(prioritizeDialog: Boolean = false, dialogTitles: Set<String> = emptySet()): Boolean {
         lastGameWindow = 0
@@ -157,7 +172,7 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : X1
         var visibleClient = 0
         for (index in (ids.limit() / Int.SIZE_BYTES - 1) downTo 0) {
             val window = ids.getInt(index * Int.SIZE_BYTES)
-            if (readWindowString(window, WM_CLASS) != "steamwebhelper\u0000steam\u0000") continue
+            if (readWindowString(window, WM_CLASS) != STEAM_WINDOW_CLASS) continue
 
             val title = readWindowString(window, WM_NAME, Charsets.UTF_8)
             if (title == "Steam") {
@@ -217,7 +232,7 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : X1
         val ids = rootWindows()
         for (index in (ids.limit() / Int.SIZE_BYTES - 1) downTo 0) {
             val window = ids.getInt(index * Int.SIZE_BYTES)
-            if (readWindowString(window, WM_CLASS) != "steamwebhelper\u0000steam\u0000" || !isViewable(window)) continue
+            if (readWindowString(window, WM_CLASS) != STEAM_WINDOW_CLASS || !isViewable(window)) continue
             val name = readWindowString(window, WM_NAME, Charsets.UTF_8)
             if (name.isEmpty()) continue
             if (name != title) continue
@@ -450,7 +465,8 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : X1
             if (type == 0) {
                 val code = reply[1].toInt() and 255
                 val opcode = reply[10].toInt() and 255
-                // SDL can recreate its window between inspection, raise and focus.
+                // A client can destroy its window between inspection and a window operation.
+                if (opcode == 10 && code == 3) continue
                 if ((opcode == 12 || opcode == 42) && (code == 3 || code == 8)) continue
                 if (windowMayClose && code == 3) return -1
                 throw IOException("X11 request $opcode failed: $code")
@@ -483,6 +499,7 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : X1
         private val INPUT_FOCUS_REQUEST = request(43, 0, 4).array()
         private const val WM_NAME = 39
         private const val WM_CLASS = 67
+        private const val STEAM_WINDOW_CLASS = "steamwebhelper\u0000steam\u0000"
         private const val WINDOW_VIEWABLE = 2
         private const val GAME_WINDOW_CLASS = "PrisonArchitect.x86_64"
 

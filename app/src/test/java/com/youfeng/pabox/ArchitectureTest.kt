@@ -96,6 +96,17 @@ class ArchitectureTest {
         assertNull(model.state.value.desktop)
     }
 
+    @Test fun coldClientStartsOpenOnlyTheRequestedPageOnce() {
+        for ((mode, page) in listOf(Mode.ACCOUNT to SteamClientPage.ACCOUNT, Mode.WORKSHOP to SteamClientPage.WORKSHOP)) {
+            val queue = DesktopRequests()
+            queue.start(mode)
+            assertNull(queue.observe("extracting", SteamAccountState.STARTING))
+            assertEquals(DesktopCommand.Open(page), queue.observe("idle", SteamAccountState.READY))
+            assertNull(queue.observe("idle", SteamAccountState.READY))
+            assertNull(queue.observe(page.phase, SteamAccountState.READY))
+        }
+    }
+
     @Test fun accountSwitchRevokesWorkshopAndARecheckDoesNotReplayTheRequest() {
         val queue = DesktopRequests()
         queue.start(Mode.WORKSHOP)
