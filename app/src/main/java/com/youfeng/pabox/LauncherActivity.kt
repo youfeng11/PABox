@@ -69,7 +69,7 @@ class LauncherActivity : AppCompatActivity() {
             override fun handleOnBackPressed() = back()
         })
         enableEdgeToEdge()
-        SteamWindowInsets.hideStatusBar(window)
+        SteamWindowInsets.setImmersive(window, false)
         setContent {
             PABoxTheme {
                 val ui by launcher.state.collectAsStateWithLifecycle()
@@ -99,10 +99,8 @@ class LauncherActivity : AppCompatActivity() {
             if (!desktopActive) return
             desktopActive = false
             host?.pause()
-            WindowCompat.getInsetsController(window, window.decorView).apply {
-                hide(WindowInsetsCompat.Type.ime())
-                show(WindowInsetsCompat.Type.navigationBars())
-            }
+            WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.ime())
+            SteamWindowInsets.setImmersive(window, false)
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             window.attributes = window.attributes.apply { preferredRefreshRate = 0f }
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -116,7 +114,7 @@ class LauncherActivity : AppCompatActivity() {
             preferredRefreshRate = FrameRateLimit.DEFAULT.fps.toFloat()
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         }
-        SteamWindowInsets.hideSystemBars(window)
+        SteamWindowInsets.setImmersive(window, true)
         val existing = host
         if (existing == null || existing.failed) {
             existing?.destroy()
@@ -171,10 +169,8 @@ class LauncherActivity : AppCompatActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (desktopActive) {
-            if (hasFocus) SteamWindowInsets.hideSystemBars(window)
-            host?.focusChanged()
-        } else if (hasFocus) SteamWindowInsets.hideStatusBar(window)
+        if (hasFocus) SteamWindowInsets.setImmersive(window, desktopActive)
+        if (desktopActive) host?.focusChanged()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =
