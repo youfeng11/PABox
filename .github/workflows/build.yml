@@ -129,7 +129,8 @@ jobs:
           "$signer" sign --ks "$key" --ks-key-alias pabox --ks-pass env:KEYSTORE_PASSWORD \
             --out "$apk.apk" "$apk-unsigned.apk"
           "$signer" verify --verbose --print-certs "$apk.apk" | tee "$RUNNER_TEMP/pabox-certificate.txt"
-          grep -Fxi 'Signer #1 certificate SHA-256 digest: 21cb4266ed5e02d72df39fd211fdb4eb2073d68b52aeb3f9fa239975fa5d9fbd' "$RUNNER_TEMP/pabox-certificate.txt"
+          fingerprints=$(sed -n 's/^.* certificate SHA-256 digest: //p' "$RUNNER_TEMP/pabox-certificate.txt" | sort -u)
+          test "$fingerprints" = '21cb4266ed5e02d72df39fd211fdb4eb2073d68b52aeb3f9fa239975fa5d9fbd'
           echo "signed=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload Release APK
