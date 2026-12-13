@@ -68,6 +68,10 @@ object SteamRuntimeProvisioner {
     private const val OWNER_EXECUTE = 64
     private val sharedLibraryName = Regex("""lib[A-Za-z0-9_+.-]+\.so(?:\.[A-Za-z0-9_+.-]+)?""")
 
+    // Pre-launch imports move with the staged runtime. Serialize publication with document access.
+    internal val publicationLock = Any()
+    internal fun staging(target: Path): Path = target.resolveSibling("steam-runtime-staging")
+
     @JvmStatic
     fun location(context: Context): Path = context.filesDir.toPath().resolve("steam-runtime")
 
@@ -125,7 +129,7 @@ object SteamRuntimeProvisioner {
         val translator = Files.isExecutable(target.resolve("box64-linux"))
         val parent = target.parent
         val downloads = parent.resolve("steam-runtime-downloads")
-        val stage = if (existing) target else parent.resolve("steam-runtime-staging")
+        val stage = if (existing) target else staging(target)
 
         try {
             val manifestBytes = context.assets.open(MANIFEST).use { it.readBytes() }
@@ -175,7 +179,7 @@ object SteamRuntimeProvisioner {
                     writeSystemCertificates(stage.resolve("ca-certificates.crt"))
                     if (!isPrepared(stage)) throw IOException("Incomplete Steam runtime")
                     if (Files.exists(target)) throw IOException("Existing Steam runtime is incomplete")
-                    Files.move(stage, target, ATOMIC_MOVE)
+                    synchronized(publicationLock) { Files.move(stage, target, ATOMIC_MOVE) }
                     removeCachedArchive(target.resolve(PACKAGE_CHECKPOINT))
                 }
                 installed.forEach(::removeCachedArchive)
