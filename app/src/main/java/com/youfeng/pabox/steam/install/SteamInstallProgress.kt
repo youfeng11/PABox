@@ -9,7 +9,19 @@ import java.nio.file.Path
 class SteamInstallProgress(runtime: Path) {
     enum class Phase { PREPARING, VERIFYING, DOWNLOADING, STAGING, FINISHING, SYNCING_SAVES }
 
-    data class Status(@JvmField val phase: Phase, @JvmField val percent: Int)
+    data class Status(@JvmField val phase: Phase, @JvmField val percent: Int, val runtimeOnly: Boolean = false)
+
+    // The game manifest combines both jobs. The content log reports each one's share.
+    private data class Job(val downloaded: Long, val download: Long, val staged: Long, val stage: Long)
+
+    private var gameJob: Job? = null
+    private var runtimeJob: Job? = null
+
+    private fun runtimeTransfer(): Job? {
+        val game = gameJob ?: return null
+        if (game.downloaded != game.download || game.staged != game.stage) return null
+        return runtimeJob?.takeIf { it.downloaded < it.download || it.staged < it.stage }
+    }
 
     private val contentLog = runtime.resolve("profile/Steam/logs/content_log.txt")
     private val manifest = SteamGameInstallation.steamAppManifest(runtime)
@@ -24,11 +36,18 @@ class SteamInstallProgress(runtime: Path) {
             RandomAccessFile(contentLog.toFile(), "r").use { log ->
                 if (logOffset > log.length()) {
                     logOffset = 0
+                    resetJobs()
                     phase = Phase.PREPARING
                 }
                 log.seek(logOffset)
-                while (true) observe(log.readLine() ?: break)
-                logOffset = log.filePointer
+                while (log.filePointer < log.length()) {
+                    val line = log.readLine() ?: break
+                    val end = log.filePointer
+                    log.seek(end - 1)
+                    if (log.read() != 10) break // Finish a partial event on the next poll.
+                    logOffset = end
+                    observe(line)
+                }
             }
         } catch (_: IOException) {
             // Steam can rotate the log while an installation starts.
@@ -42,14 +61,34 @@ class SteamInstallProgress(runtime: Path) {
             } catch (_: NumberFormatException) {
                 // A partial manifest can contain an invalid counter.
             }
+            return Status(phase, -1, runtimeOnly = runtimeTransfer() != null)
         }
         return Status(phase, -1)
     }
 
+    private fun resetJobs() {
+        gameJob = null
+        runtimeJob = null
+        downloadTotal = -1L
+        lastDownloaded = -1L
+    }
+
     fun observe(line: String) {
+        if ("update started : download" in line) {
+            val match = JOB.find(line) ?: return
+            val values = match.groupValues
+            val job = Job(
+                values[2].toLongOrNull() ?: return, values[3].toLongOrNull() ?: return,
+                values[4].toLongOrNull() ?: return, values[5].toLongOrNull() ?: return,
+            )
+            if (values[1] == RUNTIME_ID) runtimeJob = job else gameJob = job
+            return
+        }
+        if ("AppID $RUNTIME_ID finished update" in line) runtimeJob = null
         val marker = line.indexOf(UPDATE)
         if (marker < 0) return
-        val change = line.substring(marker + UPDATE.length)
+        val change = line.substring(marker + UPDATE.length).trim()
+        if ("Reconfiguring" in change || change == "None") resetJobs()
         when {
             "Verifying" in change -> phase = Phase.VERIFYING
             "Committing" in change -> phase = Phase.FINISHING
@@ -74,6 +113,23 @@ class SteamInstallProgress(runtime: Path) {
                 "BytesToStage" -> totalStaging = value
                 "BytesStaged" -> staged = value
             }
+        }
+
+        val game = gameJob
+        val runtime = runtimeTransfer()
+        if (game != null && runtime != null &&
+            (phase == Phase.DOWNLOADING || phase == Phase.STAGING)
+        ) {
+            // A manifest snapshot may still describe just the game while Steam adds the runtime.
+            if (totalDownload - game.download != runtime.download || totalStaging - game.stage != runtime.stage) {
+                return Status(phase, -1, runtimeOnly = true)
+            }
+            if (phase == Phase.DOWNLOADING && downloaded < totalDownload) {
+                return Status(phase, percent(downloaded - game.download, runtime.download), runtimeOnly = true)
+            }
+            return if (staged < totalStaging) {
+                Status(Phase.STAGING, percent(staged - game.stage, runtime.stage), runtimeOnly = true)
+            } else Status(Phase.FINISHING, -1)
         }
 
         if (phase == Phase.DOWNLOADING) {
@@ -102,10 +158,14 @@ class SteamInstallProgress(runtime: Path) {
     }
 
     private fun percent(completed: Long, total: Long): Int =
-        if (total == 0L) -1 else minOf(99.0, 100.0 * completed / total).toInt()
+        if (total == 0L) -1 else minOf(99.0, 100.0 * completed.coerceAtLeast(0L) / total).toInt()
 
     companion object {
         private const val UPDATE = "AppID ${SteamGameInstallation.APP_ID} App update changed : "
+        private const val RUNTIME_ID = "1070560"
+        private val JOB = Regex(
+            """AppID (${SteamGameInstallation.APP_ID}|$RUNTIME_ID) update started : download (\d+)/(\d+),.*stage (\d+)/(\d+)"""
+        )
         private val BYTES = Regex(
             """(?m)^\s*"(BytesToDownload|BytesDownloaded|BytesToStage|BytesStaged)"\s+"(\d+)""""
         )

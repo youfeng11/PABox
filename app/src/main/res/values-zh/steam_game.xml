@@ -8,6 +8,10 @@
     <string name="steam_preparing_game">正在准备游戏…</string>
     <string name="steam_ready">游戏已就绪。</string>
     <string name="steam_desktop_download_game">Steam 正在下载《监狱建筑师》…</string>
+    <string name="steam_runtime_download">正在下载 Steam Linux 运行环境…</string>
+    <string name="steam_runtime_downloading">正在下载 Steam Linux 运行环境… %1$d%%</string>
+    <string name="steam_runtime_writing">正在安装 Steam Linux 运行环境…</string>
+    <string name="steam_runtime_writing_percent">正在安装 Steam Linux 运行环境… %1$d%%</string>
     <string name="steam_install_preparing">正在准备安装文件…</string>
     <string name="steam_install_verifying">Steam 正在校验游戏文件…</string>
     <string name="steam_install_writing">Steam 正在写入游戏文件…</string>

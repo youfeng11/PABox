@@ -19,7 +19,7 @@ internal class SteamStartupStatus(
     launchingGame: Boolean
 ) {
     enum class Stage {
-        RUNTIME, ARCHIVE, STEAM, UPDATE, EXTRACT, DOWNLOAD_GAME, VERIFY_INSTALL,
+        RUNTIME, ARCHIVE, STEAM, UPDATE, EXTRACT, DOWNLOAD_GAME, DOWNLOAD_RUNTIME, VERIFY_INSTALL,
         STAGE_INSTALL, FINISH_INSTALL, SYNC_SAVES, PREPARE_GAME, GAME;
 
         fun hasHistory(): Boolean = this == STEAM || this == GAME

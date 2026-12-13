@@ -59,6 +59,37 @@ class SteamInstallProgressTest {
         assertStatus(progress.status(manifest(600, 575, 800, 700)), SteamInstallProgress.Phase.DOWNLOADING, 75)
     }
 
+    @Test
+    fun xagaCountsOnlyRuntimeBytesEvenWhenTheFirstPollIsLate() {
+        val progress = progress()
+        progress.observe("AppID 1070560 update started : download 0/75258128, store 0/0, reuse 0/0, delta 0/0, stage 0/223012461")
+        progress.observe("AppID 233450 update started : download 524977728/524977728, store 0/0, reuse 0/0, delta 0/0, stage 550031103/550031103")
+        progress.observe("AppID 233450 App update changed : Running Update,Downloading,Staging,")
+        fun snapshot(download: Long, staged: Long) = progress.status(manifest(600235856, download, 773043564, staged))
+
+        assertEquals(SteamInstallProgress.Status(SteamInstallProgress.Phase.DOWNLOADING, 50, true),
+            snapshot(562606792, 550031103))
+        assertEquals(SteamInstallProgress.Status(SteamInstallProgress.Phase.STAGING, 50, true),
+            snapshot(600235856, 661537334))
+        assertStatus(snapshot(600235856, 773043564), SteamInstallProgress.Phase.FINISHING, -1)
+    }
+
+    @Test
+    fun doesNotMislabelAMissingGameOrCarryRuntimeProgressIntoAnotherJob() {
+        val progress = progress()
+        progress.observe("AppID 233450 update started : download 500/500, store 0/0, stage 550/550")
+        progress.observe("AppID 1070560 update started : download 0/100, store 0/0, stage 0/250")
+        progress.observe("AppID 233450 App update changed : Running Update,Downloading,")
+        assertEquals(SteamInstallProgress.Status(SteamInstallProgress.Phase.DOWNLOADING, -1, true),
+            progress.status(manifest(500, 500, 550, 550)))
+        progress.observe("AppID 233450 App update changed : Running Update,Reconfiguring,")
+        progress.observe("AppID 233450 update started : download 0/500, store 0/0, stage 0/550")
+        progress.observe("AppID 1070560 update started : download 0/100, store 0/0, stage 0/250")
+        progress.observe("AppID 233450 App update changed : Running Update,Downloading,")
+        assertEquals(SteamInstallProgress.Status(SteamInstallProgress.Phase.DOWNLOADING, 0),
+            progress.status(manifest(600, 0, 800, 0)))
+    }
+
     private fun progress() = SteamInstallProgress(folder.newFolder().toPath())
 
     private fun manifest(download: Long, downloaded: Long, staging: Long, staged: Long): String {

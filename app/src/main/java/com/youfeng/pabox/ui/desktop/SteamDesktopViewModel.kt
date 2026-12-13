@@ -100,16 +100,23 @@ internal class SteamDesktopViewModel(
             SteamInstallProgress.Phase.VERIFYING ->
                 startup.show(SteamStartupStatus.Stage.VERIFY_INSTALL, R.string.steam_install_verifying)
             SteamInstallProgress.Phase.DOWNLOADING -> {
+                val stage = if (status.runtimeOnly) SteamStartupStatus.Stage.DOWNLOAD_RUNTIME
+                    else SteamStartupStatus.Stage.DOWNLOAD_GAME
                 if (status.percent >= 0) {
-                    startup.show(SteamStartupStatus.Stage.DOWNLOAD_GAME,
-                        text.getString(R.string.steam_downloading, status.percent), status.percent)
+                    val title = if (status.runtimeOnly) R.string.steam_runtime_downloading else R.string.steam_downloading
+                    startup.show(stage, text.getString(title, status.percent), status.percent)
                 } else {
-                    startup.show(SteamStartupStatus.Stage.DOWNLOAD_GAME, R.string.steam_desktop_download_game)
+                    startup.show(stage, if (status.runtimeOnly) R.string.steam_runtime_download
+                        else R.string.steam_desktop_download_game)
                 }
             }
             SteamInstallProgress.Phase.STAGING -> {
-                val title = if (status.percent >= 0) text.getString(R.string.steam_install_writing_percent, status.percent)
-                else text.getString(R.string.steam_install_writing)
+                val title = when {
+                    status.runtimeOnly && status.percent >= 0 -> text.getString(R.string.steam_runtime_writing_percent, status.percent)
+                    status.runtimeOnly -> text.getString(R.string.steam_runtime_writing)
+                    status.percent >= 0 -> text.getString(R.string.steam_install_writing_percent, status.percent)
+                    else -> text.getString(R.string.steam_install_writing)
+                }
                 startup.show(SteamStartupStatus.Stage.STAGE_INSTALL, title, status.percent, estimate = false)
             }
             SteamInstallProgress.Phase.FINISHING ->

@@ -9,6 +9,10 @@
     <string name="steam_preparing_game">Preparing the game…</string>
     <string name="steam_ready">Ready to play.</string>
     <string name="steam_desktop_download_game">Downloading Prison Architect through Steam…</string>
+    <string name="steam_runtime_download">Downloading Steam Linux Runtime…</string>
+    <string name="steam_runtime_downloading">Downloading Steam Linux Runtime… %1$d%%</string>
+    <string name="steam_runtime_writing">Installing Steam Linux Runtime…</string>
+    <string name="steam_runtime_writing_percent">Installing Steam Linux Runtime… %1$d%%</string>
     <string name="steam_install_preparing">Steam is preparing the installation…</string>
     <string name="steam_install_verifying">Steam is verifying game files…</string>
     <string name="steam_install_writing">Steam is installing game files…</string>
