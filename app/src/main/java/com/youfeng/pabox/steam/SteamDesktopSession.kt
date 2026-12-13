@@ -106,6 +106,13 @@ class SteamDesktopSession private constructor(
             }
             Files.write(directory.resolve("game-bindings"), bindings, Charsets.UTF_8)
         }
+        if (!usesSteam && !Files.exists(context.cacheDir.toPath().resolve("force-game-proot"))) {
+            try {
+                LocalGameView.prepare(directory, gameDirectory, overlays)
+            } catch (failure: IOException) {
+                Log.w(TAG, "Cannot prepare local game links, using PRoot", failure)
+            }
+        }
         touchState = patches?.touchState
         Files.createFile(directory.resolve("game-ready"))
     }
@@ -228,6 +235,8 @@ class SteamDesktopSession private constructor(
         Files.deleteIfExists(directory.resolve("engine"))
         Files.deleteIfExists(directory.resolve("game-ready"))
         Files.deleteIfExists(directory.resolve("game-bindings"))
+        Files.deleteIfExists(directory.resolve("local-game-path"))
+        Files.deleteIfExists(directory.resolve("game-window-shown"))
         Files.deleteIfExists(directory.resolve("game-touch-state"))
         touchState = null
         syncLauncherResolution(runtimeDirectory, width, height)

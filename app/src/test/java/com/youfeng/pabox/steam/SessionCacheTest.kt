@@ -11,6 +11,37 @@ import java.nio.file.Files
 class SessionCacheTest {
     @get:Rule val temporary = TemporaryFolder()
 
+    @Test fun directViewUsesOverlaysWithoutChangingInstalledFiles() {
+        val session = SessionCache.create(temporary.root.toPath())
+        val game = temporary.newFolder("Prison Architect").toPath()
+        val archive = Files.createFile(game.resolve("main.dat"))
+        val executable = Files.createFile(game.resolve("PrisonArchitect.x86_64"))
+        val library = Files.createDirectory(game.resolve("lib64"))
+        val overlay = temporary.newFile("repacked.dat").toPath()
+        LocalGameView.prepare(session, game, mapOf("main.dat" to overlay))
+        val view = session.fileSystem.getPath(session.resolve("local-game-path").toFile().readText())
+        assertTrue(Files.isSameFile(overlay, view.resolve("main.dat")))
+        val binary = view.resolve("PrisonArchitect.x86_64")
+        assertTrue(Files.isSameFile(executable, binary))
+        assertEquals(view.toRealPath(), binary.toRealPath().parent)
+        assertTrue(Files.isSameFile(library, view.resolve("lib64")))
+        SessionCache.release(session)
+        assertFalse(Files.exists(view))
+        assertTrue(Files.exists(archive))
+        assertTrue(Files.exists(overlay))
+        assertTrue(Files.isDirectory(library))
+    }
+
+    @Test fun missingOverlayKeepsTheOriginalLaunchPath() {
+        val session = SessionCache.create(temporary.root.toPath())
+        val game = temporary.newFolder("game").toPath()
+        Files.createFile(game.resolve("main.dat"))
+        assertThrows(java.io.IOException::class.java) {
+            LocalGameView.prepare(session, game, mapOf("main.dat" to game.resolve("missing")))
+        }
+        assertFalse(Files.exists(session.resolve("local-game-path")))
+    }
+
     @Test fun releasesOnlyTheFinishedSession() {
         val cache = temporary.root.toPath()
         val finished = SessionCache.create(cache)

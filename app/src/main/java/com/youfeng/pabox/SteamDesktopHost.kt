@@ -738,7 +738,16 @@ internal class SteamDesktopHost(
                     DownloadKeepAliveService.stop(activity, downloadServiceSession)
                 }
                 if (phase != "game") hasShownGameWindow = false
-                else if (game && ready) hasShownGameWindow = true
+                else if (game && ready && !hasShownGameWindow) {
+                    hasShownGameWindow = true
+                    if (!session.usesSteam) {
+                        try {
+                            session.directory.resolve("game-window-shown").toFile().createNewFile()
+                        } catch (failure: IOException) {
+                            Log.w(TAG, "Cannot record local game startup", failure)
+                        }
+                    }
+                }
                 // Xvfb includes its cursor in the mapped framebuffer.
                 capture.setCursorHidden(ready && workshop && steamWindow && phase != "install-confirm")
                 if (refreshDesktopControls.getAndSet(false) || visible != ready || game != startingGame ||

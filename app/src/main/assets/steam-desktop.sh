@@ -431,6 +431,40 @@ open_workshop() {
     [ -p "$pipe" ] && send_steam_command 'steam://url/SteamWorkshopPage/233450'
 }
 
+# Use the same translator and GPU worker for both launch paths.
+run_worker() {
+    game_dir=$game
+    preloads="$worker/libpridroid_worker_egl.so"
+    if [ "$1" = direct ]; then
+        game_dir=$(cat "$session/local-game-path") || return 1
+        preloads="$preloads:$native/libpridroid_steam_posix_shm.so"
+    fi
+    printf '%s\n' "$1" > "$session/game-backend"
+    worker_mode=$1
+    set -- /system/bin/env $cache_policy \
+        MG_DIR_PATH="$mobileglues_config" MG_ANGLE_DIR= \
+        SFPEW_EGL="$native/libmobileglues.so" PABOX_SFPEW="$native/libSimpleFPEWrapper.so" \
+        SDL_VIDEODRIVER=x11 \
+        BOX64_LIBGL="$worker/libpridroid_worker_egl.so" \
+        SDL_VIDEO_GL_DRIVER=libGL.so.1 BOX64_EMULATED_LIBS=libSDL2-2.0.so.0 \
+        /system/bin/sh -c 'exec "$@"' sh "$worker_host" \
+        --game "$worker/ld-linux-aarch64.so.1" "$worker:$linux_libs" \
+        "$preloads" "$translator" \
+        "$game_dir/PrisonArchitect.x86_64" "$session/gpu.sock"
+    if [ "$worker_mode" = proot ]; then
+        run_game "$@"
+        return $?
+    fi
+    (
+        cd "$game_dir" || exit 1
+        unset LD_PRELOAD LD_LIBRARY_PATH
+        export GCONV_PATH="$session/game-gconv${GCONV_PATH:+:$GCONV_PATH}"
+        exec "$@"
+    ) > "$session/game.log" 2>&1 &
+    game_pid=$!
+    wait_for_game
+}
+
 run_game() {
     set -- /system/bin/env -u LD_PRELOAD "GCONV_PATH=$session/game-gconv${GCONV_PATH:+:$GCONV_PATH}" "$@"
     if [ -s "$session/game-bindings" ]; then
@@ -600,18 +634,15 @@ launch_game() {
                     [ -s "$session/game-touch-state" ] && [ -x "$translator" ] || continue
                     cache_policy=BOX64_DYNACACHE=0
                 fi
-                if run_game /system/bin/env $cache_policy \
-                        MG_DIR_PATH="$mobileglues_config" MG_ANGLE_DIR= \
-                        SFPEW_EGL="$native/libmobileglues.so" PABOX_SFPEW="$native/libSimpleFPEWrapper.so" \
-                        SDL_VIDEODRIVER=x11 \
-                        BOX64_LIBGL="$worker/libpridroid_worker_egl.so" \
-                        SDL_VIDEO_GL_DRIVER=libGL.so.1 BOX64_EMULATED_LIBS=libSDL2-2.0.so.0 \
-                        /system/bin/sh -c 'exec "$@"' sh "$worker_host" \
-                        --game "$worker/ld-linux-aarch64.so.1" "$worker:$linux_libs" \
-                        "$worker/libpridroid_worker_egl.so" "$translator" \
-                        "$game/PrisonArchitect.x86_64" "$session/gpu.sock"; then
-                    return 0
+                if [ "$backend" = local ] && [ -s "$session/local-game-path" ]; then
+                    direct_status=0
+                    run_worker direct || direct_status=$?
+                    # Never restart a visible game after the user quits or after a gameplay crash.
+                    if [ -f "$session/game-window-shown" ]; then return "$direct_status"; fi
+                    cp "$session/game.log" "$session/direct-game.log" || true
+                    rm -f "$session/local-game-path"
                 fi
+                if run_worker proot; then return 0; fi
                 client_alive || return 24
                 if [ "$translator" = "$native/libpabox_box64.so" ]; then
                     cp "$session/game.log" "$session/box64-aot.log"
