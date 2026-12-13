@@ -1,6 +1,7 @@
 package com.youfeng.pabox
 
 import android.content.res.Resources
+import android.view.WindowInsets
 import android.view.WindowMetrics
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -28,9 +29,11 @@ internal data class SteamDesktopConfig(
     companion object {
         fun forLauncher(metrics: WindowMetrics, settings: InstanceSettings): SteamDesktopConfig {
             val bounds = metrics.bounds
-            // A portrait launcher's cutout insets are not the landscape container's viewport.
-            // The desktop applies its own landscape insets; do not subtract portrait insets here.
-            return forViewport(maxOf(bounds.width(), bounds.height()), minOf(bounds.width(), bounds.height()), settings)
+            // Match the Compose desktop's displayCutout padding before rotating the viewport.
+            val cutout = metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.displayCutout())
+            val w = (bounds.width() - cutout.left - cutout.right).coerceAtLeast(1)
+            val h = (bounds.height() - cutout.top - cutout.bottom).coerceAtLeast(1)
+            return forViewport(maxOf(w, h), minOf(w, h), settings)
         }
 
         fun forViewport(width: Int, height: Int, settings: InstanceSettings): SteamDesktopConfig {

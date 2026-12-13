@@ -1,0 +1,164 @@
+package com.youfeng.pabox
+
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.ViewModel
+import androidx.navigation3.runtime.NavKey
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+internal enum class SteamPage : NavKey { Desktop, Controls, Gamepad }
+internal enum class DesktopMenu { Controls, Quality, FrameRate }
+internal enum class StatusAction { OpenAccount, SwitchAccount, RetryLicense }
+
+internal data class DesktopUiState(
+    val page: SteamPage = SteamPage.Desktop,
+    val menu: DesktopMenu? = null,
+    val status: SteamStatusCard? = null,
+    val gameVisible: Boolean = false,
+    val keyboardEnabled: Boolean = false,
+    val backVisible: Boolean = false,
+    val fps: Int? = null,
+) {
+    val isDesktop get() = page == SteamPage.Desktop
+    val pages get() = if (isDesktop) listOf(page) else listOf(SteamPage.Desktop, page)
+}
+
+/** Owns presentation and request decisions. Never retains a window, surface or Activity. */
+internal class SteamDesktopViewModel(
+    private val text: StartupText,
+    private val history: StartupHistory,
+    private val accounts: LauncherRepository,
+) : ViewModel() {
+    private val current = MutableStateFlow(DesktopUiState())
+    val state = current.asStateFlow()
+    val requests = DesktopRequests()
+    val route get() = requests.route
+    val account get() = accounts.account.value
+    val isDesktop get() = current.value.isDesktop
+    private lateinit var startup: SteamStartupStatus
+
+    fun start(mode: SteamDesktopSession.Mode) {
+        requests.start(mode)
+        resetStartup(mode.runsGame())
+        setControls(false, false, route.client != null)
+        preparingRuntime()
+    }
+
+    fun request(mode: SteamDesktopSession.Mode, gameRunning: Boolean) {
+        showPage(SteamPage.Desktop)
+        if (!gameRunning) resetStartup(mode.runsGame())
+        requests.request(mode)
+    }
+
+    private fun resetStartup(play: Boolean) {
+        if (::startup.isInitialized) startup.hide()
+        startup = SteamStartupStatus(text, history, viewModelScope, ::setStatus, play)
+    }
+
+    fun showPage(page: SteamPage) = current.update { it.copy(page = page, menu = null) }
+    fun showMenu(menu: DesktopMenu?) = current.update { it.copy(menu = menu) }
+    fun setFps(fps: Int?) = current.update { it.copy(fps = fps) }
+    private fun setStatus(status: SteamStatusCard?) = current.update { it.copy(status = status) }
+    fun setControls(game: Boolean, keyboard: Boolean, back: Boolean) = current.update {
+        it.copy(gameVisible = game, keyboardEnabled = keyboard, backVisible = back)
+    }
+
+    fun preparingRuntime(percent: Int? = null) {
+        if (percent == null) startup.show(SteamStartupStatus.Stage.RUNTIME, R.string.steam_desktop_starting)
+        else startup.show(SteamStartupStatus.Stage.RUNTIME, text.getString(R.string.steam_desktop_preparing, percent), percent)
+    }
+
+    fun staging() = startup.showMessage(R.string.steam_existing_files_preparing)
+    fun startingSteam() = startup.show(SteamStartupStatus.Stage.STEAM, R.string.steam_desktop_starting)
+    fun failed() = startup.showMessage(R.string.steam_desktop_start_failed, waiting = false)
+    fun gameShown() = startup.gameShown()
+    fun preparingArchive(archive: String) {
+        if (route.gameRequested && route.client == null) startup.show(
+            SteamStartupStatus.Stage.ARCHIVE, text.getString(R.string.steam_preprocessing_archive, archive), -1
+        )
+    }
+
+    fun retryLicense() = accounts.retryLicense()
+
+    override fun onCleared() {
+        if (::startup.isInitialized) startup.hide()
+    }
+
+    fun showInstallStatus(status: SteamInstallProgress.Status) {
+        when (status.phase) {
+            SteamInstallProgress.Phase.VERIFYING ->
+                startup.show(SteamStartupStatus.Stage.VERIFY_INSTALL, R.string.steam_install_verifying)
+            SteamInstallProgress.Phase.DOWNLOADING -> {
+                if (status.percent >= 0) {
+                    startup.show(SteamStartupStatus.Stage.DOWNLOAD_GAME,
+                        text.getString(R.string.steam_downloading, status.percent), status.percent)
+                } else {
+                    startup.show(SteamStartupStatus.Stage.DOWNLOAD_GAME, R.string.steam_desktop_download_game)
+                }
+            }
+            SteamInstallProgress.Phase.STAGING -> {
+                val title = if (status.percent >= 0) text.getString(R.string.steam_install_writing_percent, status.percent)
+                else text.getString(R.string.steam_install_writing)
+                startup.show(SteamStartupStatus.Stage.STAGE_INSTALL, title, status.percent, estimate = false)
+            }
+            SteamInstallProgress.Phase.FINISHING ->
+                startup.show(SteamStartupStatus.Stage.FINISH_INSTALL, R.string.steam_install_finishing)
+            SteamInstallProgress.Phase.SYNCING_SAVES ->
+                startup.show(SteamStartupStatus.Stage.SYNC_SAVES, R.string.steam_install_syncing_saves)
+            SteamInstallProgress.Phase.PREPARING ->
+                startup.show(SteamStartupStatus.Stage.STAGE_INSTALL, R.string.steam_install_preparing)
+        }
+    }
+
+    fun present(visible: Boolean, startingGame: Boolean, phase: String) {
+        if (startingGame || phase == "workshop" || phase == "account" || phase == "install" || phase == "install-confirm") {
+            startup.complete(SteamStartupStatus.Stage.STEAM)
+        }
+        if (visible && startingGame) startup.complete(SteamStartupStatus.Stage.GAME)
+        setControls(visible && startingGame, visible, route.client != null)
+        when {
+            visible || phase == "idle" -> startup.hide()
+            phase == "game-exiting" -> startup.showMessage(R.string.steam_desktop_game_exiting)
+            phase == "account" -> startup.showMessage(R.string.steam_account_opening)
+            phase == "workshop" -> startup.showMessage(R.string.steam_workshop_opening)
+            phase == "shutdown" -> startup.showMessage(R.string.steam_desktop_shutting_down)
+            phase == "retrying" -> startup.showMessage(R.string.steam_desktop_retrying)
+            phase == "license-checking" -> startup.showMessage(R.string.steam_account_verifying)
+            phase == "account-rejected" || phase == "license-failed" -> {
+                startup.hide()
+                val rejected = phase == "account-rejected"
+                setStatus(SteamStatusCard(
+                    text.getString(if (rejected) R.string.steam_account_rejected else R.string.steam_account_verify_failed),
+                    detail = text.getString(if (rejected) R.string.steam_account_rejected_detail else R.string.steam_account_verify_failed_detail),
+                    waiting = false,
+                    actionLabel = text.getString(if (rejected) R.string.steam_account_switch else R.string.steam_account_retry),
+                    action = if (rejected) StatusAction.SwitchAccount else StatusAction.RetryLicense,
+                    secondaryActionLabel = if (rejected) text.getString(R.string.steam_account_retry) else null,
+                    secondaryAction = if (rejected) StatusAction.RetryLicense else null,
+                ))
+            }
+            phase == "account-required" -> {
+                startup.hide()
+                setStatus(SteamStatusCard(
+                    text.getString(R.string.steam_account_required),
+                    detail = text.getString(if (route.client == SteamClientPage.WORKSHOP)
+                        R.string.steam_account_workshop_required else R.string.steam_account_install_required), waiting = false,
+                    actionLabel = text.getString(R.string.steam_account_open), action = StatusAction.OpenAccount,
+                ))
+            }
+            phase == "game-failed" -> startup.showMessage(R.string.steam_desktop_game_failed, waiting = false)
+            startingGame -> startup.show(SteamStartupStatus.Stage.GAME, R.string.steam_desktop_game_starting)
+            phase == "install" || phase == "install-confirm" ->
+                startup.show(SteamStartupStatus.Stage.STAGE_INSTALL, R.string.steam_install_preparing)
+            phase == "preparing" -> startup.show(SteamStartupStatus.Stage.PREPARE_GAME, R.string.steam_preparing_game)
+            phase == "extracting" -> startup.show(SteamStartupStatus.Stage.EXTRACT, R.string.steam_desktop_extracting)
+            phase.startsWith("update:") -> {
+                val percent = phase.removePrefix("update:").toIntOrNull()?.coerceIn(0, 100) ?: return
+                startup.show(SteamStartupStatus.Stage.UPDATE,
+                    text.getString(R.string.steam_desktop_updating, percent.toString()), percent)
+            }
+            else -> startup.show(SteamStartupStatus.Stage.STEAM, R.string.steam_desktop_starting)
+        }
+    }
+}

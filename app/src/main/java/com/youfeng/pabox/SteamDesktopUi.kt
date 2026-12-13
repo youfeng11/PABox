@@ -1,12 +1,16 @@
 package com.youfeng.pabox
 
-import android.content.Context
 import android.view.KeyEvent
 import android.view.View
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,17 +35,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
@@ -57,137 +56,116 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.navigation3.runtime.NavEntry
-import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.ui.NavDisplay
-import java.util.function.IntConsumer
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-data class SteamStatusCard(
+internal data class SteamStatusCard(
     val title: String,
     val detail: String? = null,
     val hint: String? = null,
     val progress: Float? = null,
     val waiting: Boolean = true,
     val actionLabel: String? = null,
-    val onAction: (() -> Unit)? = null,
+    val action: StatusAction? = null,
     val secondaryActionLabel: String? = null,
-    val onSecondaryAction: (() -> Unit)? = null,
+    val secondaryAction: StatusAction? = null,
 )
 
-internal enum class SteamPage : NavKey { Desktop, Controls, Gamepad }
-
-/** Keeps Compose chrome separate from the native Steam and game frame surfaces. */
+/** The X11 surface and the key callback live only as long as this view. */
 internal class SteamDesktopUi {
-    private data class Options(
-        val title: String,
-        val labels: List<String>,
-        val selected: Int?,
-        val sections: Map<Int, String>,
-        val action: IntConsumer,
-    )
-
-    private var startupStatus by mutableStateOf<SteamStatusCard?>(null)
-    private var gameVisible by mutableStateOf(false)
-    private var keyboardEnabled by mutableStateOf(false)
-    private var backVisible by mutableStateOf(false)
-    private var displayedFps by mutableStateOf<Int?>(null)
-    private var options by mutableStateOf<Options?>(null)
-    private val backStack = mutableStateListOf(SteamPage.Desktop)
     private var mapperKeyHandler: ((KeyEvent) -> Boolean)? = null
+    fun handleToolKey(event: KeyEvent): Boolean = mapperKeyHandler?.invoke(event) == true
 
-    val page: SteamPage get() = backStack.last()
-    val isDesktop: Boolean get() = page == SteamPage.Desktop
-
-    fun showPage(destination: SteamPage) {
-        if (page == destination) return
-        if (!isDesktop) backStack.removeAt(backStack.lastIndex)
-        options = null
-        if (destination != SteamPage.Desktop) backStack.add(destination)
-    }
-
-    fun handleToolKey(event: KeyEvent): Boolean =
-        page == SteamPage.Gamepad && mapperKeyHandler?.invoke(event) == true
-
-    fun setStatus(value: SteamStatusCard?) { startupStatus = value }
-    fun setFps(value: Int?) { displayedFps = value }
-
-    fun setControls(gameVisible: Boolean, keyboardEnabled: Boolean, backVisible: Boolean) {
-        this.gameVisible = gameVisible
-        this.keyboardEnabled = keyboardEnabled
-        this.backVisible = backVisible
-    }
-
-    fun showOptions(
-        title: String, labels: Array<String>, selected: Int,
-        sections: Map<Int, String> = emptyMap(), action: IntConsumer,
-    ) {
-        options = Options(title, labels.toList(), selected.takeIf { it >= 0 }, sections, action)
-    }
-
-    fun create(
-        context: Context, screen: View, keyboard: Runnable, settings: Runnable, back: Runnable,
-        preferences: InstanceSettings,
+    @Composable
+    fun Content(
+        screen: View, keyboard: Runnable, settings: Runnable, back: Runnable,
+        desktop: SteamDesktopViewModel,
+        preferences: SettingsViewModel,
+        mapper: GamepadViewModel, editor: ControlsEditorViewModel,
+        onStatusAction: (StatusAction) -> Unit,
+        onMenuAction: (ControlAction) -> Unit,
         onToolBack: () -> Unit,
         onControlsSaved: () -> Unit,
-    ): ComposeView =
-        ComposeView(context).apply {
-            setContent {
-                PABoxTheme {
-                    var settingsPosition by remember { mutableStateOf(preferences.getSettingsButtonPosition()) }
-                    var fpsPosition by remember { mutableStateOf(preferences.getFpsPosition()) }
-                    Box(Modifier.fillMaxSize()) {
-                        // Keep the render surface attached while navigating through the tools.
-                        DesktopScreen(
-                            startupStatus.takeIf { isDesktop },
-                            gameVisible && isDesktop, keyboardEnabled && isDesktop, backVisible && isDesktop,
-                            keyboard::run, settings::run, back::run,
-                            settingsPosition = settingsPosition,
-                            onSettingsMoved = {
-                                settingsPosition = it
-                                preferences.setSettingsButtonPosition(it)
-                            },
-                            fps = displayedFps,
-                            fpsPosition = fpsPosition,
-                            onFpsMoved = {
-                                fpsPosition = it
-                                preferences.setFpsPosition(it)
-                            },
-                        ) {
-                            AndroidView(factory = { screen }, modifier = Modifier.fillMaxSize())
-                        }
-                        NavDisplay(
-                            backStack = backStack,
-                            onBack = onToolBack,
-                            modifier = Modifier.fillMaxSize(),
-                            transitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
-                            popTransitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
-                            predictivePopTransitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
-                            entryProvider = { route ->
-                                NavEntry(route) {
-                                    when (route) {
-                                        SteamPage.Desktop -> Unit
-                                        SteamPage.Controls -> ControlsEditorRoute(onToolBack, onControlsSaved)
-                                        SteamPage.Gamepad -> GamepadMapperRoute(onToolBack) { mapperKeyHandler = it }
-                                    }
-                                }
-                            },
-                        )
-                        if (isDesktop) options?.let { shown ->
-                            key(shown.title) {
-                                OptionDialog(
-                                    shown.title, shown.labels, { options = null },
-                                    onSelect = { index ->
-                                        options = null
-                                        shown.action.accept(index)
-                                    },
-                                    selected = shown.selected,
-                                    sections = shown.sections,
-                                )
-                            }
+    ) {
+        val ui by desktop.state.collectAsStateWithLifecycle()
+        val values by preferences.state.collectAsStateWithLifecycle()
+        val editorSettings by rememberUpdatedState(values)
+        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout.union(WindowInsets.ime))) {
+            // Keep the render surface attached while navigating through the tools.
+            DesktopScreen(
+                ui.status.takeIf { ui.isDesktop },
+                ui.gameVisible && ui.isDesktop, ui.keyboardEnabled && ui.isDesktop, ui.backVisible && ui.isDesktop,
+                keyboard::run, settings::run, back::run,
+                settingsPosition = values.settingsPosition,
+                onSettingsMoved = preferences::moveSettings,
+                fps = ui.fps, fpsPosition = values.fpsPosition,
+                onFpsMoved = preferences::moveFps,
+                onStatusAction = onStatusAction,
+            ) {
+                AndroidView(factory = { screen }, modifier = Modifier.fillMaxSize())
+            }
+            NavDisplay(
+                backStack = ui.pages,
+                onBack = onToolBack,
+                modifier = Modifier.fillMaxSize(),
+                transitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
+                popTransitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
+                predictivePopTransitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
+                entryProvider = { route ->
+                    NavEntry(route) {
+                        when (route) {
+                            SteamPage.Desktop -> Unit
+                            SteamPage.Controls -> ControlsEditorRoute(
+                                editor, editorSettings.editorPosition, preferences::moveEditor,
+                                editorSettings.editorScale, onToolBack, onControlsSaved,
+                            )
+                            SteamPage.Gamepad -> GamepadMapperRoute(mapper, onToolBack) { mapperKeyHandler = it }
                         }
                     }
-                }
+                },
+            )
+            if (ui.isDesktop) ui.menu?.let { menu ->
+                DesktopOptions(menu, values, desktop::showMenu, preferences::applyChange, onMenuAction)
             }
         }
+    }
+}
+
+internal enum class ControlAction { ToggleControls, Edit, Gamepad, Keyboard, TogglePan, Quality, ToggleFps, FrameRate }
+
+@Composable
+private fun DesktopOptions(
+    menu: DesktopMenu, values: GameSettings, showMenu: (DesktopMenu?) -> Unit,
+    change: (SettingChange) -> Unit, onAction: (ControlAction) -> Unit,
+) {
+    val dismiss = { showMenu(null) }
+    when (menu) {
+        DesktopMenu.Controls -> {
+            val actions = ControlAction.entries.filter { it != ControlAction.TogglePan || !values.touchAdaptation }
+            val labels = actions.map {
+                when (it) {
+                    ControlAction.ToggleControls -> stringResource(R.string.steam_toggle_controls)
+                    ControlAction.Edit -> stringResource(R.string.steam_edit_controls)
+                    ControlAction.Gamepad -> stringResource(R.string.gamepad_mapper_title)
+                    ControlAction.Keyboard -> stringResource(R.string.steam_desktop_keyboard)
+                    ControlAction.TogglePan -> stringResource(if (values.dragPan) R.string.steam_drag_to_build else R.string.steam_drag_to_pan)
+                    ControlAction.Quality -> stringResource(R.string.steam_render_quality)
+                    ControlAction.ToggleFps -> stringResource(if (values.showFps) R.string.steam_hide_fps else R.string.steam_show_fps)
+                    ControlAction.FrameRate -> stringResource(R.string.steam_max_fps_value, values.frameRate.fps)
+                }
+            }
+            OptionDialog(
+                stringResource(R.string.steam_game_controls), labels, dismiss,
+                onSelect = { dismiss(); onAction(actions[it]) },
+                sections = mapOf(
+                    0 to stringResource(R.string.steam_settings_input),
+                    actions.indexOf(ControlAction.Quality) to stringResource(R.string.steam_settings_display),
+                ),
+            )
+        }
+        DesktopMenu.Quality -> DisplayPickerDialog(DisplayPicker.Quality, values, dismiss, change)
+        DesktopMenu.FrameRate -> DisplayPickerDialog(DisplayPicker.FrameRate, values, dismiss, change)
+    }
 }
 
 @Composable
@@ -204,13 +182,14 @@ internal fun DesktopScreen(
     fps: Int? = null,
     fpsPosition: Offset? = null,
     onFpsMoved: (Offset) -> Unit = {},
+    onStatusAction: (StatusAction) -> Unit = {},
     screen: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     Box(Modifier.fillMaxSize().background(colorResource(R.color.pabox_desktop_background))) {
         screen()
         if (status != null) {
-            StartupCard(status, Modifier.align(Alignment.Center).padding(18.dp))
+            StartupCard(status, onStatusAction, Modifier.align(Alignment.Center).padding(18.dp))
         }
         if (gameVisible) {
             fps?.let { MovableFps(it, fpsPosition, onFpsMoved) }
@@ -274,7 +253,7 @@ private fun MovableFps(fps: Int, position: Offset?, onMoved: (Offset) -> Unit) {
 }
 
 @Composable
-private fun StartupCard(status: SteamStatusCard, modifier: Modifier) {
+private fun StartupCard(status: SteamStatusCard, onStatusAction: (StatusAction) -> Unit, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier.widthIn(max = 384.dp).fillMaxWidth(),
@@ -288,11 +267,11 @@ private fun StartupCard(status: SteamStatusCard, modifier: Modifier) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Surface(
                     shape = MaterialTheme.shapes.small,
-                    color = if (status.waiting || status.onAction != null) colors.primaryContainer else colors.errorContainer,
-                    contentColor = if (status.waiting || status.onAction != null) colors.onPrimaryContainer else colors.onErrorContainer,
+                    color = if (status.waiting || status.action != null) colors.primaryContainer else colors.errorContainer,
+                    contentColor = if (status.waiting || status.action != null) colors.onPrimaryContainer else colors.onErrorContainer,
                 ) {
                     Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
-                        if (status.waiting || status.onAction != null) Icon(painterResource(R.drawable.ic_steam), null, Modifier.size(24.dp))
+                        if (status.waiting || status.action != null) Icon(painterResource(R.drawable.ic_steam), null, Modifier.size(24.dp))
                         else Icon(Icons.Filled.Warning, null, Modifier.size(23.dp))
                     }
                 }
@@ -315,13 +294,13 @@ private fun StartupCard(status: SteamStatusCard, modifier: Modifier) {
             status.hint?.let {
                 Text(it, color = colors.primary, style = MaterialTheme.typography.bodyMedium)
             }
-            val action = status.onAction
+            val action = status.action
             if (action != null && status.actionLabel != null) {
-                FilledTonalButton(action) { Text(status.actionLabel) }
+                FilledTonalButton({ onStatusAction(action) }) { Text(status.actionLabel) }
             }
-            val secondary = status.onSecondaryAction
+            val secondary = status.secondaryAction
             if (secondary != null && status.secondaryActionLabel != null) {
-                FilledTonalButton(secondary) { Text(status.secondaryActionLabel) }
+                FilledTonalButton({ onStatusAction(secondary) }) { Text(status.secondaryActionLabel) }
             }
         }
     }

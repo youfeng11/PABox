@@ -31,7 +31,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,21 +41,18 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
-private enum class DisplayPicker { Quality, FrameRate }
+internal enum class DisplayPicker { Quality, FrameRate }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LauncherSettingsScreen(
-    settings: InstanceSettings,
+    settings: GameSettings,
     onBack: () -> Unit,
     accountState: SteamAccountState = SteamAccountState.STOPPED,
-    onAccount: () -> Unit = {},
+    onAccount: () -> Unit,
+    onChange: (SettingChange) -> Unit,
 ) {
-    val context = LocalContext.current
-    var quality by remember(settings) { mutableStateOf(RenderQuality.from(settings)) }
-    var frameRate by remember(settings) { mutableStateOf(settings.getFrameRateLimit()) }
-    var showFps by remember(settings) { mutableStateOf(settings.isFpsVisible()) }
-    var touchAdaptation by remember(settings) { mutableStateOf(settings.usesTouchAdaptation()) }
+    val (quality, frameRate, showFps, touchAdaptation) = settings
     var picker by rememberSaveable { mutableStateOf<DisplayPicker?>(null) }
     val colors = MaterialTheme.colorScheme
 
@@ -102,8 +98,7 @@ internal fun LauncherSettingsScreen(
                         ) { picker = DisplayPicker.FrameRate }
                         HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                         SwitchSetting(stringResource(R.string.steam_show_fps), showFps) {
-                            settings.setFpsVisible(it)
-                            showFps = it
+                            onChange(SettingChange.FpsVisible(it))
                         }
                         HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                         SwitchSetting(
@@ -111,8 +106,7 @@ internal fun LauncherSettingsScreen(
                             touchAdaptation,
                             stringResource(R.string.launcher_touch_adaptation_summary),
                         ) {
-                            settings.setTouchAdaptation(it)
-                            touchAdaptation = it
+                            onChange(SettingChange.TouchAdaptation(it))
                         }
                     }
                 }
@@ -120,32 +114,39 @@ internal fun LauncherSettingsScreen(
         }
     }
 
+    DisplayPickerDialog(picker, settings, { picker = null }, onChange)
+}
+
+@Composable
+internal fun DisplayPickerDialog(
+    picker: DisplayPicker?, settings: GameSettings, dismiss: () -> Unit, onChange: (SettingChange) -> Unit,
+) {
+    val context = LocalContext.current
+    val (quality, frameRate) = settings
     when (picker) {
         DisplayPicker.Quality -> OptionDialog(
             title = stringResource(R.string.steam_render_quality),
             options = RenderQuality.entries.map { stringResource(it.label) },
-            onDismiss = { picker = null },
+            onDismiss = dismiss,
             selected = quality.ordinal,
             onSelect = { index ->
                 val chosen = RenderQuality.entries[index]
                 if (quality != chosen) {
-                    settings.setRenderScalePercent(chosen.preferenceValue)
-                    quality = chosen
+                    onChange(SettingChange.Quality(chosen))
                     Toast.makeText(context, R.string.steam_render_restart, Toast.LENGTH_SHORT).show()
                 }
-                picker = null
+                dismiss()
             },
         )
 
         DisplayPicker.FrameRate -> OptionDialog(
             title = stringResource(R.string.steam_max_fps),
             options = FrameRateLimit.entries.map { stringResource(R.string.steam_fps_value, it.fps) },
-            onDismiss = { picker = null },
+            onDismiss = dismiss,
             selected = frameRate.ordinal,
             onSelect = { index ->
-                frameRate = FrameRateLimit.entries[index]
-                settings.setFrameRateLimit(frameRate)
-                picker = null
+                onChange(SettingChange.FrameRate(FrameRateLimit.entries[index]))
+                dismiss()
             },
         )
 

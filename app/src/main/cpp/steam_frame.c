@@ -26,7 +26,7 @@ static void copy_pixels(uint32_t width, uint32_t height, size_t stride, const ui
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_youfeng_pabox_SteamDesktopActivity_copyX11Frame(JNIEnv *env, jclass type,
+Java_com_youfeng_pabox_SteamDesktopHost_copyX11Frame(JNIEnv *env, jclass type,
                                                    jobject bitmap, jbyteArray image) {
     (void) type;
     AndroidBitmapInfo info;
@@ -53,7 +53,7 @@ Java_com_youfeng_pabox_SteamDesktopActivity_copyX11Frame(JNIEnv *env, jclass typ
 }
 
 JNIEXPORT jint JNICALL
-Java_com_youfeng_pabox_SteamDesktopActivity_copyMappedX11Frame(JNIEnv *env, jclass type, jobject bitmap,
+Java_com_youfeng_pabox_SteamDesktopHost_copyMappedX11Frame(JNIEnv *env, jclass type, jobject bitmap,
                                                          jobject image, jobject snapshot,
                                                          jboolean has_previous_frame) {
     (void) type;
@@ -83,7 +83,7 @@ Java_com_youfeng_pabox_SteamDesktopActivity_copyMappedX11Frame(JNIEnv *env, jcla
 }
 
 JNIEXPORT jint JNICALL
-Java_com_youfeng_pabox_SteamDesktopActivity_presentMappedX11Frame(JNIEnv *env, jclass type, jobject surface,
+Java_com_youfeng_pabox_SteamDesktopHost_presentMappedX11Frame(JNIEnv *env, jclass type, jobject surface,
                                                                jobject image, jobject snapshot, jint width,
                                                                jint height, jboolean has_previous_frame) {
     (void) type;

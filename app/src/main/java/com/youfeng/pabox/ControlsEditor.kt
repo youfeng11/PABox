@@ -1,7 +1,8 @@
 package com.youfeng.pabox
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -78,53 +79,34 @@ import com.youfeng.pabox.input.ControlElementDescription
 import com.youfeng.pabox.input.InputControlsView
 import com.youfeng.pabox.input.MouseStickElement
 import com.youfeng.pabox.input.WasdStickElement
-import java.io.File
-import java.io.IOException
 import kotlin.math.roundToInt
 
 @Composable
-internal fun ControlsEditorRoute(onBack: () -> Unit, onControlsSaved: () -> Unit) {
+internal fun ControlsEditorRoute(
+    model: ControlsEditorViewModel, menuPosition: Offset?, onMenuMoved: (Offset) -> Unit,
+    renderScale: Float, onBack: () -> Unit, onControlsSaved: () -> Unit,
+) {
     val context = LocalContext.current
-    val instance = SteamGameInstallation.DIRECTORY
-    val settings = remember { InstanceSettings(instance) }
-    val backgroundFile = remember(context) { File(context.filesDir, "editor_bg.png") }
-    var referenceImage by remember(backgroundFile) { mutableStateOf(BitmapFactory.decodeFile(backgroundFile.path)) }
-    var menuPosition by remember { mutableStateOf(settings.getEditorMenuPosition()) }
+    val referenceImage by model.background.collectAsStateWithLifecycle()
+    LaunchedEffect(model) { model.load() }
     var selected by remember { mutableStateOf<ControlElement?>(null) }
     var controls by remember { mutableStateOf<InputControlsView?>(null) }
     val pickBackground = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) {
-            val image = try {
-                context.contentResolver.openInputStream(uri)?.use(BitmapFactory::decodeStream)
-            } catch (_: IOException) {
-                null
-            }
-            if (image != null) {
-                try {
-                    backgroundFile.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                    referenceImage = image
-                } catch (_: IOException) {
-                    // Keep the current background if the new image cannot be stored.
-                }
-            }
-        }
+        uri?.let(model::importImage)
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { controls?.saveToPrefs() }
 
     ControlsEditorScreen(
         menuPosition = menuPosition,
-        onMenuMoved = {
-            menuPosition = it
-            settings.setEditorMenuPosition(it)
-        },
+        onMenuMoved = onMenuMoved,
         background = referenceImage,
         selected = selected,
         controlsLayer = {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { viewContext ->
-                    InputControlsView(viewContext, settings.getEffectiveRenderScale(0, 0), instance).also {
+                    InputControlsView(viewContext, renderScale, SteamGameInstallation.DIRECTORY).also {
                         controls = it
                         it.setEditMode(true) { element -> selected = element }
                     }
@@ -151,10 +133,7 @@ internal fun ControlsEditorRoute(onBack: () -> Unit, onControlsSaved: () -> Unit
             selected = null
         },
         onBackground = { pickBackground.launch("image/*") },
-        onClear = {
-            backgroundFile.delete()
-            referenceImage = null
-        },
+        onClear = model::clear,
         onDone = onBack,
         onDelete = {
             controls?.removeSelected()

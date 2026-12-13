@@ -9,6 +9,8 @@ import java.io.PrintWriter
 import java.util.Date
 
 class PABoxApplication : Application() {
+    internal val container by lazy { AppContainer(this) }
+
     override fun onCreate() {
         super.onCreate()
         installCrashLogger()

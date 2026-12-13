@@ -4,13 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.AtomicFile
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
-import androidx.compose.runtime.produceState
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -100,14 +93,5 @@ internal object SteamCoverArtwork {
         } catch (_: IOException) {
             cache.failWrite(stream)
         }
-    }
-}
-
-@Composable
-internal fun rememberSteamCover(): State<ImageBitmap?> {
-    val context = LocalContext.current.applicationContext
-    val language = LocalConfiguration.current.locales[0].language
-    return produceState(null, context, language) {
-        value = SteamCoverArtwork.load(context, language)?.asImageBitmap()
     }
 }

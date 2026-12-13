@@ -65,6 +65,27 @@ class ComposeScreensTest {
     }
 
     @Test
+    fun unchangedNavigationEntryReflectsAccountAndSettingsChanges() {
+        var ui by mutableStateOf(LauncherUiState(installed = true))
+        var settings by mutableStateOf(GameSettings())
+        compose.setContent {
+            PABoxTheme { LauncherContent(ui, settings, {}, {}, {}, {}, {}) }
+        }
+        compose.onNodeWithText(label(R.string.steam_account_title)).assertExists()
+        compose.runOnIdle { ui = ui.copy(account = SteamAccountState.READY) }
+        compose.onNodeWithText(label(R.string.steam_account_title)).assertDoesNotExist()
+        compose.onNodeWithText(label(R.string.steam_workshop_web)).assertExists()
+        compose.runOnIdle { ui = ui.copy(page = LauncherPage.Settings) }
+        compose.onNodeWithText(label(R.string.steam_account_ready)).assertExists()
+        compose.runOnIdle {
+            settings = settings.copy(quality = RenderQuality.SMOOTH)
+            ui = ui.copy(account = SteamAccountState.REJECTED)
+        }
+        compose.onNodeWithText(label(R.string.steam_account_rejected)).assertExists()
+        compose.onNodeWithText(label(R.string.steam_render_smooth)).assertExists()
+    }
+
+    @Test
     fun mapperWizardHidesStartAndKeepsResetAndBackAvailable() {
         var active by mutableStateOf(false)
         var action = ""

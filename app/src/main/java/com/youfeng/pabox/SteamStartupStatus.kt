@@ -1,17 +1,17 @@
 package com.youfeng.pabox
 
-import android.content.Context
-import android.os.Handler
-import android.os.Looper
-import android.os.SystemClock
-import android.text.format.DateUtils
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
-import java.util.function.Consumer
 
 /** Updates the startup estimate only while the waiting screen is visible. */
-class SteamStartupStatus(
-    private val context: Context,
-    private val display: Consumer<SteamStatusCard?>,
+internal class SteamStartupStatus(
+    private val text: StartupText,
+    private val history: StartupHistory,
+    private val scope: CoroutineScope,
+    private val display: (SteamStatusCard?) -> Unit,
     launchingGame: Boolean
 ) {
     enum class Stage {
@@ -21,83 +21,66 @@ class SteamStartupStatus(
         fun hasHistory(): Boolean = this == STEAM || this == GAME
     }
 
-    private val handler = Handler(Looper.getMainLooper())
-    private val phaseTimes = context.getSharedPreferences("steam_startup_times", Context.MODE_PRIVATE)
     private val progress = SteamProgressEstimate()
-    private val update = Runnable(::render)
+    private var ticker: Job? = null
     private var stage: Stage? = null
     private var message = ""
     private var displayedProgress: Float? = null
     private var startedAt = 0L
     private var typicalDuration = 0L
     private var recorded = false
-    private var showFirstLaunchHint: Boolean
-
-    init {
-        if (launchingGame && !phaseTimes.contains(GAME_SHOWN)) {
-            val previouslyStarted = phaseTimes.getLong("GAME_latest", 0) > 0
-            phaseTimes.edit().putBoolean(GAME_SHOWN, previouslyStarted).apply()
-        }
-        showFirstLaunchHint = launchingGame && !phaseTimes.getBoolean(GAME_SHOWN, false)
-    }
+    private var showFirstLaunchHint = launchingGame && history.firstLaunch()
 
     fun gameShown() {
         if (!showFirstLaunchHint) return
         showFirstLaunchHint = false
-        phaseTimes.edit().putBoolean(GAME_SHOWN, true).apply()
+        history.markShown()
     }
 
     fun show(next: Stage, title: String, percent: Int, estimate: Boolean = true) {
-        val now = SystemClock.elapsedRealtime()
+        val now = history.now()
         if (stage != next) {
             stage = next
             startedAt = now
             progress.reset()
             recorded = false
-            typicalDuration = if (next.hasHistory()) {
-                SteamProgressEstimate.typicalDuration(
-                    phaseTimes.getLong("${next.name}_latest", 0),
-                    phaseTimes.getLong("${next.name}_previous", 0),
-                    phaseTimes.getLong("${next.name}_earlier", 0)
-                )
-            } else {
-                0L
-            }
+            typicalDuration = if (next.hasHistory()) history.typicalDuration(next.name) else 0L
         }
         message = title
         displayedProgress = percent.takeIf { it >= 0 }?.coerceAtMost(100)?.div(100f)
         if (estimate && percent >= 0) progress.update(percent, now)
         render()
+        if (ticker?.isActive != true) ticker = scope.launch {
+            while (stage != null) {
+                delay(1000)
+                render()
+            }
+        }
     }
 
     fun complete(completed: Stage) {
         if (stage != completed || !completed.hasHistory() || recorded) return
         recorded = true
-        val key = completed.name
-        phaseTimes.edit()
-            .putLong("${key}_earlier", phaseTimes.getLong("${key}_previous", 0))
-            .putLong("${key}_previous", phaseTimes.getLong("${key}_latest", 0))
-            .putLong("${key}_latest", SystemClock.elapsedRealtime() - startedAt)
-            .apply()
+        history.record(completed.name, history.now() - startedAt)
     }
 
-    fun show(next: Stage, title: Int) = show(next, context.getString(title), -1)
+    fun show(next: Stage, title: Int) = show(next, text.getString(title), -1)
 
     fun hide() {
         stage = null
-        handler.removeCallbacks(update)
-        display.accept(null)
+        ticker?.cancel()
+        ticker = null
+        display(null)
     }
 
     fun showMessage(message: Int, waiting: Boolean = true) {
         hide()
-        display.accept(SteamStatusCard(context.getString(message), waiting = waiting))
+        display(SteamStatusCard(text.getString(message), waiting = waiting))
     }
 
     private fun render() {
-        handler.removeCallbacks(update)
         val current = stage ?: return
-        val now = SystemClock.elapsedRealtime()
+        val now = history.now()
         val remainingMillis = if (current.hasHistory()) {
             typicalDuration - (now - startedAt)
         } else {
@@ -107,25 +90,20 @@ class SteamStartupStatus(
             val seconds = TimeUnit.MILLISECONDS.toSeconds(remainingMillis + 999)
             if (seconds >= 60) {
                 val minutes = ((seconds + 59) / 60).toInt()
-                context.resources.getQuantityString(R.plurals.steam_startup_minutes, minutes, minutes)
+                text.quantity(R.plurals.steam_startup_minutes, minutes)
             } else {
                 val approximate = ((seconds + 4) / 5).toInt() * 5
-                context.resources.getQuantityString(R.plurals.steam_startup_seconds, approximate, approximate)
+                text.quantity(R.plurals.steam_startup_seconds, approximate)
             }
         } else {
             val seconds = TimeUnit.MILLISECONDS.toSeconds(now - startedAt)
-            context.getString(R.string.steam_startup_elapsed, DateUtils.formatElapsedTime(seconds))
+            text.getString(R.string.steam_startup_elapsed, text.elapsed(seconds))
         }
-        display.accept(SteamStatusCard(
+        display(SteamStatusCard(
             title = message,
-            detail = "$details\n${context.getString(R.string.steam_wait)}",
-            hint = if (showFirstLaunchHint) context.getString(R.string.steam_first_game_start_hint) else null,
+            detail = "$details\n${text.getString(R.string.steam_wait)}",
+            hint = if (showFirstLaunchHint) text.getString(R.string.steam_first_game_start_hint) else null,
             progress = displayedProgress,
         ))
-        handler.postDelayed(update, 1000)
-    }
-
-    companion object {
-        private const val GAME_SHOWN = "game_shown"
     }
 }

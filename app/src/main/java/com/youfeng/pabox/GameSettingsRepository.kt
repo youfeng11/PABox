@@ -1,0 +1,54 @@
+package com.youfeng.pabox
+
+import androidx.compose.ui.geometry.Offset
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+internal data class GameSettings(
+    val quality: RenderQuality = RenderQuality.BALANCED,
+    val frameRate: FrameRateLimit = FrameRateLimit.DEFAULT,
+    val showFps: Boolean = false,
+    val touchAdaptation: Boolean = true,
+    val dragPan: Boolean = false,
+    val settingsPosition: Offset = Offset(1f, 1f),
+    val fpsPosition: Offset? = null,
+    val editorPosition: Offset? = null,
+    val editorScale: Float = 1f,
+)
+
+/** One store for both activities. Only changed preferences are written. */
+internal class GameSettingsRepository(
+    initial: GameSettings,
+    private val persist: (GameSettings, GameSettings) -> Unit,
+) {
+    private val current = MutableStateFlow(initial)
+    val state = current.asStateFlow()
+
+    @Synchronized
+    fun change(transform: (GameSettings) -> GameSettings) {
+        val previous = current.value
+        val next = transform(previous)
+        if (previous == next) return
+        persist(previous, next)
+        current.value = next
+    }
+
+    companion object {
+        fun from(store: InstanceSettings) = GameSettingsRepository(
+            GameSettings(
+                RenderQuality.from(store), store.getFrameRateLimit(), store.isFpsVisible(),
+                store.usesTouchAdaptation(), store.isDragPan(), store.getSettingsButtonPosition(),
+                store.getFpsPosition(), store.getEditorMenuPosition(), store.getEffectiveRenderScale(0, 0),
+            )
+        ) { old, new ->
+            if (old.quality != new.quality) store.setRenderScalePercent(new.quality.preferenceValue)
+            if (old.frameRate != new.frameRate) store.setFrameRateLimit(new.frameRate)
+            if (old.showFps != new.showFps) store.setFpsVisible(new.showFps)
+            if (old.touchAdaptation != new.touchAdaptation) store.setTouchAdaptation(new.touchAdaptation)
+            if (old.dragPan != new.dragPan) store.setDragPan(new.dragPan)
+            if (old.settingsPosition != new.settingsPosition) store.setSettingsButtonPosition(new.settingsPosition)
+            if (old.fpsPosition != new.fpsPosition) new.fpsPosition?.let(store::setFpsPosition)
+            if (old.editorPosition != new.editorPosition) new.editorPosition?.let(store::setEditorMenuPosition)
+        }
+    }
+}

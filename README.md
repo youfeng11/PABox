@@ -26,6 +26,15 @@ PABox 需要 Android 11 或更高版本，以及 ARM64 设备。Steam 在应用�
 
 PABox 会在启动时为匹配的 Steam Linux 版生成并应用补丁。建造菜单按可用屏幕高度展开，超出显示区域的物品可滚动查看。补丁副本保存在 PABox 的私有缓存中，Steam 安装目录中的原始文件保持原样。
 
+## 应用架构
+
+PABox 采用 [Android 推荐的分层架构](https://developer.android.com/topic/architecture/recommendations)。应用使用单个 `LauncherActivity`，由 Navigation 3 管理首页、设置和 Steam 桌面。桌面内的按键编辑器和手柄配置使用嵌套导航，打开工具时保留渲染表面。
+
+- **界面层**　Compose 从 `StateFlow` 按生命周期收集状态，通过回调提交操作。`LauncherViewModel` 管理页面、安装状态、账号和封面。`SteamDesktopViewModel` 管理启动提示、工具页与游戏界面。按键编辑器和手柄映射各自使用独立的 ViewModel。
+- **数据层**　`AppContainer` 负责组装依赖。首页和游戏内菜单通过 `SettingsViewModel` 共用同一个设置仓库。Steam 进程、启动耗时、游戏安装、封面和输入配置由对应的仓库或数据源管理，保留已有偏好和存档路径。
+- **启动流程**　`DesktopRequests` 根据用户请求、账号许可和运行阶段决定下一步。会话线程在 `SteamSessionRepository` 中接管预启动进程，离开桌面时只暂停显示与输入，退出应用时关闭会话。进程重建后重新检查登录状态，不从保存的页面状态恢复授权。
+- **原生显示**　`SteamDesktopHost` 负责 Android 窗口输入、X11 捕获、音频和 GPU 表面。帧缓冲区和逐帧输入留在原生显示路径，Compose 只接收页面、提示和 FPS 等界面状态。
+
 ## 更新内置运行环境
 
 基础依赖清单位于 `app/src/main/assets/steam-runtime-1.json`。修改清单后，运行 `python tools/steam-graphics/pack-runtime.py` 重新生成 `steam-runtime-base` 和对应版权说明，再构建 APK。需要 Python 3.14，较旧版本可安装 `zstandard`；可用 `--cache <目录>` 复用原始依赖包，`--level` 调整 zstd 压缩级别（默认 19）。基础依赖的压缩分片随项目保存。Steam 初始客户端由 Gradle 的 `prepareSteamClient` 任务按清单中的 URL、大小和 SHA-256 自动下载到 `.gradle/steam-client`，再作为生成资源打包，修改版本清单后会自动刷新。缓存存在时可离线构建；首次构建需要联网。GitHub Actions 同样自动准备并缓存客户端。

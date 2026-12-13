@@ -106,5 +106,16 @@ internal object SteamPrelaunch {
         }, "steam-prelaunch-exit").start()
     }
 
+    fun closeAll(onClosed: () -> Unit) {
+        if (!cancel() && !containerLock.isLocked) {
+            onClosed()
+            return
+        }
+        Thread({
+            containerLock.withLock { drainCancelled() }
+            android.os.Handler(android.os.Looper.getMainLooper()).post { onClosed() }
+        }, "steam-app-exit").start()
+    }
+
     private const val TAG = "SteamPrelaunch"
 }
