@@ -4,6 +4,7 @@ import com.youfeng.pabox.steam.SteamClientPage
 import com.youfeng.pabox.steam.SteamDesktopSession.Mode
 import com.youfeng.pabox.steam.account.SteamAccountState
 import com.youfeng.pabox.steam.account.canUseWorkshop
+import com.youfeng.pabox.steam.account.hasAcceptedAccount
 import com.youfeng.pabox.steam.install.SteamCloudSync
 
 /** Commands are consumed by the session thread once, even if the view is recreated. */
@@ -18,6 +19,7 @@ internal data class DesktopRoute(
     val client: SteamClientPage? = null,
     val gameRequested: Boolean = false,
     val managingAccount: Boolean = false,
+    val returnAfterLogin: Boolean = false,
     val returnToGame: Boolean = false,
     val waiting: String? = null,
 ) {
@@ -57,16 +59,16 @@ internal class DesktopRequests(private val now: () -> Long = System::nanoTime) {
     val awaitingLaunch get() = playPending
 
     @Synchronized
-    fun start(mode: Mode) {
+    fun start(mode: Mode, account: SteamAccountState = SteamAccountState.STOPPED) {
         route = DesktopRoute()
         lastPhase = ""
         pending = null
         playPending = false
-        request(mode)
+        request(mode, account)
     }
 
     @Synchronized
-    fun request(mode: Mode) {
+    fun request(mode: Mode, account: SteamAccountState = SteamAccountState.STOPPED) {
         waitingForAccount = false
         acceptOffline = false
         connectingSince = null
@@ -80,7 +82,12 @@ internal class DesktopRequests(private val now: () -> Long = System::nanoTime) {
         } else {
             playPending = false
             val page = if (mode == Mode.ACCOUNT) SteamClientPage.ACCOUNT else SteamClientPage.WORKSHOP
-            route = DesktopRoute(page, gameRequested = lastPhase == "game")
+            route = DesktopRoute(
+                client = page,
+                gameRequested = lastPhase == "game",
+                managingAccount = page == SteamClientPage.ACCOUNT && account == SteamAccountState.REJECTED,
+                returnAfterLogin = page == SteamClientPage.ACCOUNT && !account.hasAcceptedAccount,
+            )
             pending = DesktopCommand.Open(page)
         }
     }
@@ -96,7 +103,7 @@ internal class DesktopRequests(private val now: () -> Long = System::nanoTime) {
         playPending = false
         waitingForAccount = false
         route = DesktopRoute(
-            client = SteamClientPage.ACCOUNT, managingAccount = true,
+            client = SteamClientPage.ACCOUNT, managingAccount = true, returnAfterLogin = true,
             gameRequested = lastPhase == "game", returnToGame = route.returnToGame,
         )
         pending = DesktopCommand.Open(SteamClientPage.ACCOUNT)
@@ -157,6 +164,16 @@ internal class DesktopRequests(private val now: () -> Long = System::nanoTime) {
             val wasPlaying = route.gameRequested
             route = route.copy(gameRequested = false, returnToGame = false)
             if (wasPlaying && phase == "idle" && route.client == null) return DesktopCommand.ReturnHome
+        }
+        // Close a sign-in request once admission succeeds. An account page opened
+        // while signed in stays available for management until the user signs out.
+        if (route.client == SteamClientPage.ACCOUNT) {
+            if (account == SteamAccountState.SIGNED_OUT && !route.returnAfterLogin) {
+                route = route.copy(returnAfterLogin = true)
+            } else if (route.returnAfterLogin && account.hasAcceptedAccount) {
+                closeClient()
+                return if (route.gameRequested) null else DesktopCommand.ReturnHome
+            }
         }
         val available = idle || phase == "account" || phase == "workshop" || phase == "account-required"
         if (playPending && available) {

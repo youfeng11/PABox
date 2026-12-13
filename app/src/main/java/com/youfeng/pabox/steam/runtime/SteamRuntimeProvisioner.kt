@@ -44,6 +44,8 @@ import javax.net.ssl.X509TrustManager
 
 /** Installs the pinned Linux dependencies and Valve's initial ARM64 client. */
 object SteamRuntimeProvisioner {
+    internal class ClientDownloadFailure(cause: Throwable) : IOException("Steam client download failed", cause)
+
     fun interface Progress {
         fun update(complete: Long, total: Long)
     }
@@ -52,7 +54,6 @@ object SteamRuntimeProvisioner {
     private const val MANIFEST = "steam-runtime-1.json"
     private const val BUNDLED_RUNTIME = "steam-runtime-base"
     private const val BUNDLED_MARKER = ".pabox-bundled-runtime-v1"
-    private const val CLIENT = "profile/Steam/steamrtarm64/"
     private const val DIRECT_GRAPHICS = "steam-worker-v5"
     private const val DEBIAN_POOL = "https://deb.debian.org/debian/pool/"
     private const val USTC_DEBIAN_POOL = "https://mirrors.ustc.edu.cn/debian/pool/"
@@ -100,19 +101,25 @@ object SteamRuntimeProvisioner {
 
     @JvmStatic
     fun isPrepared(root: Path): Boolean =
-        Files.isRegularFile(root.resolve(CLIENT + "steam")) &&
-            Files.isRegularFile(root.resolve(CLIENT + "steamwebhelper.sh")) &&
-            Files.isRegularFile(root.resolve("native-compat/ld-linux-aarch64.so.1")) &&
+        Files.isRegularFile(root.resolve("native-compat/ld-linux-aarch64.so.1")) &&
             Files.isRegularFile(root.resolve("x11-test/usr/bin/Xvfb")) &&
             Files.isRegularFile(root.resolve("qemu-x86_64")) &&
             Files.isRegularFile(root.resolve("ca-certificates.crt"))
 
+    internal fun hasClient(root: Path) = SteamClientInstall.isComplete(root)
+
+    internal fun canPrelaunch(root: Path) =
+        isPrepared(root) && hasClient(root) && SteamClientInstall.autoLoginEnabled(root)
+
     @JvmStatic
     @Synchronized
     @Throws(IOException::class, InterruptedException::class)
-    fun prepare(context: Context, cancelled: BooleanSupplier, progress: Progress): Path {
+    fun prepare(
+        context: Context, cancelled: BooleanSupplier, progress: Progress, withSteam: Boolean,
+    ): Path {
         val target = location(context)
         val existing = isPrepared(target)
+        val installClient = withSteam && !hasClient(target)
         val locales = Files.isRegularFile(target.resolve("native-compat/locale/en_US.utf8/LC_CTYPE")) &&
             Files.isRegularFile(target.resolve("x11-test/usr/share/X11/locale/locale.alias"))
         val translator = Files.isExecutable(target.resolve("box64-linux"))
@@ -128,6 +135,7 @@ object SteamRuntimeProvisioner {
             val packages = mutableListOf<JSONObject>()
             for (i in 0 until allPackages.length()) {
                 val entry = allPackages.getJSONObject(i)
+                if (entry.getString("format") == "valve-zip") continue
                 val requiredPath = entry.optString("requiredPath")
                 if (!existing || (!translator && entry.optBoolean("box64")) ||
                     (requiredPath.isNotEmpty() && !Files.isRegularFile(destination(stage, requiredPath)))
@@ -144,34 +152,44 @@ object SteamRuntimeProvisioner {
                     packages.add(entry)
                 }
             }
-            if (existing && packages.isEmpty()) {
-                shareInstalledLibraries(target, allPackages, manifestKey, cancelled)
-                return target
-            }
-            Files.createDirectories(downloads)
-            Files.createDirectories(stage)
-            val links = manifest.getJSONObject("links")
-            val useDebianMirror = prefersDebianMirror(context)
-            val bundled = installBundledRuntime(context, manifestKey, packages, stage, cancelled)
-            val online = packages.filterNot { it.getString("sha256") in bundled }
-            for (hash in bundled) {
-                removeCachedArchive(downloads.resolve(hash))
-                removeCachedArchive(downloads.resolve("$hash.part"))
-            }
-            // The checkpoint now counts only packages that still need an online download.
-            val installationKey = "$manifestKey-base-v1".takeUnless { existing }
-            val installed = preparePackages(context, online, downloads, stage, useDebianMirror, cancelled, progress, installationKey)
+            if (!existing || packages.isNotEmpty()) {
+                Files.createDirectories(downloads)
+                Files.createDirectories(stage)
+                val links = manifest.getJSONObject("links")
+                val bundled = installBundledRuntime(context, manifestKey, packages, stage, cancelled)
+                val online = packages.filterNot { it.getString("sha256") in bundled }
+                if (!withSteam && online.isNotEmpty()) throw IOException("Incomplete bundled game runtime")
+                for (hash in bundled) {
+                    removeCachedArchive(downloads.resolve(hash))
+                    removeCachedArchive(downloads.resolve("$hash.part"))
+                }
+                // The checkpoint now counts only packages that still need an online download.
+                val installationKey = "$manifestKey-base-v1".takeUnless { existing }
+                val installed = if (online.isEmpty()) emptyList() else preparePackages(
+                    online, downloads, stage, prefersDebianMirror(context), cancelled, progress, installationKey,
+                )
 
-            checkCancelled(cancelled)
-            if (!existing) {
-                for (name in links.keys()) link(stage, name, links.getString(name))
-                writeSystemCertificates(stage.resolve("ca-certificates.crt"))
-                if (!isPrepared(stage)) throw IOException("Incomplete Steam runtime")
-                if (Files.exists(target)) throw IOException("Existing Steam runtime is incomplete")
-                Files.move(stage, target, ATOMIC_MOVE)
-                removeCachedArchive(target.resolve(PACKAGE_CHECKPOINT))
+                checkCancelled(cancelled)
+                if (!existing) {
+                    for (name in links.keys()) link(stage, name, links.getString(name))
+                    writeSystemCertificates(stage.resolve("ca-certificates.crt"))
+                    if (!isPrepared(stage)) throw IOException("Incomplete Steam runtime")
+                    if (Files.exists(target)) throw IOException("Existing Steam runtime is incomplete")
+                    Files.move(stage, target, ATOMIC_MOVE)
+                    removeCachedArchive(target.resolve(PACKAGE_CHECKPOINT))
+                }
+                installed.forEach(::removeCachedArchive)
             }
-            installed.forEach(::removeCachedArchive)
+            // A cancelled client transfer must not leave local play waiting for a download.
+            if (installClient) {
+                val client = (0 until allPackages.length()).map { allPackages.getJSONObject(it) }
+                    .singleOrNull { it.getString("format") == "valve-zip" }
+                    ?: throw IOException("Missing Steam client package")
+                Files.createDirectories(downloads)
+                preparePackages(listOf(client), downloads, target, false, cancelled, progress, null)
+                    .forEach(::removeCachedArchive)
+                if (!hasClient(target)) throw IOException("Incomplete Steam client")
+            }
             shareInstalledLibraries(target, allPackages, manifestKey, cancelled)
             return target
         } catch (error: JSONException) {
@@ -264,7 +282,6 @@ object SteamRuntimeProvisioner {
     }
 
     private fun preparePackages(
-        context: Context,
         packages: List<JSONObject>,
         downloads: Path,
         stage: Path,
@@ -284,7 +301,7 @@ object SteamRuntimeProvisioner {
         val installed = ArrayList<Path>(packages.size)
         val progressLock = Any()
         var complete = packages.take(first).sumOf { it.getLong("size") }
-        if (complete > 0) progress.update(complete, total)
+        progress.update(complete, total)
         val advance = Progress { amount, _ ->
             synchronized(progressLock) {
                 complete += amount
@@ -292,14 +309,13 @@ object SteamRuntimeProvisioner {
             }
         }
         try {
-            // Start the large Steam archive alongside the Debian dependencies.
-            val downloadOrder = (first until packages.size).sortedBy { packages[it].getString("format") != "valve-zip" }
+            val downloadOrder = (first until packages.size).toList()
             var next = 0
             fun scheduleDownload() {
                 if (next >= downloadOrder.size) return
                 val index = downloadOrder[next++]
                 pending[index] = transfers.submit(Callable {
-                    download(context, packages[index], downloads, useDebianMirror, cancelled, advance)
+                    download(packages[index], downloads, useDebianMirror, cancelled, advance)
                 })
             }
             repeat(DOWNLOAD_WORKERS * 2) { scheduleDownload() }
@@ -311,6 +327,7 @@ object SteamRuntimeProvisioner {
                 } catch (error: ExecutionException) {
                     val cause = error.cause
                     if (cause is InterruptedException) throw cause
+                    if (entry.getString("format") == "valve-zip") throw ClientDownloadFailure(cause ?: error)
                     throw IOException("Cannot download Steam runtime component $index", cause)
                 }
                 extract(archive, entry, stage, cancelled)
@@ -331,7 +348,6 @@ object SteamRuntimeProvisioner {
     }
 
     private fun download(
-        context: Context,
         entry: JSONObject,
         cache: Path,
         useDebianMirror: Boolean,
@@ -344,40 +360,6 @@ object SteamRuntimeProvisioner {
         if (Files.isRegularFile(archive) && Files.size(archive) == size && digest(archive) == hash) {
             progress.update(size, 0)
             return archive
-        }
-
-        if (entry.getString("format") == "valve-zip") {
-            val name = "steam-client/$hash.zip.part"
-            val bundled = try {
-                context.assets.open(name)
-            } catch (_: java.io.FileNotFoundException) {
-                null
-            }
-            if (bundled != null) {
-                val temporary = Files.createTempFile(cache, hash, ".part")
-                try {
-                    bundled.use { source ->
-                        Files.newOutputStream(temporary).use { output ->
-                            val bytes = ByteArray(64 * 1024)
-                            while (true) {
-                                checkCancelled(cancelled)
-                                val count = source.read(bytes)
-                                if (count < 0) break
-                                output.write(bytes, 0, count)
-                                progress.update(count.toLong(), size)
-                            }
-                        }
-                    }
-                    if (Files.size(temporary) != size || digest(temporary) != hash) {
-                        throw IOException("Bundled Steam client checksum mismatch")
-                    }
-                    Files.move(temporary, archive, ATOMIC_MOVE, REPLACE_EXISTING)
-                    Log.i(TAG, "Prepared Steam client from APK")
-                    return archive
-                } finally {
-                    Files.deleteIfExists(temporary)
-                }
-            }
         }
 
         var reported = 0L
@@ -704,7 +686,8 @@ object SteamRuntimeProvisioner {
     private fun extract(archive: Path, entry: JSONObject, stage: Path, cancelled: BooleanSupplier) {
         val format = entry.getString("format")
         if (format == "valve-zip") {
-            unzipValve(archive, destination(stage, entry.getString("directory")), cancelled)
+            val clientRoot = destination(stage, entry.getString("directory"))
+            SteamClientInstall.install(stage) { unzipValve(archive, clientRoot, cancelled) }
             return
         }
 

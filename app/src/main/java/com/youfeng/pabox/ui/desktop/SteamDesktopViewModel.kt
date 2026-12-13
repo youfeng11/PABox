@@ -49,7 +49,7 @@ internal class SteamDesktopViewModel(
     private lateinit var startup: SteamStartupStatus
 
     fun start(mode: SteamDesktopSession.Mode) {
-        requests.start(mode)
+        requests.start(mode, account)
         resetStartup(mode.runsGame())
         setControls(false, false, route.client != null)
         preparingRuntime()
@@ -58,7 +58,7 @@ internal class SteamDesktopViewModel(
     fun request(mode: SteamDesktopSession.Mode, gameRunning: Boolean) {
         showPage(SteamPage.Desktop)
         if (!gameRunning) resetStartup(mode.runsGame())
-        requests.request(mode)
+        requests.request(mode, account)
     }
 
     private fun resetStartup(play: Boolean) {
@@ -75,13 +75,21 @@ internal class SteamDesktopViewModel(
     }
 
     fun preparingRuntime(percent: Int? = null) {
-        if (percent == null) startup.show(SteamStartupStatus.Stage.RUNTIME, R.string.steam_desktop_starting)
+        if (percent == null) startup.show(SteamStartupStatus.Stage.RUNTIME,
+            if (route.gameRequested) R.string.steam_preparing_game else R.string.steam_desktop_starting)
         else startup.show(SteamStartupStatus.Stage.RUNTIME, text.getString(R.string.steam_desktop_preparing, percent), percent)
     }
 
     fun staging() = startup.showMessage(R.string.steam_existing_files_preparing)
     fun startingSteam() = startup.show(SteamStartupStatus.Stage.STEAM, R.string.steam_desktop_starting)
-    fun failed() = startup.showMessage(R.string.steam_desktop_start_failed, waiting = false)
+    fun failed(clientDownload: Boolean = false) {
+        val message = when {
+            clientDownload -> R.string.steam_client_download_failed
+            route.gameRequested -> R.string.steam_desktop_game_failed
+            else -> R.string.steam_desktop_start_failed
+        }
+        startup.showMessage(message, waiting = false)
+    }
     fun gameShown() = startup.gameShown()
     fun preparingArchive(archive: String) {
         if (route.gameRequested && route.client == null) startup.show(
@@ -217,7 +225,7 @@ internal class SteamDesktopViewModel(
                 startup.show(SteamStartupStatus.Stage.UPDATE,
                     text.getString(R.string.steam_desktop_updating, percent.toString()), percent)
             }
-            else -> startup.show(SteamStartupStatus.Stage.STEAM, R.string.steam_desktop_starting)
+            else -> preparingRuntime()
         }
     }
 }

@@ -26,7 +26,7 @@ object GamePatches {
                 if (steam) emptyList() else SteamInitializationPatch.edits
         )
 
-    // Verified sessions keep the original Steam SDK initialization and entitlement checks.
+    // Steam sessions use the original SDK initialization. Both modes share the common edits above.
     private val steamBinary = executable(steam = true)
     private val localBinary = executable(steam = false)
 

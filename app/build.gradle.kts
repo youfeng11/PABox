@@ -1,12 +1,6 @@
 import com.android.build.gradle.api.ApkVariantOutput
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-import groovy.json.JsonSlurper
-import java.net.HttpURLConnection
-import java.net.URL
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption.ATOMIC_MOVE
-import java.nio.file.StandardCopyOption.REPLACE_EXISTING
-import java.security.MessageDigest
 import java.util.Properties
 import java.io.StringWriter
 import org.gradle.process.ExecOperations
@@ -30,93 +24,6 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
-}
-
-/** Fetch the pinned Steam seed once and expose it as generated APK assets. */
-abstract class PrepareSteamClient : DefaultTask() {
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.NONE)
-    abstract val runtimeManifest: RegularFileProperty
-
-    @get:OutputDirectory
-    abstract val outputDirectory: DirectoryProperty
-
-    @get:LocalState
-    abstract val archiveCache: DirectoryProperty
-
-    @get:Internal
-    abstract val offline: Property<Boolean>
-
-    private fun digest(file: File): String {
-        val hash = MessageDigest.getInstance("SHA-256")
-        file.inputStream().buffered().use { input ->
-            val buffer = ByteArray(64 * 1024)
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                hash.update(buffer, 0, count)
-            }
-        }
-        return hash.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
-    }
-
-    @TaskAction
-    fun prepare() {
-        val manifest = JsonSlurper().parse(runtimeManifest.get().asFile) as Map<*, *>
-        val client = (manifest["packages"] as List<*>).map { it as Map<*, *> }
-            .single { it["format"] == "valve-zip" }
-        val hash = client["sha256"] as String
-        val size = (client["size"] as Number).toLong()
-        val origin = client["url"] as String
-        val cache = archiveCache.get().asFile.apply { mkdirs() }
-        val archive = File(cache, hash)
-        fun valid(file: File) = file.isFile && file.length() == size && digest(file) == hash
-        if (!valid(archive)) {
-            check(!offline.get()) { "Steam client is not cached; run prepareSteamClient once without --offline" }
-            val base = "https://client-update.steamstatic.com/"
-            require(origin.startsWith(base)) { "Unexpected Steam client source" }
-            val filename = origin.removePrefix(base)
-            val sources = listOf(base, "https://client-update.akamai.steamstatic.com/",
-                "https://client-update.fastly.steamstatic.com/")
-            val partial = File(cache, "$hash.part")
-            var lastFailure: Exception? = null
-            for (source in sources) {
-                try {
-                    logger.lifecycle("Downloading Steam client from ${URL(source).host}")
-                    val connection = URL(source + filename).openConnection() as HttpURLConnection
-                    connection.connectTimeout = 20_000
-                    connection.readTimeout = 30_000
-                    connection.setRequestProperty("Accept-Encoding", "identity")
-                    try {
-                        check(connection.responseCode == 200) { "HTTP ${connection.responseCode}" }
-                        connection.inputStream.use { input -> partial.outputStream().use { input.copyTo(it) } }
-                    } finally {
-                        connection.disconnect()
-                    }
-                    check(valid(partial)) { "Steam client size or SHA-256 mismatch" }
-                    Files.move(partial.toPath(), archive.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
-                    lastFailure = null
-                    break
-                } catch (failure: Exception) {
-                    lastFailure = failure
-                    partial.delete()
-                    logger.warn("Steam client source failed: ${failure.message}")
-                }
-            }
-            if (lastFailure != null) throw GradleException("Cannot prepare the bundled Steam client", lastFailure)
-        }
-        val output = outputDirectory.get().asFile.resolve("steam-client").apply { mkdirs() }
-        archive.copyTo(output.resolve("$hash.zip.part"), overwrite = true)
-        output.listFiles()?.filter { it.name.endsWith(".part") && it.name != "$hash.zip.part" }
-            ?.forEach { it.delete() }
-    }
-}
-
-val steamClient = tasks.register<PrepareSteamClient>("prepareSteamClient") {
-    runtimeManifest.set(layout.projectDirectory.file("src/main/assets/steam-runtime-1.json"))
-    outputDirectory.set(layout.buildDirectory.dir("generated/steamClientAssets"))
-    archiveCache.set(rootProject.layout.projectDirectory.dir(".gradle/steam-client"))
-    offline.set(gradle.startParameter.isOffline)
 }
 
 /** Builds a read-only Steam entitlement probe independently of any game bundle. */
@@ -170,6 +77,9 @@ val steamAccountProbe = tasks.register<BuildSteamAccountProbe>("buildSteamAccoun
 
 /** Optional local Linux depot; no Steam credentials or user profile are packaged. */
 abstract class PrepareSteamGame : DefaultTask() {
+    @get:Input
+    abstract val requiredFiles: ListProperty<String>
+
     @get:InputDirectory
     @get:Optional
     @get:PathSensitive(PathSensitivity.RELATIVE)
@@ -185,7 +95,7 @@ abstract class PrepareSteamGame : DefaultTask() {
         check(output.mkdirs() || output.isDirectory)
         if (!gameDirectory.isPresent) return
         val root = gameDirectory.get().asFile.toPath().toRealPath()
-        val required = listOf("PrisonArchitect.x86_64", "main.dat", "sounds.dat", "collectables.dat", "prisons.dat")
+        val required = requiredFiles.get()
         required.forEach { check(Files.isRegularFile(root.resolve(it)) && Files.size(root.resolve(it)) > 0) { "Missing Linux game file: $it" } }
         val elf = ByteArray(20)
         Files.newInputStream(root.resolve("PrisonArchitect.x86_64")).use { input ->
@@ -194,7 +104,7 @@ abstract class PrepareSteamGame : DefaultTask() {
                 elf[4] == 2.toByte() && elf[5] == 1.toByte() && elf[18] == 62.toByte() && elf[19] == 0.toByte()
             ) { "PrisonArchitect.x86_64 must be a Linux x86-64 ELF" }
         }
-        val roots = required + listOf("PrisonArchitect", "lib64", "Launcher")
+        val roots = required.map { it.substringBefore('/') }.distinct() + "PrisonArchitect"
         val files = roots.filter { Files.exists(root.resolve(it), NOFOLLOW_LINKS) }.flatMap { name ->
             Files.walk(root.resolve(name)).use { paths -> paths.filter { !Files.isDirectory(it, NOFOLLOW_LINKS) }.toList() }
         }.sortedBy { root.relativize(it).toString().replace('\\', '/') }
@@ -245,7 +155,11 @@ abstract class PrepareSteamGame : DefaultTask() {
     }
 }
 
+val gameFiles = providers.fileContents(rootProject.layout.projectDirectory.file("tools/steam-game/required-files.txt"))
+    .asText.get().lineSequence().filter { it.isNotBlank() }.toList()
+
 val steamGame = tasks.register<PrepareSteamGame>("prepareSteamGame") {
+    requiredFiles.set(gameFiles)
     val source = providers.gradleProperty("steamGameDir").orElse(providers.environmentVariable("PABOX_STEAM_GAME_DIR"))
     gameDirectory.set(layout.dir(source.map { rootProject.file(it) }))
     outputDirectory.set(layout.buildDirectory.dir("generated/steamGameAssets"))
@@ -253,7 +167,6 @@ val steamGame = tasks.register<PrepareSteamGame>("prepareSteamGame") {
 
 androidComponents.onVariants { variant ->
     variant.sources.assets?.addGeneratedSourceDirectory(steamAccountProbe, BuildSteamAccountProbe::outputDirectory)
-    variant.sources.assets?.addGeneratedSourceDirectory(steamClient, PrepareSteamClient::outputDirectory)
     variant.sources.assets?.addGeneratedSourceDirectory(steamGame, PrepareSteamGame::outputDirectory)
 }
 
@@ -272,6 +185,7 @@ android {
 
     defaultConfig {
         applicationId = "com.youfeng.pabox"
+        buildConfigField("String", "REQUIRED_GAME_FILES", "\"" + gameFiles.joinToString(",") + "\"")
         minSdk = 30
         targetSdk = 35
         versionCode = 4

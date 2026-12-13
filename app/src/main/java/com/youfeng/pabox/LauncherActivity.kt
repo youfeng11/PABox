@@ -108,12 +108,15 @@ class LauncherActivity : AppCompatActivity() {
         if (destination == null) {
             if (!desktopActive) return
             desktopActive = false
-            host?.pause()
+            if (host?.preparingClient == true) {
+                host?.destroy()
+                host = null
+            } else host?.pause()
             WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.ime())
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             window.attributes = window.attributes.apply { preferredRefreshRate = 0f }
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            launcher.resume(resources.configuration.locales[0].language)
+            launcher.resume()
             return
         }
         desktopActive = true
@@ -123,7 +126,7 @@ class LauncherActivity : AppCompatActivity() {
             preferredRefreshRate = FrameRateLimit.DEFAULT.fps.toFloat()
         }
         val existing = host
-        if (existing == null || existing.failed) {
+        if (existing == null || !existing.canOpen(destination)) {
             existing?.destroy()
             host = SteamDesktopHost(this, desktopModel, settings, dependencies.sessions, mapper, editor, launcher::leaveDesktop).apply {
                 create(destination)
@@ -166,7 +169,7 @@ class LauncherActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (desktopActive) host?.resume()
-        else if (!isFinishing) launcher.resume(resources.configuration.locales[0].language)
+        else if (!isFinishing) launcher.resume()
     }
 
     override fun onPause() {

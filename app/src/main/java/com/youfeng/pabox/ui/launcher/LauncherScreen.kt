@@ -2,7 +2,6 @@ package com.youfeng.pabox.ui.launcher
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateContentSize
@@ -43,13 +42,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -90,23 +86,25 @@ internal fun LauncherContent(
 ) {
     if (ui.closing) {
         DesktopScreen(
-            SteamStatusCard(stringResource(R.string.steam_desktop_shutting_down)),
+            SteamStatusCard(stringResource(R.string.launcher_closing)),
             gameVisible = false, keyboardEnabled = false, backVisible = false,
             onKeyboard = {}, onSettings = {}, onBack = {},
         ) {}
         return
     }
-    if (ui.accountPrompt) {
+    if (ui.accountPrompt || ui.pendingDownload != null) {
+        val download = ui.pendingDownload != null
+        val dismiss = { onAction(LauncherAction.DismissPrompt) }
         AlertDialog(
-            onDismissRequest = { onAction(LauncherAction.DismissPrompt) },
-            title = { Text(stringResource(R.string.steam_account_required)) },
-            text = { Text(stringResource(R.string.steam_account_workshop_required)) },
-            confirmButton = { TextButton({ onAction(LauncherAction.Account) }) {
-                Text(stringResource(R.string.steam_account_open))
-            } },
-            dismissButton = { TextButton({ onAction(LauncherAction.DismissPrompt) }) {
-                Text(stringResource(android.R.string.cancel))
-            } },
+            onDismissRequest = dismiss,
+            title = { Text(stringResource(if (download) R.string.steam_download_title else R.string.steam_account_required)) },
+            text = { Text(stringResource(if (download) R.string.steam_download_notice else R.string.steam_account_workshop_required)) },
+            confirmButton = {
+                TextButton({ onAction(if (download) LauncherAction.ConfirmDownload else LauncherAction.Account) }) {
+                    Text(stringResource(if (download) R.string.steam_download_confirm else R.string.steam_account_open))
+                }
+            },
+            dismissButton = { TextButton(dismiss) { Text(stringResource(android.R.string.cancel)) } },
         )
     }
     // Navigation 3 keeps entries while the stack is unchanged. Read live values inside each entry.
@@ -137,15 +135,14 @@ internal fun LauncherContent(
         entryProvider = { page ->
             NavEntry(page, contentKey = page.name) {
                 when (page) {
-                    LauncherPage.Home -> latest.installed?.let { installed ->
+                    LauncherPage.Home -> latest.plan?.let { plan ->
                         LauncherScreen(
-                            installed = installed, accountState = latest.account,
-                            onPlay = { onAction(LauncherAction.Play) },
+                            plan = plan, accountState = latest.account,
+                            onPrimary = { if (latest.plan == plan) onAction(LauncherAction.Primary) },
                             onWorkshop = { onAction(LauncherAction.Workshop) },
                             onAccount = { onAction(LauncherAction.Account) },
                             onGitHub = onGitHub,
                             onSettings = { onAction(LauncherAction.Settings) },
-                            artwork = remember(latest.artwork) { latest.artwork?.asImageBitmap() },
                         )
                     }
                     LauncherPage.Desktop -> currentDesktop()
@@ -161,12 +158,11 @@ internal fun LauncherContent(
 
 @Composable
 internal fun LauncherScreen(
-    installed: Boolean,
-    onPlay: () -> Unit,
+    plan: LaunchPlan,
+    onPrimary: () -> Unit,
     onWorkshop: () -> Unit,
     onGitHub: () -> Unit,
     onSettings: () -> Unit = {},
-    artwork: ImageBitmap? = null,
     accountState: SteamAccountState = SteamAccountState.STOPPED,
     onAccount: () -> Unit = {},
 ) {
@@ -192,48 +188,41 @@ internal fun LauncherScreen(
                     horizontalArrangement = Arrangement.spacedBy(24.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    GameCover(artwork, Modifier.weight(1.2f))
+                    GameCover(plan, Modifier.weight(1.2f))
                     LauncherActions(
-                        installed, onPlay, onWorkshop, onGitHub, onSettings, accountState, onAccount,
+                        plan, onPrimary, onWorkshop, onGitHub, onSettings, accountState, onAccount,
                         Modifier.weight(1f),
                     )
                 }
             } else {
-                GameCover(artwork, Modifier.fillMaxWidth())
-                LauncherActions(installed, onPlay, onWorkshop, onGitHub, onSettings, accountState, onAccount)
+                GameCover(plan, Modifier.fillMaxWidth())
+                LauncherActions(plan, onPrimary, onWorkshop, onGitHub, onSettings, accountState, onAccount)
             }
         }
     }
 }
 
 @Composable
-private fun GameCover(artwork: ImageBitmap?, modifier: Modifier) {
+private fun GameCover(plan: LaunchPlan, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     val gameTitle = stringResource(R.string.steam_game_title)
     Surface(modifier, shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainerLow) {
         Column {
-            Crossfade(
-                targetState = artwork,
+            Image(
+                painter = painterResource(R.drawable.game_header),
+                contentDescription = gameTitle,
                 modifier = Modifier.fillMaxWidth().aspectRatio(460f / 215f).semantics { heading() },
-                animationSpec = tween(180),
-                label = "Game cover",
-            ) { image ->
-                if (image != null) {
-                    Image(image, gameTitle, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                } else {
-                    Box(Modifier.fillMaxSize().background(colors.tertiaryContainer), contentAlignment = Alignment.Center) {
-                        Text(gameTitle, Modifier.padding(20.dp),
-                            color = colors.onTertiaryContainer, style = MaterialTheme.typography.displaySmall)
-                    }
-                }
-            }
+                contentScale = ContentScale.Fit,
+            )
             Row(
                 Modifier.padding(horizontal = 17.dp, vertical = 11.dp),
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(painterResource(R.drawable.ic_steam), null, Modifier.size(20.dp))
-                Text(stringResource(R.string.steam_linux_platform), color = colors.onSurfaceVariant,
+                val local = plan == LaunchPlan.Unpack || plan == LaunchPlan.Local
+                if (local) Icon(Icons.Filled.PlayArrow, null, Modifier.size(20.dp))
+                else Icon(painterResource(R.drawable.ic_steam), null, Modifier.size(20.dp))
+                Text(stringResource(if (local) R.string.launcher_local_game else R.string.steam_linux_platform), color = colors.onSurfaceVariant,
                     style = MaterialTheme.typography.labelLarge)
             }
         }
@@ -242,8 +231,8 @@ private fun GameCover(artwork: ImageBitmap?, modifier: Modifier) {
 
 @Composable
 private fun LauncherActions(
-    installed: Boolean,
-    onPlay: () -> Unit,
+    plan: LaunchPlan,
+    onPrimary: () -> Unit,
     onWorkshop: () -> Unit,
     onGitHub: () -> Unit,
     onSettings: () -> Unit,
@@ -260,20 +249,22 @@ private fun LauncherActions(
         ) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.fillMaxWidth().animateContentSize(tween(200))) {
-                    if (installed) {
+                    if (plan.destination != DesktopDestination.Install) {
                         Row(
                             Modifier.padding(horizontal = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.Filled.CheckCircle, null, Modifier.size(19.dp), tint = colors.secondary)
-                            Text(stringResource(R.string.steam_ready), color = colors.onSurfaceVariant,
+                            if (plan.destination == DesktopDestination.Play && plan != LaunchPlan.Connecting) {
+                                Icon(Icons.Filled.CheckCircle, null, Modifier.size(19.dp), tint = colors.secondary)
+                            }
+                            Text(stringResource(plan.detail), color = colors.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodyMedium)
                         }
                     } else {
                         Text(
                             AnnotatedString.fromHtml(
-                                stringResource(R.string.steam_first_install_terms),
+                                stringResource(plan.detail),
                                 linkStyles = TextLinkStyles(style = SpanStyle(
                                     color = colors.primary, textDecoration = TextDecoration.Underline,
                                 )),
@@ -283,20 +274,20 @@ private fun LauncherActions(
                         )
                     }
                 }
-                Button(onPlay, Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = MaterialTheme.shapes.large) {
-                    if (installed) {
+                Button(onPrimary, Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = MaterialTheme.shapes.large) {
+                    if (plan.destination == DesktopDestination.Play) {
                         Icon(Icons.Filled.PlayArrow, null, Modifier.size(21.dp))
                     } else {
                         Icon(painterResource(R.drawable.ic_steam), null, Modifier.size(21.dp))
                     }
                     Spacer(Modifier.size(8.dp))
-                    Text(stringResource(if (installed) R.string.steam_play else R.string.steam_install_consent))
+                    Text(stringResource(plan.label))
                 }
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             AnimatedVisibility(
-                visible = accountState != SteamAccountState.OFFLINE,
+                visible = accountState.canUseWorkshop || plan.destination == DesktopDestination.Play,
                 enter = expandVertically(tween(200)) + fadeIn(tween(160)),
                 exit = shrinkVertically(tween(180)) + fadeOut(tween(100)),
             ) {
@@ -310,6 +301,7 @@ private fun LauncherActions(
                     val workshop = account.canUseWorkshop
                     val summary = when (account) {
                         SteamAccountState.READY -> R.string.steam_workshop_summary
+                        SteamAccountState.OFFLINE -> R.string.steam_reconnect_summary
                         SteamAccountState.STOPPED, SteamAccountState.SIGNED_OUT -> R.string.steam_sign_in_summary
                         else -> account.summaryResource
                     }
@@ -376,11 +368,11 @@ private fun LauncherLinkCard(
 @Preview(name = "Install", widthDp = 392, heightDp = 820)
 @Composable
 private fun LauncherInstallPreview() {
-    PABoxTheme { LauncherScreen(false, {}, {}, {}) }
+    PABoxTheme { LauncherScreen(LaunchPlan.SignIn, {}, {}, {}) }
 }
 
 @Preview(name = "Library landscape", widthDp = 880, heightDp = 400, uiMode = 0x20)
 @Composable
 private fun LauncherInstalledPreview() {
-    PABoxTheme { LauncherScreen(true, {}, {}, {}) }
+    PABoxTheme { LauncherScreen(LaunchPlan.Local, {}, {}, {}) }
 }

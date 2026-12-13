@@ -23,6 +23,7 @@ import com.youfeng.pabox.ui.desktop.StatusAction
 import com.youfeng.pabox.ui.desktop.SteamDesktopViewModel
 import com.youfeng.pabox.ui.desktop.SteamPage
 import com.youfeng.pabox.ui.launcher.DesktopDestination
+import com.youfeng.pabox.ui.launcher.LaunchPlan
 import com.youfeng.pabox.ui.launcher.LauncherAction
 import com.youfeng.pabox.ui.launcher.LauncherPage
 import com.youfeng.pabox.ui.launcher.LauncherViewModel
@@ -43,21 +44,64 @@ import org.junit.Test
 class ArchitectureTest {
     private val account = MutableStateFlow(SteamAccountState.SIGNED_OUT)
     private var files = GameAvailability.REGISTERED
+    private var clientInstalled = true
     private var retries = 0
     private val repository = object : LauncherRepository {
         override val account = this@ArchitectureTest.account
+        override fun hasSteamClient() = clientInstalled
         override suspend fun availability() = files
-        override suspend fun cover(language: String) = null
         override fun retryLicense() { retries++ }
     }
 
     @Before fun setUp() { Dispatchers.setMain(UnconfinedTestDispatcher()) }
     @After fun tearDown() { Dispatchers.resetMain() }
 
+    @Test fun sessionDirectoriesLeaveRoomForTheChromiumSocket() {
+        val cache = java.nio.file.Files.createTempDirectory("pabox-session-test")
+        try {
+            val first = com.youfeng.pabox.steam.SessionCache.create(cache)
+            val second = com.youfeng.pabox.steam.SessionCache.create(cache)
+            assertNotEquals(first, second)
+            val path = "/data/user/10/com.youfeng.pabox.localcheck/cache/" +
+                first.fileName + "/.com.valvesoftware.Steam.XXXXXX/SingletonSocket"
+            assertTrue(path.toByteArray().size <= 107)
+        } finally {
+            cache.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun onlyExplicitSteamActionsAskForTheClientDownload() {
+        clientInstalled = false
+        files = GameAvailability.IMPORTED
+        val model = LauncherViewModel(repository, SavedStateHandle())
+        model.resume()
+        assertNull(model.state.value.pendingDownload)
+        model.dispatch(LauncherAction.Primary)
+        assertEquals(DesktopDestination.Play, model.state.value.desktop)
+        model.leaveDesktop()
+        model.dispatch(LauncherAction.Settings)
+        model.dispatch(LauncherAction.Account)
+        assertNull(model.state.value.desktop)
+        assertEquals(DesktopDestination.Account, model.state.value.pendingDownload)
+        model.dispatch(LauncherAction.DismissPrompt)
+        model.dispatch(LauncherAction.ConfirmDownload)
+        assertNull(model.state.value.desktop)
+        assertEquals(LauncherPage.Settings, model.state.value.page)
+        model.dispatch(LauncherAction.Account)
+        model.dispatch(LauncherAction.ConfirmDownload)
+        assertEquals(DesktopDestination.Account, model.state.value.desktop)
+        assertNull(model.state.value.pendingDownload)
+        model.leaveDesktop()
+        clientInstalled = true
+        model.dispatch(LauncherAction.Account)
+        assertEquals(DesktopDestination.Account, model.state.value.desktop)
+        assertNull(model.state.value.pendingDownload)
+    }
+
     @Test fun accountAndWorkshopDoNotTriggerPlayAndSettingsAreRestored() {
         val saved = SavedStateHandle()
         val model = LauncherViewModel(repository, saved)
-        model.resume("zh")
+        model.resume()
         model.dispatch(LauncherAction.Workshop)
         assertTrue(model.state.value.accountPrompt)
         model.dispatch(LauncherAction.Account)
@@ -76,31 +120,116 @@ class ArchitectureTest {
         assertEquals(listOf(LauncherPage.Home), model.state.value.pages)
     }
 
+    @Test fun missingGameRequiresAnExplicitInstallAfterLogin() {
+        files = GameAvailability.MISSING
+        clientInstalled = false
+        val model = LauncherViewModel(repository, SavedStateHandle())
+        model.resume()
+        assertEquals(LaunchPlan.SignIn, model.state.value.plan)
+        model.dispatch(LauncherAction.Primary)
+        assertEquals(DesktopDestination.Account, model.state.value.pendingDownload)
+        model.dispatch(LauncherAction.ConfirmDownload)
+        assertEquals(DesktopDestination.Account, model.state.value.desktop)
+        clientInstalled = true
+        account.value = SteamAccountState.READY
+        model.leaveDesktop()
+        assertNull(model.state.value.desktop)
+        assertEquals(LaunchPlan.Install, model.state.value.plan)
+        model.dispatch(LauncherAction.Primary)
+        assertEquals(DesktopDestination.Install, model.state.value.desktop)
+    }
+
+    @Test fun firstLaunchAndInterruptedInstallationHaveDistinctActions() {
+        assertEquals(LaunchPlan.Unpack, LaunchPlan.resolve(GameAvailability.BUNDLED, SteamAccountState.STOPPED))
+        assertEquals(LaunchPlan.Register, LaunchPlan.resolve(GameAvailability.BUNDLED, SteamAccountState.READY))
+        assertEquals(LaunchPlan.Online, LaunchPlan.resolve(GameAvailability.REGISTERED, SteamAccountState.READY))
+        assertEquals(LaunchPlan.Resume, LaunchPlan.resolve(GameAvailability.INCOMPLETE, SteamAccountState.READY))
+        assertEquals(LaunchPlan.Reconnect, LaunchPlan.resolve(GameAvailability.INCOMPLETE, SteamAccountState.OFFLINE))
+        assertEquals(LaunchPlan.Offline, LaunchPlan.resolve(GameAvailability.IMPORTED, SteamAccountState.OFFLINE))
+        assertEquals(LaunchPlan.Connecting, LaunchPlan.resolve(GameAvailability.REGISTERED, SteamAccountState.VERIFYING))
+    }
+
+    @Test fun failedVerificationRetriesWithoutStartingOrInstallingTheGame() {
+        val model = LauncherViewModel(repository, SavedStateHandle())
+        model.resume()
+        account.value = SteamAccountState.VERIFY_FAILED
+        model.dispatch(LauncherAction.Primary)
+        assertEquals(1, retries)
+        assertNull(model.state.value.desktop)
+        account.value = SteamAccountState.REJECTED
+        model.dispatch(LauncherAction.Primary)
+        assertEquals(DesktopDestination.Account, model.state.value.desktop)
+        val queue = DesktopRequests()
+        queue.start(Mode.ACCOUNT, SteamAccountState.REJECTED)
+        assertTrue(queue.route.managingAccount)
+        assertNull(queue.route.admissionPhase(SteamAccountState.REJECTED))
+    }
+
     @Test fun refreshChangesInstallToPlayAndDuplicateRequestsAreIgnored() {
+        account.value = SteamAccountState.READY
         files = GameAvailability.MISSING
         val model = LauncherViewModel(repository, SavedStateHandle())
-        model.resume("en")
-        model.dispatch(LauncherAction.Play)
+        model.resume()
+        model.dispatch(LauncherAction.Primary)
         assertEquals(DesktopDestination.Install, model.state.value.desktop)
         model.dispatch(LauncherAction.Account)
         assertEquals(DesktopDestination.Install, model.state.value.desktop)
         model.leaveDesktop()
         files = GameAvailability.REGISTERED
-        model.resume("en")
-        model.dispatch(LauncherAction.Play)
+        model.resume()
+        model.dispatch(LauncherAction.Primary)
         assertEquals(DesktopDestination.Play, model.state.value.desktop)
         model.leaveDesktop()
         model.dispatch(LauncherAction.Back)
-        model.dispatch(LauncherAction.Play)
+        model.dispatch(LauncherAction.Primary)
         assertTrue(model.state.value.closing)
         assertNull(model.state.value.desktop)
+    }
+
+    @Test fun localPlayDoesNotRequireTheSteamClient() {
+        assertFalse(Mode.GAME.selectClient(SteamAccountState.STOPPED, SteamAccountState.STOPPED) { false })
+        assertTrue(Mode.GAME.selectClient(SteamAccountState.STOPPED, SteamAccountState.STOPPED) { true })
+        assertTrue(Mode.ACCOUNT.selectClient(SteamAccountState.STOPPED, SteamAccountState.STOPPED) { false })
+        assertTrue(Mode.INSTALL.selectClient(SteamAccountState.STOPPED, SteamAccountState.STOPPED) { false })
+        assertTrue(Mode.INSTALL.runsGame())
+    }
+
+    @Test fun signingInReturnsOnceOnlyAfterAdmission() {
+        val queue = DesktopRequests()
+        queue.start(Mode.ACCOUNT, SteamAccountState.SIGNED_OUT)
+        assertEquals(DesktopCommand.Open(SteamClientPage.ACCOUNT), queue.observe("idle", SteamAccountState.SIGNED_OUT))
+        for (status in listOf(SteamAccountState.CONNECTING, SteamAccountState.VERIFYING,
+                SteamAccountState.REJECTED, SteamAccountState.VERIFY_FAILED)) {
+            assertNull(queue.observe("account", status))
+            assertEquals(SteamClientPage.ACCOUNT, queue.route.client)
+        }
+        assertEquals(DesktopCommand.ReturnHome, queue.observe("account", SteamAccountState.READY))
+        assertNull(queue.route.client)
+        assertNull(queue.observe("account", SteamAccountState.READY))
+        assertFalse(queue.awaitingLaunch)
+    }
+
+    @Test fun accountManagementStaysOpenUntilAnotherLogin() {
+        val queue = DesktopRequests()
+        queue.request(Mode.ACCOUNT, SteamAccountState.READY)
+        assertEquals(DesktopCommand.Open(SteamClientPage.ACCOUNT), queue.observe("account", SteamAccountState.READY))
+        assertNull(queue.observe("account", SteamAccountState.READY))
+        assertNull(queue.observe("account", SteamAccountState.SIGNED_OUT))
+        assertEquals(DesktopCommand.ReturnHome, queue.observe("account", SteamAccountState.READY))
+    }
+
+    @Test fun cancellingLoginPreventsLateReturn() {
+        val queue = DesktopRequests()
+        queue.start(Mode.ACCOUNT)
+        queue.closeClient()
+        assertNull(queue.observe("account", SteamAccountState.READY))
     }
 
     @Test fun coldClientStartsOpenOnlyTheRequestedPageOnce() {
         for ((mode, page) in listOf(Mode.ACCOUNT to SteamClientPage.ACCOUNT, Mode.WORKSHOP to SteamClientPage.WORKSHOP)) {
             val queue = DesktopRequests()
-            queue.start(mode)
-            assertNull(queue.observe("extracting", SteamAccountState.STARTING))
+            queue.start(mode, SteamAccountState.READY)
+            assertNull(queue.observe("extracting", SteamAccountState.READY))
             assertEquals(DesktopCommand.Open(page), queue.observe("idle", SteamAccountState.READY))
             assertNull(queue.observe("idle", SteamAccountState.READY))
             assertNull(queue.observe(page.phase, SteamAccountState.READY))
@@ -118,7 +247,7 @@ class ArchitectureTest {
         assertEquals("account-required", queue.route.admissionPhase(SteamAccountState.SIGNED_OUT))
         queue.request(Mode.ACCOUNT)
         assertEquals(DesktopCommand.Open(SteamClientPage.ACCOUNT), queue.observe("workshop", SteamAccountState.SIGNED_OUT))
-        assertNull(queue.observe("account", SteamAccountState.READY))
+        assertEquals(DesktopCommand.ReturnHome, queue.observe("account", SteamAccountState.READY))
     }
 
     @Test fun launchIsConsumedOnceAndClosingTheInGameWorkshopReturnsToGame() {
@@ -141,7 +270,7 @@ class ArchitectureTest {
         queue.start(Mode.GAME)
         queue.request(Mode.ACCOUNT)
         assertEquals(DesktopCommand.Open(SteamClientPage.ACCOUNT), queue.observe("idle", SteamAccountState.SIGNED_OUT))
-        assertNull(queue.observe("account", SteamAccountState.READY))
+        assertEquals(DesktopCommand.ReturnHome, queue.observe("account", SteamAccountState.READY))
         queue.request(Mode.GAME)
         assertEquals(DesktopCommand.Launch(SteamAccountState.READY), queue.observe("account", SteamAccountState.READY))
         assertNull(queue.observe("account-required", SteamAccountState.VERIFY_FAILED))
@@ -176,7 +305,7 @@ class ArchitectureTest {
         assertNull(queue.observe("idle", SteamAccountState.REJECTED))
         queue.switchAccount()
         assertEquals(DesktopCommand.Open(SteamClientPage.ACCOUNT), queue.observe("idle", SteamAccountState.REJECTED))
-        assertNull(queue.observe("account", SteamAccountState.READY))
+        assertEquals(DesktopCommand.ReturnHome, queue.observe("account", SteamAccountState.READY))
         assertFalse(queue.route.gameRequested)
     }
 
@@ -193,15 +322,15 @@ class ArchitectureTest {
     @Test fun importedFilesRequireRegistrationOnlyWhenOnline() {
         files = GameAvailability.IMPORTED
         val model = LauncherViewModel(repository, SavedStateHandle())
-        model.resume("en")
-        assertEquals(true, model.state.value.installed)
+        model.resume()
+        assertEquals(LaunchPlan.Local, model.state.value.plan)
         account.value = SteamAccountState.READY
-        assertEquals(false, model.state.value.installed)
-        model.dispatch(LauncherAction.Play)
+        assertEquals(LaunchPlan.Register, model.state.value.plan)
+        model.dispatch(LauncherAction.Primary)
         assertEquals(DesktopDestination.Install, model.state.value.desktop)
         model.leaveDesktop()
         account.value = SteamAccountState.OFFLINE
-        model.dispatch(LauncherAction.Play)
+        model.dispatch(LauncherAction.Primary)
         assertEquals(DesktopDestination.Play, model.state.value.desktop)
     }
 

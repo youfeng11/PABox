@@ -41,7 +41,13 @@ class SteamGameBundleTest {
             })
         }
     }
-    private fun game() = linkedMapOf("PrisonArchitect.x86_64" to byteArrayOf(127, 69, 76, 70), "main.dat" to "data".toByteArray())
+    private fun game() = completeGameFiles().toMutableMap()
+
+    @Test fun rejectsMissingLibraryEvenWithConsistentArchiveCounts() {
+        val files = game().apply { remove("lib64/libsndio.so.6.1") }
+        assertThrows(IOException::class.java) { SteamGameBundle.stage(target(), assets(files), keepGoing) }
+        assertFalse(Files.exists(target()))
+    }
 
     @Test fun publishesCompleteFilesWithoutRegisteringSteamInstallation() {
         val target = target()

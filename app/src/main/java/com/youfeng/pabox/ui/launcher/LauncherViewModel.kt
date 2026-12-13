@@ -1,6 +1,5 @@
 package com.youfeng.pabox.ui.launcher
 
-import android.graphics.Bitmap
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -17,21 +16,22 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 internal enum class LauncherPage : NavKey { Home, Settings, Desktop }
-internal enum class LauncherAction { Play, Workshop, Account, Settings, Back, DismissPrompt }
+internal enum class LauncherAction { Primary, Workshop, Account, Settings, Back, ConfirmDownload, DismissPrompt }
 internal enum class DesktopDestination(val mode: SteamDesktopSession.Mode) {
-    Play(SteamDesktopSession.Mode.GAME), Install(SteamDesktopSession.Mode.GAME),
+    Play(SteamDesktopSession.Mode.GAME), Install(SteamDesktopSession.Mode.INSTALL),
     Workshop(SteamDesktopSession.Mode.WORKSHOP), Account(SteamDesktopSession.Mode.ACCOUNT),
 }
 
 internal data class LauncherUiState(
     val page: LauncherPage = LauncherPage.Home,
     val desktop: DesktopDestination? = null,
-    val installed: Boolean? = null,
+    val files: GameAvailability? = null,
     val account: SteamAccountState = SteamAccountState.STOPPED,
-    val artwork: Bitmap? = null,
     val accountPrompt: Boolean = false,
+    val pendingDownload: DesktopDestination? = null,
     val closing: Boolean = false,
 ) {
+    val plan get() = files?.let { LaunchPlan.resolve(it, account) }
     val pages get() = buildList {
         add(LauncherPage.Home)
         if (page == LauncherPage.Settings) add(page)
@@ -48,17 +48,14 @@ internal class LauncherViewModel(
         account = repository.account.value,
     ))
     val state = current.asStateFlow()
-    private var availability: GameAvailability? = null
     private var refresh: Job? = null
-    private var artwork: Job? = null
-    private var language: String? = null
 
     init {
         viewModelScope.launch {
             repository.account.collect { account ->
                 current.update {
                     it.copy(
-                        account = account, installed = availability?.readyFor(account == SteamAccountState.READY),
+                        account = account,
                         accountPrompt = it.accountPrompt && !account.canUseWorkshop,
                     )
                 }
@@ -66,19 +63,11 @@ internal class LauncherViewModel(
         }
     }
 
-    fun resume(locale: String) {
+    fun resume() {
         refresh?.cancel()
         refresh = viewModelScope.launch {
             val files = repository.availability()
-            availability = files
-            current.update { it.copy(installed = files.readyFor(it.account == SteamAccountState.READY)) }
-        }
-        if (locale == language && (current.value.artwork != null || artwork?.isActive == true)) return
-        language = locale
-        artwork?.cancel()
-        artwork = viewModelScope.launch {
-            val cover = repository.cover(locale)
-            current.update { it.copy(artwork = cover) }
+            current.update { it.copy(files = files) }
         }
     }
 
@@ -86,28 +75,47 @@ internal class LauncherViewModel(
         val ui = current.value
         if (ui.closing || ui.desktop != null) return
         when (action) {
-            LauncherAction.Play -> when (ui.installed) {
-                true -> open(DesktopDestination.Play)
-                false -> open(DesktopDestination.Install)
-                null -> Unit
+            LauncherAction.Primary -> {
+                if (ui.accountPrompt || ui.pendingDownload != null) return
+                val plan = ui.plan ?: return
+                // An account event may arrive between the displayed action and the tap.
+                if (ui.account != repository.account.value) return
+                when (val destination = plan.destination) {
+                    null -> repository.retryLicense()
+                    DesktopDestination.Play -> open(destination)
+                    else -> requestSteam(destination)
+                }
             }
             LauncherAction.Workshop -> {
                 if (repository.account.value.canUseWorkshop) open(DesktopDestination.Workshop)
                 else current.update { it.copy(accountPrompt = true) }
             }
-            LauncherAction.Account -> open(DesktopDestination.Account)
+            LauncherAction.Account -> requestSteam(DesktopDestination.Account)
+            LauncherAction.ConfirmDownload -> ui.pendingDownload?.let { destination ->
+                if (destination == DesktopDestination.Install && ui.plan?.destination != destination) dismissPrompt()
+                else open(destination)
+            }
             LauncherAction.Settings -> navigate(LauncherPage.Settings)
-            LauncherAction.DismissPrompt -> current.update { it.copy(accountPrompt = false) }
+            LauncherAction.DismissPrompt -> dismissPrompt()
             LauncherAction.Back -> when {
-                ui.accountPrompt -> current.update { it.copy(accountPrompt = false) }
+                ui.accountPrompt || ui.pendingDownload != null -> dismissPrompt()
                 ui.page == LauncherPage.Settings -> navigate(LauncherPage.Home)
                 else -> current.update { it.copy(closing = true) }
             }
         }
     }
 
+    private fun requestSteam(destination: DesktopDestination) {
+        if (repository.hasSteamClient()) open(destination)
+        else current.update { it.copy(accountPrompt = false, pendingDownload = destination) }
+    }
+
+    private fun dismissPrompt() {
+        current.update { it.copy(accountPrompt = false, pendingDownload = null) }
+    }
+
     private fun open(destination: DesktopDestination) {
-        current.update { it.copy(desktop = destination, accountPrompt = false) }
+        current.update { it.copy(desktop = destination, accountPrompt = false, pendingDownload = null) }
     }
 
     fun leaveDesktop() {

@@ -11,6 +11,7 @@ screen_width=${7:-1280}
 screen_height=${8:-720}
 ui_scale=${9:-1.000000}
 worker=${10:-}
+backend=${11:-steam}
 
 home=$runtime/profile
 steam="$home/Steam"
@@ -120,7 +121,7 @@ cleanup() {
     [ -z "$game_pid" ] || kill "$game_pid" 2>/dev/null || true
     stop_steam
     [ -z "$broker_pid" ] || kill "$broker_pid" 2>/dev/null || true
-    stop_steam_webhelpers
+    if [ "$backend" = steam ]; then stop_steam_webhelpers; fi
     if [ -f "$session/workshop-trusted" ]; then
         if workshop_certutil -D -d "sql:$home/.pki/nssdb" -n 'PABox Workshop' >/dev/null 2>&1; then
             rm -f "$session/workshop-trusted"
@@ -198,72 +199,14 @@ run_proot --sysvipc --link2symlink --kill-on-exit -r / -w "$session" -b "$sessio
     -screen 0 "${screen_width}x${screen_height}x24" -fbdir "$session/framebuffer" -nolisten tcp -extension MIT-SHM \
     -fp "$x11/usr/share/fonts/X11/misc" > "$session/x.log" 2>&1 &
 x_pid=$!
-"$native/libpridroid_steam_ipc.so" --socket "$broker" > "$session/ipc.log" 2>&1 &
-broker_pid=$!
 checks=0
-until [ -S "$session/.X11-unix/X73" ] && [ -S "$broker" ]; do
-    [ "$checks" -lt 60 ] && kill -0 "$x_pid" "$broker_pid" 2>/dev/null || exit 21
+until [ -S "$session/.X11-unix/X73" ]; do
+    [ "$checks" -lt 60 ] && kill -0 "$x_pid" 2>/dev/null || exit 21
     checks=$((checks + 1))
     sleep 0.25
 done
 read_x_server
 
-if [ -n "${PRIDROID_WORKSHOP_PROXY_PAC:-}" ] &&
-        [ -s "$session/workshop-certutil" ] && [ -s "$session/workshop-ca.der" ]; then
-    prepare_workshop_trust > "$session/workshop-trust.log" 2>&1 ||
-        printf 'Workshop HTTPS forwarding unavailable, keeping TLS tunnels\n' >&2
-fi
-
-# The Linux client invokes steamwebhelper.sh with a /bin/bash shebang. Provide
-# its interpreter inside this PRoot only, before the first launch. This keeps
-# the original script intact for the Steam updater and avoids a failed exec.
-cat > "$session/helper" <<'STEAM_WEBHELPER'
-#!/system/bin/sh
-case "$1" in
-    */steamwebhelper.sh|steamwebhelper.sh) shift ;;
-    *) exec /system/bin/sh "$@" ;;
-esac
-# Keep Chromium's background throttling and avoid speculative page rendering.
-# Merge with Steam's feature list rather than overriding it with a second switch.
-disabled=Prerender2
-for arg do
-    shift
-    case "$arg" in
-        --disable-background-timer-throttling|--disable-renderer-backgrounding|--disable-backgrounding-occluded-windows) ;;
-        --disable-features=*) disabled="${arg#*=},$disabled" ;;
-        *) set -- "$@" "$arg" ;;
-    esac
-done
-set -- "$@" "--disable-features=$disabled"
-export TGCOMPAT_PROC_SELF_EXE="$PRIDROID_STEAM_CLIENT/steamwebhelper"
-cd "$PRIDROID_STEAM_CLIENT" || exit 1
-if [ -n "${PRIDROID_WORKSHOP_PROXY_PAC:-}" ]; then
-    set -- "$@" "--proxy-pac-url=$PRIDROID_WORKSHOP_PROXY_PAC"
-fi
-if [ -n "${PRIDROID_STEAM_UI_SCALE:-}" ]; then
-    set -- "$@" "--force-device-scale-factor=$PRIDROID_STEAM_UI_SCALE"
-fi
-[ -x "$PRIDROID_STEAM_CLIENT/steamwebhelper" ] || exit 1
-: > "$STEAM_TMP/webhelper-started" || exit 1
-exec "$TGCOMPAT_LD_SO" --argv0 "$PRIDROID_STEAM_CLIENT/steamwebhelper" \
-    --library-path "$TGCOMPAT_LIBRARY_PATH" --preload "$TGCOMPAT_EXEC_LD_PRELOAD" \
-    "$PRIDROID_STEAM_CLIENT/steamwebhelper" "$@" --disable-dev-shm-usage \
-    >> "$STEAM_TMP/webhelper.log" 2>&1
-STEAM_WEBHELPER
-chmod 700 "$session/helper"
-export PRIDROID_STEAM_CLIENT="$client" TGCOMPAT_PROC_SELF_EXE="$client/steam"
-login_log="$steam/logs/steamui_login.txt"
-
-set -- -nobootstrapperupdate
-if [ -n "${PRIDROID_STEAM_UI_SCALE:-}" ]; then
-    set -- "$@" -forcedesktopscaling "$PRIDROID_STEAM_UI_SCALE"
-fi
-if [ -n "${PRIDROID_STEAM_LANGUAGE:-}" ]; then set -- "$@" -language "$PRIDROID_STEAM_LANGUAGE"; fi
-# DesktopRequests opens the requested page once Steam is ready, including cold starts.
-# Keep the first sign-in flow visible when there is no remembered user.
-if [ -s "$steam/config/loginusers.vdf" ]; then
-    set -- "$@" -silent
-fi
 start_native_steam() {
     rm -f "$session/webhelper-started"
     if [ -n "${PRIDROID_STEAM_UPDATE_URL:-}" ]; then
@@ -378,32 +321,106 @@ steam_signed_in() {
     [ -s "$session/license-check-granted" ] && grep -q "^online " "$session/license-check-granted"
 }
 
-retried_native_start=0
-while :; do
-    login_offset=1
-    if [ -f "$login_log" ]; then
-        login_offset=$(($(wc -c < "$login_log") + 1))
-    fi
-    start_native_steam "$@"
-    if wait_for_steam_client; then
-        break
-    else
-        failure=$?
+start_client() {
+    "$native/libpridroid_steam_ipc.so" --socket "$broker" > "$session/ipc.log" 2>&1 &
+    broker_pid=$!
+    checks=0
+    until [ -S "$broker" ]; do
+        [ "$checks" -lt 60 ] && kill -0 "$broker_pid" 2>/dev/null || exit 21
+        checks=$((checks + 1))
+        sleep 0.25
+    done
+
+    if [ -n "${PRIDROID_WORKSHOP_PROXY_PAC:-}" ] &&
+            [ -s "$session/workshop-certutil" ] && [ -s "$session/workshop-ca.der" ]; then
+        prepare_workshop_trust > "$session/workshop-trust.log" 2>&1 ||
+            printf 'Workshop HTTPS forwarding unavailable, keeping TLS tunnels\n' >&2
     fi
 
-    # Retry a native-client crash during bootstrap once.
-    if [ "$retried_native_start" -ne 0 ] ||
-            ! grep -q 'terminated with signal 11' "$session/steam.log"; then
-        exit "$failure"
-    fi
-    printf 'retrying\n' > "$session/state"
-    stop_steam
-    steam_pid=
-    steam_main=
-    stop_steam_webhelpers
-    mv -f "$session/steam.log" "$session/steam-initial-crash.log"
-    retried_native_start=1
+    # The Linux client invokes steamwebhelper.sh with a /bin/bash shebang. Provide
+    # its interpreter inside this PRoot only, before the first launch. This keeps
+    # the original script intact for the Steam updater and avoids a failed exec.
+cat > "$session/helper" <<'STEAM_WEBHELPER'
+#!/system/bin/sh
+case "$1" in
+    */steamwebhelper.sh|steamwebhelper.sh) shift ;;
+    *) exec /system/bin/sh "$@" ;;
+esac
+# Keep Chromium's background throttling and avoid speculative page rendering.
+# Merge with Steam's feature list rather than overriding it with a second switch.
+disabled=Prerender2
+for arg do
+    shift
+    case "$arg" in
+        --disable-background-timer-throttling|--disable-renderer-backgrounding|--disable-backgrounding-occluded-windows) ;;
+        --disable-features=*) disabled="${arg#*=},$disabled" ;;
+        *) set -- "$@" "$arg" ;;
+    esac
 done
+set -- "$@" "--disable-features=$disabled"
+# Use the session bind mount for Chromium's temporary sockets.
+export TMPDIR=/tmp
+export TGCOMPAT_PROC_SELF_EXE="$PRIDROID_STEAM_CLIENT/steamwebhelper"
+cd "$PRIDROID_STEAM_CLIENT" || exit 1
+if [ -n "${PRIDROID_WORKSHOP_PROXY_PAC:-}" ]; then
+    set -- "$@" "--proxy-pac-url=$PRIDROID_WORKSHOP_PROXY_PAC"
+fi
+if [ -n "${PRIDROID_STEAM_UI_SCALE:-}" ]; then
+    set -- "$@" "--force-device-scale-factor=$PRIDROID_STEAM_UI_SCALE"
+fi
+[ -x "$PRIDROID_STEAM_CLIENT/steamwebhelper" ] || exit 1
+: > "$STEAM_TMP/webhelper-started" || exit 1
+exec "$TGCOMPAT_LD_SO" --argv0 "$PRIDROID_STEAM_CLIENT/steamwebhelper" \
+    --library-path "$TGCOMPAT_LIBRARY_PATH" --preload "$TGCOMPAT_EXEC_LD_PRELOAD" \
+    "$PRIDROID_STEAM_CLIENT/steamwebhelper" "$@" --disable-dev-shm-usage \
+    >> "$STEAM_TMP/webhelper.log" 2>&1
+STEAM_WEBHELPER
+    chmod 700 "$session/helper"
+    export PRIDROID_STEAM_CLIENT="$client" TGCOMPAT_PROC_SELF_EXE="$client/steam"
+    login_log="$steam/logs/steamui_login.txt"
+
+    set -- -nobootstrapperupdate
+    if [ -n "${PRIDROID_STEAM_UI_SCALE:-}" ]; then
+        set -- "$@" -forcedesktopscaling "$PRIDROID_STEAM_UI_SCALE"
+    fi
+    if [ -n "${PRIDROID_STEAM_LANGUAGE:-}" ]; then set -- "$@" -language "$PRIDROID_STEAM_LANGUAGE"; fi
+    # DesktopRequests opens the requested page once Steam is ready, including cold starts.
+    # Keep the first sign-in flow visible when there is no remembered user.
+    if [ -s "$steam/config/loginusers.vdf" ]; then
+        set -- "$@" -silent
+    fi
+
+    retried_native_start=0
+    while :; do
+        login_offset=1
+        if [ -f "$login_log" ]; then
+            login_offset=$(($(wc -c < "$login_log") + 1))
+        fi
+        start_native_steam "$@"
+        if wait_for_steam_client; then
+            break
+        else
+            failure=$?
+        fi
+
+        # Retry a native-client crash during bootstrap once.
+        if [ "$retried_native_start" -ne 0 ] ||
+                ! grep -q 'terminated with signal 11' "$session/steam.log"; then
+            exit "$failure"
+        fi
+        printf 'retrying\n' > "$session/state"
+        stop_steam
+        steam_pid=
+        steam_main=
+        stop_steam_webhelpers
+        mv -f "$session/steam.log" "$session/steam-initial-crash.log"
+        retried_native_start=1
+    done
+}
+
+client_alive() {
+    [ "$backend" = local ] || kill -0 "$steam_pid" 2>/dev/null
+}
 
 open_account() {
     [ -p "$pipe" ] && send_steam_command 'steam://open/main'
@@ -433,8 +450,14 @@ run_game() {
 }
 
 wait_for_game() {
+    if [ "$backend" = local ]; then
+        result=0
+        wait "$game_pid" || result=$?
+        game_pid=
+        return "$result"
+    fi
     while kill -0 "$game_pid" 2>/dev/null; do
-        kill -0 "$steam_pid" 2>/dev/null || return 24
+        client_alive || return 24
         check_steam_license
         if [ -f "$session/open-account" ]; then
             rm -f "$session/open-account"
@@ -478,7 +501,7 @@ launch_game() {
         checks=0
         until [ -f "$manifest" ] || [ "$checks" -ge 12 ]; do
             check_steam_license
-            kill -0 "$steam_pid" 2>/dev/null || return 24
+            client_alive || return 24
             checks=$((checks + 1))
             sleep .5
         done
@@ -487,14 +510,14 @@ launch_game() {
             send_steam_command 'steam://install/233450' || return 25
             until [ -f "$manifest" ]; do
                 check_steam_license
-                kill -0 "$steam_pid" 2>/dev/null || return 24
+                client_alive || return 24
                 sleep .5
             done
             printf 'install\n' > "$session/state"
         fi
         until [ -f "$session/game-ready" ]; do
             check_steam_license
-            kill -0 "$steam_pid" 2>/dev/null || return 24
+            client_alive || return 24
             sleep 1
         done
     fi
@@ -538,16 +561,20 @@ launch_game() {
     mkdir -p "$session/game-gconv" || return 1
     printf 'alias UTF-32LE// UCS-4LE//\n' > "$session/game-gconv/gconv-modules" || return 1
 
-    export PRIDROID_WORKSHOP_REQUEST="$session/workshop-from-game"
-    game_preload="$session/steam-workshop-link.so"
+    game_preload=
+    if [ "$backend" = steam ]; then
+        export PRIDROID_WORKSHOP_REQUEST="$session/workshop-from-game"
+        game_preload="$session/steam-workshop-link.so"
+    fi
     if [ -s "$session/game-touch-state" ]; then
         export PABOX_TOUCH_STATE="$session/game-touch-state"
-        game_preload="$game_preload:$session/game-touch-state.so"
+        game_preload="${game_preload:+$game_preload:}$session/game-touch-state.so"
     fi
     game_has_run=1
     printf 'game\n' > "$session/state"
     guest="$runtime/guest-libs"
-    steam_game_libs="$game/lib64:$guest/lib:$app_data/files/dependencies/linux-x86_64:$steam/steamrt64"
+    steam_game_libs="$game/lib64:$guest/lib:$app_data/files/dependencies/linux-x86_64"
+    if [ "$backend" = steam ]; then steam_game_libs="$steam_game_libs:$steam/steamrt64"; fi
     cd "$game" || return 1
 
     if [ -x "$runtime/box64-linux" ]; then
@@ -585,13 +612,13 @@ launch_game() {
                         "$game/PrisonArchitect.x86_64" "$session/gpu.sock"; then
                     return 0
                 fi
-                kill -0 "$steam_pid" 2>/dev/null || return 24
+                client_alive || return 24
                 if [ "$translator" = "$native/libpabox_box64.so" ]; then
                     cp "$session/game.log" "$session/box64-aot.log"
                 fi
             done
             cp "$session/game.log" "$session/mobileglues-sfpew.log"
-            kill -0 "$steam_pid" 2>/dev/null || return 24
+            client_alive || return 24
         fi
         printf 'box64\n' > "$session/engine"
         if run_game "$runtime/ld-linux-aarch64.so.1" --library-path "$linux_libs" \
@@ -599,7 +626,7 @@ launch_game() {
             return 0
         fi
         cp "$session/game.log" "$session/box64.log"
-        kill -0 "$steam_pid" 2>/dev/null || return 24
+        client_alive || return 24
     fi
 
     printf 'qemu\n' > "$session/engine"
@@ -627,7 +654,7 @@ run_requested_game() {
     : > "$session/game.log"
     result=0
     launch_game || result=$?
-    kill -0 "$steam_pid" 2>/dev/null || exit 24
+    client_alive || exit 24
     if [ "$result" -eq 26 ]; then
         printf 'account-required\n' > "$session/state"
     elif [ "$launch_mode" = steam ] && [ -f "$session/game.log" ] &&
@@ -641,9 +668,22 @@ run_requested_game() {
     fi
 }
 
+if [ "$backend" = local ]; then
+    # No Steam process, account monitor or command pipe. Keep X11 for another local launch.
+    printf 'idle\n' > "$session/state"
+    while :; do
+        until [ -f "$session/open-game" ]; do sleep .25; done
+        [ "$(cat "$session/open-game")" = local ] && [ -f "$session/game-ready" ] || exit 25
+        rm -f "$session/open-game"
+        launch_mode=local
+        run_requested_game
+    done
+fi
+
+start_client
 printf 'idle\n' > "$session/state"
 
-while kill -0 "$steam_pid" 2>/dev/null; do
+while client_alive; do
     check_steam_license
     if [ -f "$session/open-game" ]; then
         launch_request=$(cat "$session/open-game")

@@ -15,7 +15,7 @@ import urllib.request
 
 MAX_BYTES = 8 * 1024**3
 MAX_FILES = 10000
-REQUIRED = ("PrisonArchitect.x86_64", "main.dat", "sounds.dat", "collectables.dat", "prisons.dat")
+REQUIRED = tuple(Path(__file__).with_name("required-files.txt").read_text(encoding="utf-8").splitlines())
 
 
 def member_path(name):
@@ -135,7 +135,7 @@ def find_game_root(directory):
     if len(matches) != 1:
         raise ValueError("Archive must contain one Linux game directory, at its root or one directory below")
     game = matches[0]
-    with (game / REQUIRED[0]).open("rb") as source:
+    with (game / "PrisonArchitect.x86_64").open("rb") as source:
         header = source.read(20)
     if len(header) != 20 or header[:6] != b"\x7fELF\x02\x01" or header[18:20] != b"\x3e\x00":
         raise ValueError("Game executable is not Linux x86-64 ELF")

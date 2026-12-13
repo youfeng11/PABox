@@ -1,0 +1,76 @@
+package com.youfeng.pabox.steam
+
+import java.io.IOException
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.FileVisitResult
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
+import java.util.concurrent.ThreadLocalRandom
+
+/** Owned by the session holding SteamPrelaunch.containerLock. Never follow links into a profile. */
+internal object SessionCache {
+    private const val MARKER = ".pabox-session"
+    private val name = Regex("pa[0-9]{1,20}")
+
+    fun create(cache: Path): Path {
+        // PRoot expands /tmp. Chromium appends another 47 bytes for its SingletonSocket.
+        repeat(8) {
+            val path = cache.resolve("pa" + ThreadLocalRandom.current().nextInt(1_000_000))
+            try {
+                Files.createDirectory(path)
+            } catch (_: FileAlreadyExistsException) {
+                return@repeat
+            }
+            try {
+                Files.createFile(path.resolve(MARKER))
+                return path
+            } catch (failure: IOException) {
+                Files.deleteIfExists(path)
+                throw failure
+            }
+        }
+        throw IOException("Cannot allocate a session directory")
+    }
+
+    // Called only after the previous session (including prelaunch) has been released.
+    fun reap(cache: Path) {
+        try {
+            Files.newDirectoryStream(cache, "pa*").use { entries ->
+                for (path in entries) {
+                    if (!name.matches(path.fileName.toString()) || !Files.isDirectory(path, NOFOLLOW_LINKS)) continue
+                    val owned = Files.isRegularFile(path.resolve(MARKER), NOFOLLOW_LINKS)
+                    val legacy = Files.isRegularFile(path.resolve("start.sh"), NOFOLLOW_LINKS) &&
+                        Files.isDirectory(path.resolve(".X11-unix"), NOFOLLOW_LINKS) &&
+                        Files.isDirectory(path.resolve("framebuffer"), NOFOLLOW_LINKS)
+                    if (owned || legacy) release(path)
+                }
+            }
+        } catch (_: IOException) {
+            // An unavailable cache must not block startup.
+        }
+    }
+
+    fun release(path: Path) {
+        if (!name.matches(path.fileName.toString()) || !Files.isDirectory(path, NOFOLLOW_LINKS)) return
+        try {
+            Files.walkFileTree(path, object : SimpleFileVisitor<Path>() {
+                override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    if (file != path.resolve(MARKER)) Files.deleteIfExists(file)
+                    return FileVisitResult.CONTINUE
+                }
+
+                override fun postVisitDirectory(dir: Path, error: IOException?): FileVisitResult {
+                    if (error != null) throw error
+                    if (dir == path) Files.deleteIfExists(path.resolve(MARKER))
+                    Files.deleteIfExists(dir)
+                    return FileVisitResult.CONTINUE
+                }
+            })
+        } catch (_: IOException) {
+            // A remaining session can be reaped on the next cold start.
+        }
+    }
+}

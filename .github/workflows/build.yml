@@ -60,13 +60,11 @@ jobs:
         run: chmod +x gradlew
 
       - name: Set up Python for game bundle
-        if: env.BUNDLE_GAME == 'true'
         uses: actions/setup-python@v7
         with:
           python-version: '3.14'
 
       - name: Test game source preparation
-        if: env.BUNDLE_GAME == 'true'
         run: python -m unittest discover -s tools/steam-game -p 'test_*.py'
 
       - name: Prepare bundled Linux game
@@ -77,13 +75,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GAME_BUNDLE_TOKEN }}
         run: python tools/steam-game/prepare-ci.py --work-dir "$RUNNER_TEMP/pabox-steam-game"
 
-      - name: Cache Steam client archive
-        uses: actions/cache@v4
-        with:
-          path: .gradle/steam-client
-          key: steam-client-${{ hashFiles('app/src/main/assets/steam-runtime-1.json') }}
-          restore-keys: steam-client-
-
       - name: Clean
         run: ./gradlew clean
 
@@ -91,6 +82,15 @@ jobs:
         run: ./gradlew assembleDebug
         env:
           ANDROID_NDK_HOME: ${{ env.NDK_HOME }}
+
+      - name: Run unit tests and compile Android tests
+        env:
+          ANDROID_NDK_HOME: ${{ env.NDK_HOME }}
+        run: |
+          if [ "$BUNDLE_GAME" = true ]; then
+            export PABOX_TEST_GAME_ASSETS="$GITHUB_WORKSPACE/app/build/generated/steamGameAssets"
+          fi
+          ./gradlew :app:testDebugUnitTest :gamepatch:testDebugUnitTest :app:compileDebugAndroidTestKotlin
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4

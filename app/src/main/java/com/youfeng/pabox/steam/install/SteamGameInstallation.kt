@@ -1,7 +1,7 @@
 package com.youfeng.pabox.steam.install
 
 import android.content.Context
-import com.youfeng.pabox.game.GAME_EXECUTABLE
+import com.youfeng.pabox.game.GameFiles
 import com.youfeng.pabox.game.GameInstance
 import com.youfeng.pabox.steam.runtime.SteamRuntimeProvisioner
 import java.io.File
@@ -16,7 +16,7 @@ import java.nio.file.attribute.BasicFileAttributes
 import java.util.function.BooleanSupplier
 
 internal enum class GameAvailability {
-    MISSING, IMPORTED, REGISTERED;
+    MISSING, BUNDLED, IMPORTED, INCOMPLETE, REGISTERED;
 
     fun readyFor(online: Boolean): Boolean = this == REGISTERED || (!online && this == IMPORTED)
 }
@@ -28,14 +28,20 @@ class SteamGameInstallation {
     private fun directory(): File = File(game.gamePath)
 
     internal fun availability(context: Context): GameAvailability {
-        val files = availabilityAt(SteamRuntimeProvisioner.location(context))
-        return if (files == GameAvailability.MISSING && hasLegacyInstallation()) GameAvailability.IMPORTED else files
+        val root = SteamRuntimeProvisioner.location(context)
+        val files = availabilityAt(root)
+        if (files != GameAvailability.MISSING) return files
+        if (hasLegacyInstallation()) return GameAvailability.IMPORTED
+        return if (context.assets.list("steam-game")?.contains("index.properties") == true) {
+            GameAvailability.BUNDLED
+        } else files
     }
 
     fun hasLegacyInstallation(): Boolean = File(directory(), INSTALLED_MARKER).isFile && game.isComplete()
 
     @Throws(IOException::class)
     fun stageForSteam(context: Context, runtime: Path, cancelled: BooleanSupplier) {
+        if (Files.exists(steamAppManifest(runtime))) return
         stageForSteam(runtime, cancelled)
         SteamGameBundle.stage(steamGameDirectory(runtime), { context.assets.open(it) }, cancelled)
     }
@@ -55,8 +61,8 @@ class SteamGameInstallation {
                 val file = source.resolve(name)
                 if (Files.exists(file)) copyDepotFiles(file, staging.resolve(name), cancelled)
             }
-            if (!Files.isExecutable(staging.resolve(GAME_EXECUTABLE))) {
-                throw IOException("Steam staging is missing the Linux game")
+            if (!GameFiles.complete(staging.toFile())) {
+                throw IOException("Incomplete Linux game in staging")
             }
             Files.move(staging, installed, ATOMIC_MOVE)
         } finally {
@@ -100,10 +106,7 @@ class SteamGameInstallation {
         const val DIRECTORY = "steam-233450"
         private const val INSTALLED_MARKER = ".steam-install-complete"
         private val STEAM_INSTALL_STATE = Regex("""(?m)^\s*"StateFlags"\s+"(\d+)"""")
-        private val LINUX_FILES = listOf(
-            "Launcher", "PrisonArchitect", GAME_EXECUTABLE, "lib64",
-            "collectables.dat", "main.dat", "prisons.dat", "sounds.dat"
-        )
+        private val LINUX_FILES = GameFiles.required.map { it.substringBefore('/') }.distinct() + "PrisonArchitect"
 
         @JvmStatic
         fun steamGameDirectory(runtime: Path): Path = steamLibrary(runtime).resolve("common/Prison Architect")
@@ -119,24 +122,19 @@ class SteamGameInstallation {
         fun isReadyToLaunch(runtime: Path): Boolean = availabilityAt(runtime).readyFor(online = false)
 
         internal fun availabilityAt(runtime: Path): GameAvailability {
-            if (isInstalledInSteam(runtime)) return GameAvailability.REGISTERED
-            if (Files.exists(steamAppManifest(runtime))) return GameAvailability.MISSING
             val game = steamGameDirectory(runtime)
-            val required = listOf(
-                GAME_EXECUTABLE, "main.dat", "sounds.dat", "collectables.dat", "prisons.dat",
-                "lib64/libsteam_api.so", "lib64/libpops_api.so", "lib64/libSDL2-2.0.so.0"
-            )
-            val complete = Files.isExecutable(game.resolve(GAME_EXECUTABLE)) &&
-                required.all { Files.isRegularFile(game.resolve(it)) && Files.size(game.resolve(it)) > 0 }
-            return if (complete) GameAvailability.IMPORTED else GameAvailability.MISSING
+            if (Files.exists(steamAppManifest(runtime))) {
+                return if (isInstalledInSteam(runtime)) GameAvailability.REGISTERED else GameAvailability.INCOMPLETE
+            }
+            return when {
+                !Files.exists(game) -> GameAvailability.MISSING
+                GameFiles.complete(game.toFile()) -> GameAvailability.IMPORTED
+                else -> GameAvailability.INCOMPLETE
+            }
         }
 
         @JvmStatic
         fun isInstalledInSteam(runtime: Path): Boolean {
-            val installed = steamGameDirectory(runtime)
-            if (!Files.isExecutable(installed.resolve(GAME_EXECUTABLE)) ||
-                !Files.isRegularFile(installed.resolve("main.dat"))
-            ) return false
             val manifest = try {
                 Files.readAllBytes(steamAppManifest(runtime)).toString(Charsets.UTF_8)
             } catch (_: IOException) {
@@ -144,7 +142,7 @@ class SteamGameInstallation {
             }
             val state = STEAM_INSTALL_STATE.find(manifest)?.groupValues?.get(1)?.toLongOrNull() ?: return false
             // Steam sets bit 2 once the game is fully installed.
-            return state and 4L != 0L
+            return state and 4L != 0L && GameFiles.complete(steamGameDirectory(runtime).toFile())
         }
 
         private fun steamLibrary(runtime: Path): Path = runtime.resolve("profile/Steam/steamapps")

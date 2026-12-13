@@ -66,6 +66,7 @@ import com.youfeng.pabox.steam.account.SteamAccountState
 import com.youfeng.pabox.steam.install.SteamGameInstallation
 import com.youfeng.pabox.steam.install.SteamCloudSync
 import com.youfeng.pabox.steam.install.SteamInstallProgress
+import com.youfeng.pabox.steam.runtime.SteamRuntimeProvisioner
 import com.youfeng.pabox.ui.controls.ControlsEditorViewModel
 import com.youfeng.pabox.ui.controls.GamepadViewModel
 import com.youfeng.pabox.ui.desktop.ControlAction
@@ -103,7 +104,13 @@ internal class SteamDesktopHost(
     private val window get() = activity.window
     private fun runOnUiThread(action: () -> Unit) = activity.runOnUiThread { if (!closed) action() }
     private lateinit var contents: GameTouchLayout
-    val failed get() = runtimeFailed
+    fun canOpen(destination: DesktopDestination): Boolean {
+        val session = runtimeSession ?: return false
+        return !runtimeFailed && destination.mode.acceptsSession(session.usesSteam, model.account)
+    }
+
+    // A cancelled bootstrap must release the container lock before a local game can start.
+    val preparingClient get() = mode == SteamDesktopSession.Mode.ACCOUNT && runtimeSession == null
 
     private val inputEvents = Executors.newSingleThreadExecutor()
     @Volatile private var input: SteamX11Display? = null
@@ -120,6 +127,7 @@ internal class SteamDesktopHost(
     private val desktopUi = SteamDesktopUi()
     private lateinit var controlOverlay: InputControlsView
     private lateinit var mode: SteamDesktopSession.Mode
+    private val initialAccount = model.account
     @Volatile private var downloadServiceSession = 0L
     @Volatile private var observedPhase = ""
     private val refreshDesktopControls = AtomicBoolean(false)
@@ -499,10 +507,12 @@ internal class SteamDesktopHost(
         var audio: SteamPcmOutput? = null
         try {
             sessions.runSession(
-                mode, config, cancelled = { closed },
+                mode, config, initialAccount, cancelled = { closed },
                 progress = { percent -> runOnUiThread { model.preparingRuntime(percent) } },
                 staging = { runOnUiThread { model.staging() } },
-                starting = { runOnUiThread { model.startingSteam() } },
+                starting = { runOnUiThread {
+                    if (runtimeSession?.usesSteam == true) model.startingSteam() else model.staging()
+                } },
                 attach = { session ->
                     runtimeSession = session
                     audio = prepareAudio(session)
@@ -521,7 +531,7 @@ internal class SteamDesktopHost(
                 runOnUiThread {
                     runtimeFailed = true
                     showDesktop(false, false, "")
-                    model.failed()
+                    model.failed(clientDownload = failure is SteamRuntimeProvisioner.ClientDownloadFailure)
                 }
             }
         } finally {
@@ -610,13 +620,13 @@ internal class SteamDesktopHost(
             if (now >= nextWindowCheck) {
                 val phase = session.phase()
                 observedPhase = phase
-                val account = model.account
+                val account = if (session.usesSteam) model.account else SteamAccountState.SIGNED_OUT
                 val checkInstall = waitingForInstall && phase == "install" && now >= nextInstallProgressCheck
                 if (checkInstall) registrationComplete = session.isGameInstalled()
                 val finishingInstall = waitingForInstall && phase == "install" && registrationComplete
                 val checkCloud = (model.requests.awaitingLaunch && phase != "game" && account == SteamAccountState.READY) ||
                     finishingInstall
-                val cloud = if (checkCloud) session.cloud.status() else SteamCloudSync.Status.IDLE
+                val cloud = session.cloud?.takeIf { checkCloud }?.status() ?: SteamCloudSync.Status.IDLE
                 when (val command = model.requests.observe(phase, account, cloud)) {
                     DesktopCommand.RecheckSteam -> model.retryLicense()
                     DesktopCommand.ReturnHome -> runOnUiThread {
@@ -646,7 +656,7 @@ internal class SteamDesktopHost(
                     is DesktopCommand.Open -> session.openClient(command.destination)
                     null -> Unit
                 }
-                if (phase == "game" && session.consumeWorkshopRequest()) runOnUiThread(::openWorkshop)
+                if (session.usesSteam && phase == "game" && session.consumeWorkshopRequest()) runOnUiThread(::openWorkshop)
                 val route = model.route
                 val workshop = route.client != null
                 val admissionPhase = if (finishingInstall && cloud == SteamCloudSync.Status.STALLED)
@@ -680,7 +690,7 @@ internal class SteamDesktopHost(
                 val isResumed = resumed
                 val ready = when {
                     !isResumed || blockedAccount -> false
-                    steamWindow || phase == "sign-in" -> {
+                    steamWindow -> {
                         if (visible && lastPhase == phase && lastClient == workshop && now < nextSteamWindowCheck) true
                         else {
                             nextSteamWindowCheck = now + 1000L
@@ -703,7 +713,7 @@ internal class SteamDesktopHost(
                     "account", "workshop" -> !workshop || !isResumed
                     else -> false
                 }
-                if (backgroundSteam && !steamBackgrounded) {
+                if (session.usesSteam && backgroundSteam && !steamBackgrounded) {
                     capture.hideSteamDesktop()
                     nextSteamWindowCheck = 0L
                 }
@@ -744,7 +754,7 @@ internal class SteamDesktopHost(
                     )
                     runOnUiThread {
                         if (resumed && !returningToLauncher && route == model.route) {
-                            showDesktop(ready, game, displayPhase)
+                            showDesktop(ready, game, if (!session.usesSteam && displayPhase.isEmpty()) "preparing" else displayPhase)
                         }
                     }
                 }

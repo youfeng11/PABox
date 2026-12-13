@@ -14,7 +14,7 @@ import java.security.MessageDigest
 import java.util.Properties
 import java.util.function.BooleanSupplier
 
-/** Cold-install check using only the runtime and Steam client packaged inside the APK. */
+/** Cold-install check using only the packaged runtime, without a Steam client or network. */
 class SteamRuntimeBundleDeviceTest {
     @Test
     fun preparesAnIsolatedFreshRuntimeUsingOnlyBundledAssets() {
@@ -40,17 +40,14 @@ class SteamRuntimeBundleDeviceTest {
             assertEquals("zstd", index.getProperty("compression"))
             assertEquals(packages.filter { it != client }.map { it.getString("sha256") }.toSet(),
                 index.getProperty("packages").split(' ').toSet())
-            context.assets.open("steam-client/${client.getString("sha256")}.zip.part").use { source ->
-                assertTrue(source.read() >= 0)
-            }
-            var totalBytes = 0L
+            assertTrue(context.assets.list("steam-client").isNullOrEmpty())
             val began = SystemClock.elapsedRealtime()
             val root = SteamRuntimeProvisioner.prepare(isolated, BooleanSupplier { false },
-                SteamRuntimeProvisioner.Progress { _, total -> totalBytes = total })
+                SteamRuntimeProvisioner.Progress { _, _ -> fail("Local launch tried to download") }, withSteam = false)
             val elapsed = SystemClock.elapsedRealtime() - began
             assertTrue(SteamRuntimeProvisioner.isPrepared(root))
             assertTrue(Files.isExecutable(root.resolve("box64-linux")))
-            assertEquals(client.getLong("size"), totalBytes)
+            assertFalse(SteamRuntimeProvisioner.hasClient(root))
             for (entry in packages.filter { it != client }) {
                 val required = entry.getJSONArray("files")
                 for (i in 0 until required.length()) {
@@ -60,10 +57,10 @@ class SteamRuntimeBundleDeviceTest {
             }
             val before = Files.getLastModifiedTime(root.resolve("box64-linux"))
             SteamRuntimeProvisioner.prepare(isolated, BooleanSupplier { false },
-                SteamRuntimeProvisioner.Progress { _, _ -> fail("Prepared runtime requested another download") })
+                SteamRuntimeProvisioner.Progress { _, _ -> fail("Prepared runtime requested another download") }, withSteam = false)
             assertEquals(before, Files.getLastModifiedTime(root.resolve("box64-linux")))
             Log.i("RuntimeBundleTest", "Fresh runtime prepared in ${elapsed}ms; " +
-                "285 bundled packages, only ${totalBytes} bytes of bundled Valve package processed")
+                "no Steam client downloaded")
         } finally {
             testRoot.deleteRecursively()
         }

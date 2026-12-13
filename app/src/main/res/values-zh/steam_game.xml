@@ -1,12 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="steam_install_consent">同意并安装</string>
-    <string name="steam_first_install_terms">登录 Steam 后安装《监狱建筑师》和已拥有的 DLC。点击「同意并安装」即表示同意 &lt;a href="https://legal.paradoxplaza.com/eula?locale=zh"&gt;Paradox 用户协议&lt;/a&gt;，并确认已阅读 &lt;a href="https://legal.paradoxplaza.com/privacy?locale=zh"&gt;隐私政策&lt;/a&gt;。</string>
+    <string name="steam_first_install_terms">Steam 将安装《监狱建筑师》和已购 DLC，完成后启动游戏。点击「同意并安装」即表示同意 &lt;a href="https://legal.paradoxplaza.com/eula?locale=zh"&gt;Paradox 用户协议&lt;/a&gt;，并确认已阅读 &lt;a href="https://legal.paradoxplaza.com/privacy?locale=zh"&gt;隐私政策&lt;/a&gt;。</string>
+    <string name="game_resume_terms">上次安装尚未完成，Steam 将继续下载缺失文件，完成后启动游戏。点击「同意并继续安装」即表示同意 &lt;a href="https://legal.paradoxplaza.com/eula?locale=zh"&gt;Paradox 用户协议&lt;/a&gt;，并确认已阅读 &lt;a href="https://legal.paradoxplaza.com/privacy?locale=zh"&gt;隐私政策&lt;/a&gt;。</string>
+    <string name="game_sync_terms">已有游戏文件，Steam 将校验并补齐更新和已购 DLC，完成后启动游戏。点击「同意并同步」即表示同意 &lt;a href="https://legal.paradoxplaza.com/eula?locale=zh"&gt;Paradox 用户协议&lt;/a&gt;，并确认已阅读 &lt;a href="https://legal.paradoxplaza.com/privacy?locale=zh"&gt;隐私政策&lt;/a&gt;。</string>
+    <string name="game_first_launch">可离线游玩，首次启动会解压游戏文件。</string>
+    <string name="game_online_ready">已连接 Steam，启动前将检查云存档。</string>
+    <string name="game_sign_in">登录 Steam</string>
+    <string name="game_sign_in_required">本地游戏文件不完整，请登录 Steam 后安装或继续下载。</string>
+    <string name="game_reconnect">需要重新连接 Steam 才能继续。</string>
+    <string name="game_sync_play">同意并同步</string>
+    <string name="game_resume_install">同意并继续安装</string>
     <string name="steam_play">开始游戏</string>
     <string name="steam_downloading">正在下载《监狱建筑师》… %1$d%%</string>
     <string name="steam_preprocessing_archive">正在预处理 %1$s…</string>
     <string name="steam_preparing_game">正在准备游戏…</string>
-    <string name="steam_ready">游戏已就绪。</string>
+    <string name="steam_ready">可离线游玩，存档保存在本机。</string>
     <string name="steam_desktop_download_game">Steam 正在下载《监狱建筑师》…</string>
     <string name="steam_runtime_download">正在下载 Steam Linux 运行环境…</string>
     <string name="steam_runtime_downloading">正在下载 Steam Linux 运行环境… %1$d%%</string>
@@ -36,7 +45,7 @@
     <string name="steam_desktop_retrying">Steam 意外退出，正在重试…</string>
     <string name="steam_desktop_start_failed">无法启动 Steam。</string>
     <string name="steam_desktop_keyboard">键盘</string>
-    <string name="steam_desktop_preparing">正在下载并校验 Steam 运行环境… %1$d%%</string>
+    <string name="steam_desktop_preparing">正在下载并校验 Steam 客户端… %1$d%%</string>
     <string name="steam_workshop_web">创意工坊</string>
     <string name="steam_workshop_opening">正在打开 Steam 创意工坊…</string>
     <string name="steam_workshop_back">返回</string>
@@ -80,19 +89,25 @@
     <string name="steam_drag_to_pan">切换为拖动平移地图</string>
     <string name="steam_drag_to_build">切换为拖动建造</string>
     <string name="steam_account_title">Steam 账号</string>
-    <string name="steam_sign_in_summary">登录后可使用创意工坊和云存档</string>
+    <string name="steam_sign_in_summary">登录 Steam 以使用创意工坊和云存档</string>
     <string name="steam_account_stopped">登录与管理 Steam 会话</string>
     <string name="steam_account_starting">正在启动 Steam…</string>
     <string name="steam_account_signed_out">未登录 · 点击登录</string>
     <string name="steam_account_connecting">正在连接 Steam…</string>
     <string name="steam_account_ready">已登录 · 已验证拥有游戏</string>
+    <string name="game_offline_ready">Steam 已离线，可使用本地存档游玩。</string>
+    <string name="steam_reconnect_summary">重新连接 Steam 以使用创意工坊和云存档</string>
     <string name="steam_account_offline">Steam 处于离线模式</string>
     <string name="steam_account_failed">Steam 已断开 · 点击重新打开</string>
     <string name="steam_account_open">打开 Steam 账号</string>
     <string name="steam_account_opening">正在打开 Steam 账号…</string>
+    <string name="steam_client_download_failed">Steam 客户端下载失败，请检查网络后返回重试。</string>
+    <string name="steam_download_title">下载 Steam 客户端？</string>
+    <string name="steam_download_notice">首次登录需要下载 Steam 客户端和更新，合计约 800 MB。实际大小随版本变化，建议使用 Wi-Fi。</string>
+    <string name="steam_download_confirm">下载并继续</string>
     <string name="steam_account_required">需要登录 Steam</string>
     <string name="steam_account_workshop_required">请先在 Steam 账号页面登录，再返回使用创意工坊。</string>
-    <string name="steam_account_install_required">未找到完整的本地游戏文件。请先在 Steam 账号页面登录，再返回安装游戏。</string>
+    <string name="steam_account_install_required">需要登录 Steam 才能继续，请打开 Steam 账号。</string>
     <string name="steam_account_verifying">正在验证游戏许可…</string>
     <string name="steam_account_rejected">此账号未拥有游戏</string>
     <string name="steam_account_rejected_detail">PABox 仅接受拥有游戏有效许可的 Steam 账号。请在 Steam 中切换账号后重新验证。</string>
@@ -110,6 +125,6 @@
     <string name="steam_keep_waiting">继续等待</string>
     <string name="steam_use_local_saves">使用本地存档</string>
     <string name="steam_return_home">返回首页</string>
-    <string name="steam_registration_required">需要在 Steam 登记现有游戏文件。请返回首页，点击「同意并安装」。</string>
+    <string name="steam_registration_required">需要在 Steam 登记游戏文件，请返回首页确认同步。</string>
     <string name="steam_offline_install_required">游戏文件不完整或有更新尚未完成，请连接 Steam 完成安装。</string>
 </resources>

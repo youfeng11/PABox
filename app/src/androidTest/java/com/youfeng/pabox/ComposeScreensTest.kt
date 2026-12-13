@@ -38,12 +38,16 @@ import com.youfeng.pabox.input.ControlElementDescription
 import com.youfeng.pabox.input.InputControlsView
 import com.youfeng.pabox.input.MouseStickElement
 import com.youfeng.pabox.steam.account.SteamAccountState
+import com.youfeng.pabox.steam.install.GameAvailability
 import com.youfeng.pabox.ui.common.OptionDialog
 import com.youfeng.pabox.ui.common.PABoxTheme
 import com.youfeng.pabox.ui.controls.ControlsEditorScreen
 import com.youfeng.pabox.ui.controls.GamepadMapperScreen
 import com.youfeng.pabox.ui.desktop.DesktopScreen
 import com.youfeng.pabox.ui.desktop.SteamStatusCard
+import com.youfeng.pabox.ui.launcher.DesktopDestination
+import com.youfeng.pabox.ui.launcher.LaunchPlan
+import com.youfeng.pabox.ui.launcher.LauncherAction
 import com.youfeng.pabox.ui.launcher.LauncherContent
 import com.youfeng.pabox.ui.launcher.LauncherPage
 import com.youfeng.pabox.ui.launcher.LauncherScreen
@@ -59,17 +63,18 @@ class ComposeScreensTest {
 
     @Test
     fun launcherOffersPlayWorkshopAndGitHub() {
-        var installed by mutableStateOf(false)
+        var files by mutableStateOf(GameAvailability.MISSING)
         var account by mutableStateOf(SteamAccountState.SIGNED_OUT)
         var action = ""
         compose.setContent {
             PABoxTheme {
-                LauncherScreen(installed, { action = "play" }, { action = "workshop" }, { action = "github" },
+                LauncherScreen(LaunchPlan.resolve(files, account), { action = "primary" }, { action = "workshop" }, { action = "github" },
                     accountState = account, onAccount = { action = "account" })
             }
         }
-        compose.onNodeWithText(label(R.string.steam_install_consent)).assertHeightIsAtLeast(56.dp).performClick()
-        compose.runOnIdle { assertEquals("play", action); installed = true }
+        compose.onNodeWithText(label(R.string.steam_account_title)).assertDoesNotExist()
+        compose.onNodeWithText(label(R.string.game_sign_in)).assertHeightIsAtLeast(56.dp).performClick()
+        compose.runOnIdle { assertEquals("primary", action); files = GameAvailability.REGISTERED }
         compose.onNodeWithText(label(R.string.steam_play)).assertIsDisplayed()
         compose.onNodeWithText(label(R.string.steam_workshop_web)).assertDoesNotExist()
         compose.onNodeWithText(label(R.string.steam_sign_in_summary)).assertExists()
@@ -87,8 +92,39 @@ class ComposeScreensTest {
     }
 
     @Test
+    fun primaryActionTracksSignInRegistrationAndLocalFiles() {
+        var ui by mutableStateOf(LauncherUiState(files = GameAvailability.BUNDLED))
+        var action: LauncherAction? = null
+        compose.setContent {
+            PABoxTheme { LauncherContent(ui, GameSettings(), { action = it }, {}, {}, {}, {}) }
+        }
+        compose.onNodeWithText(label(R.string.game_first_launch)).assertIsDisplayed()
+        compose.onNodeWithText(label(R.string.steam_play)).performClick()
+        compose.runOnIdle {
+            assertEquals(LauncherAction.Primary, action)
+            ui = ui.copy(files = GameAvailability.IMPORTED, account = SteamAccountState.READY)
+        }
+        compose.onNodeWithText(label(R.string.game_sync_play)).assertIsDisplayed()
+        compose.onNodeWithText(label(R.string.steam_play)).assertDoesNotExist()
+        compose.runOnIdle { ui = ui.copy(files = GameAvailability.INCOMPLETE) }
+        compose.onNodeWithText(label(R.string.game_resume_install)).assertIsDisplayed()
+        compose.runOnIdle { ui = ui.copy(files = GameAvailability.REGISTERED) }
+        compose.onNodeWithText(label(R.string.game_online_ready)).assertIsDisplayed()
+        compose.runOnIdle { ui = ui.copy(account = SteamAccountState.OFFLINE) }
+        compose.onNodeWithText(label(R.string.game_offline_ready)).assertIsDisplayed()
+        compose.onNodeWithText(label(R.string.steam_reconnect_summary)).assertExists()
+        compose.onNodeWithText(label(R.string.steam_workshop_web)).assertDoesNotExist()
+        compose.runOnIdle { ui = ui.copy(account = SteamAccountState.VERIFY_FAILED) }
+        compose.onNodeWithText(label(R.string.steam_account_retry)).assertIsDisplayed()
+        compose.runOnIdle { ui = ui.copy(account = SteamAccountState.SIGNED_OUT,
+            pendingDownload = DesktopDestination.Account) }
+        compose.onNodeWithText(label(R.string.steam_download_confirm)).performClick()
+        compose.runOnIdle { assertEquals(LauncherAction.ConfirmDownload, action) }
+    }
+
+    @Test
     fun settingsMovesInAndOutBeforeThePreviousPageIsDisposed() {
-        var ui by mutableStateOf(LauncherUiState(installed = true))
+        var ui by mutableStateOf(LauncherUiState(files = GameAvailability.REGISTERED))
         compose.setContent {
             PABoxTheme { LauncherContent(ui, GameSettings(), {}, {}, {}, {}, {}) }
         }
@@ -118,7 +154,7 @@ class ComposeScreensTest {
 
     @Test
     fun unchangedNavigationEntryReflectsAccountAndSettingsChanges() {
-        var ui by mutableStateOf(LauncherUiState(installed = true))
+        var ui by mutableStateOf(LauncherUiState(files = GameAvailability.REGISTERED))
         var settings by mutableStateOf(GameSettings())
         compose.setContent {
             PABoxTheme { LauncherContent(ui, settings, {}, {}, {}, {}, {}) }

@@ -85,6 +85,12 @@ class GameSourceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not links"):
             ci.prepare(self.work, self.digest(source), source)
 
+    def test_missing_runtime_library_is_rejected(self):
+        del self.files["lib64/libsndio.so.6.1"]
+        source = self.archive()
+        with self.assertRaisesRegex(ValueError, "one Linux game directory"):
+            ci.prepare(self.work, self.digest(source), source)
+
     def test_windows_executable_is_rejected(self):
         self.files["PrisonArchitect.x86_64"] = b"MZ" + bytes(30)
         source = self.archive()

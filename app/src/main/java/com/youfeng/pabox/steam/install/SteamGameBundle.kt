@@ -1,7 +1,7 @@
 package com.youfeng.pabox.steam.install
 
 import com.github.luben.zstd.ZstdInputStream
-import com.youfeng.pabox.game.GAME_EXECUTABLE
+import com.youfeng.pabox.game.GameFiles
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -85,8 +85,7 @@ internal object SteamGameBundle {
                 }
             }
             if (files != expectedFiles || bytes != expectedBytes ||
-                !Files.isExecutable(staging.resolve(GAME_EXECUTABLE)) ||
-                !Files.isRegularFile(staging.resolve("main.dat"))
+                !GameFiles.complete(staging.toFile())
             ) throw IOException("Incomplete bundled Linux game")
             if (cancelled.asBoolean) throw IOException("Game installation cancelled")
             try {

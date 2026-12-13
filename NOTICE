@@ -13,12 +13,13 @@ This program is distributed in the hope that it will be useful, but WITHOUT ANY
 WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
 PARTICULAR PURPOSE. See the GNU General Public License for more details.
 
-PABox does NOT include or distribute Prison Architect or any of its assets.
-Prison Architect is a proprietary game published by Paradox Interactive and
-originally developed by Introversion Software; users supply their own copy of
-the x86_64 Linux build. PABox only translates and launches that copy. This
+PABox supports builds with and without bundled Linux game files.
+Prison Architect is proprietary software published by Paradox Interactive and
+originally developed by Introversion Software. The PABox license covers only
+PABox code and grants no rights to the game or its assets. This
 project is not affiliated with, endorsed by or connected to either company.
-The launcher displays the official Steam header from the local Steam cache or Steam CDN.
+The launcher bundles the English and Chinese Prison Architect header images from Steam.
+Source: https://store.steampowered.com/app/233450/
 Steam and the Steam logo are trademarks of Valve Corporation.
 The GitHub link uses the Primer Octicons GitHub mark from GitHub, Inc.
 Source: https://github.com/primer/octicons/blob/main/icons/mark-github-16.svg
@@ -64,8 +65,8 @@ archive SHA-256 values, removes unused package contents and shares identical
 libraries through symbolic links. Original package URLs, checksums, Debian
 control metadata and copyright notices are under
 app/src/main/assets/licenses/debian-runtime/. The tgcompat notices are under
-app/src/main/assets/licenses/steam-linux-runtime/. The initial Steam client archive is fetched unmodified from Valve during the
-APK build; its URL and checksum are pinned in the same runtime manifest.
+app/src/main/assets/licenses/steam-linux-runtime/. The optional Steam client is downloaded
+from Valve on demand. Its URL and checksum are pinned in the runtime manifest.
 
 Box64                   MIT License          Copyright (c) 2020 ptitSeb
                         The fallback Linux build comes from the Debian arm64 package.

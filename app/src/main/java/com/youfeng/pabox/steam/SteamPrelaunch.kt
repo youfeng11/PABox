@@ -2,6 +2,7 @@ package com.youfeng.pabox.steam
 
 import android.content.Context
 import android.util.Log
+import com.youfeng.pabox.steam.runtime.SteamRuntimeProvisioner
 import java.io.IOException
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -38,9 +39,13 @@ internal object SteamPrelaunch {
         Thread({
             containerLock.withLock {
                 if (attempt.cancelled) return@withLock
+                if (!SteamRuntimeProvisioner.canPrelaunch(SteamRuntimeProvisioner.location(app))) {
+                    synchronized(this) { if (pending === attempt) pending = null }
+                    return@withLock
+                }
                 try {
                     val session = SteamDesktopSession.prepare(
-                        app, SteamDesktopSession.Mode.IDLE, { attempt.cancelled }, { _, _ -> }, {},
+                        app, SteamDesktopSession.Mode.IDLE, true, { attempt.cancelled }, { _, _ -> }, {},
                     )
                     attempt.session = session
                     session.configureDesktop()
@@ -51,6 +56,7 @@ internal object SteamPrelaunch {
                 } catch (failure: IOException) {
                     if (!attempt.cancelled) Log.w(TAG, "Steam prelaunch failed", failure)
                     attempt.cancel()
+                    drainCancelled()
                 } catch (_: InterruptedException) {
                     attempt.cancel()
                     Thread.currentThread().interrupt()
@@ -69,11 +75,11 @@ internal object SteamPrelaunch {
     }
 
     /** Call with containerLock held so no replacement can start until an unused client has exited. */
-    fun claim(config: SteamDesktopConfig): Running? {
+    fun claim(config: SteamDesktopConfig, usesSteam: Boolean): Running? {
         val attempt = takePending() ?: return null
         val session = attempt.session
         val process = attempt.process
-        if (!attempt.cancelled && session != null && process?.isAlive == true && attempt.config == config) {
+        if (usesSteam && !attempt.cancelled && session != null && process?.isAlive == true && attempt.config == config) {
             session.releasePreparedShutdown()
             Log.i(TAG, "Joined prelaunched Steam")
             return Running(session, process)

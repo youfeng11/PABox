@@ -2,12 +2,21 @@
 <resources>
     <string name="app_name" translatable="false">PABox</string>
     <string name="steam_install_consent">Agree and install</string>
-    <string name="steam_first_install_terms">Sign in to Steam to install Prison Architect and the DLC you own. By choosing Agree and install, you accept the &lt;a href="https://legal.paradoxplaza.com/eula?locale=en"&gt;Paradox user agreement&lt;/a&gt; and confirm you have read its &lt;a href="https://legal.paradoxplaza.com/privacy?locale=en"&gt;privacy policy&lt;/a&gt;.</string>
+    <string name="steam_first_install_terms">Steam will install Prison Architect and owned DLC, then launch the game. By choosing Agree and install, you accept the &lt;a href="https://legal.paradoxplaza.com/eula?locale=en"&gt;Paradox user agreement&lt;/a&gt; and confirm you have read its &lt;a href="https://legal.paradoxplaza.com/privacy?locale=en"&gt;privacy policy&lt;/a&gt;.</string>
+    <string name="game_resume_terms">Steam will resume the incomplete installation and launch the game when ready. By choosing Agree and resume, you accept the &lt;a href="https://legal.paradoxplaza.com/eula?locale=en"&gt;Paradox user agreement&lt;/a&gt; and confirm you have read its &lt;a href="https://legal.paradoxplaza.com/privacy?locale=en"&gt;privacy policy&lt;/a&gt;.</string>
+    <string name="game_sync_terms">Steam will reuse the game files, download any missing updates and owned DLC, then launch the game. By choosing Agree and sync, you accept the &lt;a href="https://legal.paradoxplaza.com/eula?locale=en"&gt;Paradox user agreement&lt;/a&gt; and confirm you have read its &lt;a href="https://legal.paradoxplaza.com/privacy?locale=en"&gt;privacy policy&lt;/a&gt;.</string>
+    <string name="game_first_launch">Play offline. Game files will be unpacked on first launch.</string>
+    <string name="game_online_ready">Connected to Steam. Cloud saves will be checked before launch.</string>
+    <string name="game_sign_in">Sign in to Steam</string>
+    <string name="game_sign_in_required">Sign in to Steam to install the game or resume an unfinished download.</string>
+    <string name="game_reconnect">Reconnect to Steam to continue.</string>
+    <string name="game_sync_play">Agree and sync</string>
+    <string name="game_resume_install">Agree and resume</string>
     <string name="steam_play">Play</string>
     <string name="steam_downloading">Downloading Prison Architect… %1$d%%</string>
     <string name="steam_preprocessing_archive">Preprocessing %1$s…</string>
     <string name="steam_preparing_game">Preparing the game…</string>
-    <string name="steam_ready">Ready to play.</string>
+    <string name="steam_ready">Play offline with saves stored on this device.</string>
     <string name="steam_desktop_download_game">Downloading Prison Architect through Steam…</string>
     <string name="steam_runtime_download">Downloading Steam Linux Runtime…</string>
     <string name="steam_runtime_downloading">Downloading Steam Linux Runtime… %1$d%%</string>
@@ -39,7 +48,7 @@
     <string name="steam_desktop_retrying">Steam closed unexpectedly. Trying again…</string>
     <string name="steam_desktop_start_failed">Steam could not start.</string>
     <string name="steam_desktop_keyboard">Keyboard</string>
-    <string name="steam_desktop_preparing">Preparing the Steam runtime… %1$d%%</string>
+    <string name="steam_desktop_preparing">Downloading and verifying the Steam client… %1$d%%</string>
     <string name="steam_workshop_web">Steam Workshop</string>
     <string name="steam_workshop_opening">Opening Steam Workshop…</string>
     <string name="steam_workshop_back">Back</string>
@@ -83,19 +92,25 @@
     <string name="steam_drag_to_pan">Switch to drag-to-pan</string>
     <string name="steam_drag_to_build">Switch to drag-to-build</string>
     <string name="steam_account_title">Steam account</string>
-    <string name="steam_sign_in_summary">Sign in to use Steam Workshop and cloud saves</string>
+    <string name="steam_sign_in_summary">Sign in to Steam to use the Workshop and cloud saves</string>
     <string name="steam_account_stopped">Sign in and manage your Steam session</string>
     <string name="steam_account_starting">Starting Steam…</string>
     <string name="steam_account_signed_out">Not signed in · tap to sign in</string>
     <string name="steam_account_connecting">Connecting to Steam…</string>
     <string name="steam_account_ready">Signed in · game ownership verified</string>
+    <string name="game_offline_ready">Steam is offline. You can play with local saves.</string>
+    <string name="steam_reconnect_summary">Reconnect to Steam to use the Workshop and cloud saves</string>
     <string name="steam_account_offline">Steam is offline</string>
     <string name="steam_account_failed">Steam disconnected · tap to reopen</string>
     <string name="steam_account_open">Open Steam account</string>
     <string name="steam_account_opening">Opening Steam account…</string>
+    <string name="steam_client_download_failed">Steam client download failed. Check your connection, go back and try again.</string>
+    <string name="steam_download_title">Download Steam?</string>
+    <string name="steam_download_notice">The first sign-in downloads the Steam client and updates (about 800 MB in total). The size varies by version. Wi-Fi is recommended.</string>
+    <string name="steam_download_confirm">Download and continue</string>
     <string name="steam_account_required">Steam sign-in required</string>
     <string name="steam_account_workshop_required">Sign in from the Steam account page, then return to Workshop.</string>
-    <string name="steam_account_install_required">Complete local game files were not found. Sign in from the Steam account page, then return to install.</string>
+    <string name="steam_account_install_required">Sign in to Steam to continue.</string>
     <string name="steam_account_verifying">Checking game ownership…</string>
     <string name="steam_account_rejected">This account does not own the game</string>
     <string name="steam_account_rejected_detail">PABox only accepts Steam accounts with a valid game license. Switch accounts in Steam, then return to verify again.</string>
@@ -113,6 +128,6 @@
     <string name="steam_keep_waiting">Keep waiting</string>
     <string name="steam_use_local_saves">Use local saves</string>
     <string name="steam_return_home">Return home</string>
-    <string name="steam_registration_required">Steam needs to register the existing files. Return home and select Agree and install.</string>
+    <string name="steam_registration_required">Return home to confirm Steam registration of the existing game files.</string>
     <string name="steam_offline_install_required">Game files are incomplete or an update is pending. Connect to Steam to finish installing.</string>
 </resources>

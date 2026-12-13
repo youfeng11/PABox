@@ -1,5 +1,6 @@
 package com.youfeng.pabox.game
 
+import com.youfeng.pabox.BuildConfig
 import com.youfeng.pabox.data.AppStorage
 import java.io.DataInputStream
 import java.io.File
@@ -13,17 +14,19 @@ class GameInstance(private val name: String) {
     val gamePath: String
         get() = AppStorage.requireSingleton().getInstanceDir(name).absolutePath
 
-    fun missingCoreFiles(): List<String> {
-        val root = File(gamePath)
-        val required = listOf(GAME_EXECUTABLE, "main.dat", "lib64/libSDL2-2.0.so.0")
-        val missing = required.filterNot { File(root, it).isFile }
-        if (missing.isEmpty() && !isX86_64Elf(File(root, GAME_EXECUTABLE))) {
-            return listOf("$GAME_EXECUTABLE (incomplete or corrupted)")
-        }
-        return missing
-    }
+    fun isComplete(): Boolean = GameFiles.complete(File(gamePath))
+}
 
-    fun isComplete(): Boolean = missingCoreFiles().isEmpty()
+internal object GameFiles {
+    val required = BuildConfig.REQUIRED_GAME_FILES.split(',')
+
+    fun complete(root: File): Boolean {
+        val executable = File(root, GAME_EXECUTABLE)
+        return executable.canExecute() && required.all { name ->
+            val file = File(root, name)
+            file.isFile && file.length() > 0
+        } && isX86_64Elf(executable)
+    }
 
     private fun isX86_64Elf(file: File): Boolean {
         val length = file.length()
@@ -48,6 +51,6 @@ class GameInstance(private val name: String) {
             elf.getShort(54).toUShort().toLong() * elf.getShort(56).toUShort().toLong()
         val sectionTableEnd = elf.getLong(40) +
             elf.getShort(58).toUShort().toLong() * elf.getShort(60).toUShort().toLong()
-        return programTableEnd <= length && sectionTableEnd <= length
+        return programTableEnd in 0..length && sectionTableEnd in 0..length
     }
 }

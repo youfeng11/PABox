@@ -15,10 +15,7 @@ class SteamGameInstallationTest {
     fun steamRegistrationRequiresAnInstalledManifest() {
         val runtime = folder.root.toPath()
         val game = SteamGameInstallation.steamGameDirectory(runtime)
-        Files.createDirectories(game)
-        val executable = Files.createFile(game.resolve("PrisonArchitect.x86_64"))
-        executable.toFile().setExecutable(true)
-        Files.createFile(game.resolve("main.dat"))
+        writeGame(game)
         val manifest = game.parent.parent.resolve("appmanifest_233450.acf")
 
         assertFalse(SteamGameInstallation.isInstalledInSteam(runtime))
@@ -28,20 +25,19 @@ class SteamGameInstallationTest {
 
         Files.write(manifest, "\t\"StateFlags\"\t\"4\"\n".toByteArray(StandardCharsets.UTF_8))
         assertTrue(SteamGameInstallation.isInstalledInSteam(runtime))
+        Files.delete(game.resolve("lib64/libsndio.so.6.1"))
+        assertFalse(SteamGameInstallation.isInstalledInSteam(runtime))
+        assertFalse(SteamGameInstallation.isReadyToLaunch(runtime))
+        writeGame(game)
+        Files.write(game.resolve("main.dat"), byteArrayOf())
+        assertFalse(SteamGameInstallation.isReadyToLaunch(runtime))
     }
 
     @Test
     fun completeLocalFilesLaunchWithoutSteamRegistration() {
         val runtime = folder.root.toPath()
         val game = SteamGameInstallation.steamGameDirectory(runtime)
-        val required = listOf("PrisonArchitect.x86_64", "main.dat", "sounds.dat", "collectables.dat", "prisons.dat",
-            "lib64/libsteam_api.so", "lib64/libpops_api.so", "lib64/libSDL2-2.0.so.0")
-        for (name in required) {
-            val file = game.resolve(name)
-            Files.createDirectories(file.parent)
-            Files.write(file, byteArrayOf(1))
-        }
-        game.resolve("PrisonArchitect.x86_64").toFile().setExecutable(true)
+        writeGame(game)
         assertFalse(SteamGameInstallation.isInstalledInSteam(runtime))
         assertTrue(SteamGameInstallation.isReadyToLaunch(runtime))
         val imported = SteamGameInstallation.availabilityAt(runtime)

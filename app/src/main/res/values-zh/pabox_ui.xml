@@ -3,6 +3,8 @@
     <string name="launcher_github_summary">项目源代码</string>
     <string name="launcher_github_open_error">没有可打开 GitHub 链接的应用。</string>
     <string name="steam_game_title">监狱建筑师</string>
+    <string name="launcher_closing">正在退出 PABox…</string>
+    <string name="launcher_local_game">本地游戏</string>
     <string name="steam_linux_platform">Steam Linux</string>
     <string name="steam_workshop_summary">浏览和订阅模组</string>
     <string name="steam_wait">请耐心等待。</string>
