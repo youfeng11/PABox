@@ -257,6 +257,12 @@ androidComponents.onVariants { variant ->
     variant.sources.assets?.addGeneratedSourceDirectory(steamGame, PrepareSteamGame::outputDirectory)
 }
 
+val signingPropertiesPath = providers.environmentVariable("PABOX_SIGNING_PROPERTIES").orNull
+val signingPropertiesFile = signingPropertiesPath?.let { rootProject.file(it) }
+    ?: rootProject.file("signing/keystore.properties")
+val signRelease = signingPropertiesFile.isFile
+check(signingPropertiesPath == null || signRelease) { "PABOX_SIGNING_PROPERTIES must point to a file" }
+
 android {
     namespace = "com.youfeng.pabox"
     compileSdk = 36
@@ -312,12 +318,28 @@ android {
         }
     }
 
+    if (signRelease) {
+        val signing = Properties().apply {
+            signingPropertiesFile.reader(Charsets.UTF_8).use { load(it) }
+        }
+        fun required(name: String) = requireNotNull(signing.getProperty(name)?.takeIf { it.isNotBlank() }) {
+            "Missing $name in the signing properties file"
+        }
+
+        signingConfigs.create("release") {
+            storeFile = signingPropertiesFile.parentFile.resolve(required("storeFile"))
+            storePassword = required("storePassword")
+            keyAlias = required("keyAlias")
+            keyPassword = signing.getProperty("keyPassword") ?: storePassword
+            enableV2Signing = true
+            enableV3Signing = true
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Test-cycle convenience: debug-signed release so adb install -r replaces the
-            // debug build without wiping app data. Real distribution re-signs anyway.
-            signingConfig = signingConfigs.getByName("debug")
+            if (signRelease) signingConfig = signingConfigs.getByName("release")
         }
         debug {
             isJniDebuggable = true
@@ -333,7 +355,8 @@ android {
         val variantBuildType = buildType.name
         val variantVersion = versionName
         outputs.withType<ApkVariantOutput>().configureEach {
-            outputFileName = "PABox-$variantBuildType-$variantVersion.apk"
+            val suffix = if (variantBuildType == "release" && !signRelease) "-unsigned" else ""
+            outputFileName = "PABox-$variantBuildType-$variantVersion$suffix.apk"
         }
     }
 }

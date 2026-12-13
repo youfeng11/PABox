@@ -79,6 +79,14 @@ Compose 按生命周期收集 ViewModel 的 `StateFlow`。首页和游戏内菜�
 
 基础依赖清单位于 `app/src/main/assets/steam-runtime-1.json`。修改清单后，运行 `python tools/steam-graphics/pack-runtime.py` 重新生成 `steam-runtime-base` 和对应版权说明，再构建 APK。需要 Python 3.14，较旧版本可安装 `zstandard`。可用 `--cache <目录>` 复用原始依赖包，`--level` 调整 zstd 压缩级别（默认 19）。基础依赖的压缩分片随项目保存。Steam 初始客户端由 Gradle 的 `prepareSteamClient` 任务按清单中的 URL、大小和 SHA-256 自动下载到 `.gradle/steam-client`，再作为生成资源打包，修改版本清单后会自动刷新。缓存存在时可离线构建。首次构建需要联网。GitHub Actions 同样自动准备并缓存客户端。
 
+### APK 签名
+
+Debug 使用 Android 调试密钥。Release 默认读取 项目根目录下的 `signing/keystore.properties`（整个 `signing/` 目录已由 Git 忽略），也可用环境变量 `PABOX_SIGNING_PROPERTIES` 指定配置文件。缺少配置时输出 `-unsigned.apk`，不能直接安装。
+
+配置文件需要 `storeFile`、`storePassword` 和 `keyAlias`。密钥文件路径相对于配置文件，`keyPassword` 默认与密钥库密码相同。请在仓库外安全备份密钥库和密码。
+
+Actions 仅在 main 分支的推送和手动构建中使用 `PABOX_KEYSTORE_BASE64` 和 `PABOX_KEYSTORE_PASSWORD` 两个 Secrets 签名。密钥别名为 `pabox`。未配置时保留未签名包，PR 构建不使用签名密钥。
+
 ### 构建时内置游戏
 
 提供已安装的 Steam Linux 游戏目录，即可生成包含游戏文件的完整包。

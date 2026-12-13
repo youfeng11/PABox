@@ -106,11 +106,37 @@ jobs:
         env:
           ANDROID_NDK_HOME: ${{ env.NDK_HOME }}
 
+      - name: Sign Release APK
+        id: signing
+        shell: bash
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.PABOX_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.PABOX_KEYSTORE_PASSWORD }}
+          VERSION: ${{ steps.app_version.outputs.name }}
+        run: |
+          if [[ -z "$KEYSTORE_BASE64" && -z "$KEYSTORE_PASSWORD" ]]; then
+            echo "No release key configured. Keeping the unsigned APK."
+            exit 0
+          fi
+          test -n "$KEYSTORE_BASE64" && test -n "$KEYSTORE_PASSWORD" || exit 1
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/pabox.XXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key"
+          apk="app/build/outputs/apk/release/PABox-release-$VERSION"
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$signer" sign --ks "$key" --ks-key-alias pabox --ks-pass env:KEYSTORE_PASSWORD \
+            --out "$apk.apk" "$apk-unsigned.apk"
+          "$signer" verify --verbose --print-certs "$apk.apk" | tee "$RUNNER_TEMP/pabox-certificate.txt"
+          grep -Fxi 'Signer #1 certificate SHA-256 digest: 21cb4266ed5e02d72df39fd211fdb4eb2073d68b52aeb3f9fa239975fa5d9fbd' "$RUNNER_TEMP/pabox-certificate.txt"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
       - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: PABox-release-${{ steps.app_version.outputs.name }}${{ env.BUNDLE_GAME == 'true' && '-with-game' || '' }}
-          path: app/build/outputs/apk/release/PABox-release-${{ steps.app_version.outputs.name }}.apk
+          name: PABox-release-${{ steps.app_version.outputs.name }}${{ steps.signing.outputs.signed != 'true' && '-unsigned' || '' }}${{ env.BUNDLE_GAME == 'true' && '-with-game' || '' }}
+          path: app/build/outputs/apk/release/PABox-release-${{ steps.app_version.outputs.name }}${{ steps.signing.outputs.signed != 'true' && '-unsigned' || '' }}.apk
           retention-days: 30
           compression-level: 0
           if-no-files-found: error
