@@ -11,6 +11,8 @@ internal enum class SteamAccountState { STOPPED, STARTING, SIGNED_OUT, CONNECTIN
 internal class SteamAccountLog(private val file: Path) {
     private var offset = if (Files.isRegularFile(file)) Files.size(file) else 0L
     private var state = SteamAccountState.STARTING
+    var logoutCount = 0L
+        private set
     var version = 0L
         private set
 
@@ -30,6 +32,7 @@ internal class SteamAccountLog(private val file: Path) {
                     if (terminator != 10 && terminator != 13) { input.seek(start); break }
                     input.seek(end)
                     val name = EVENT.find(line)?.groupValues?.get(1) ?: continue
+                    if (name == "Logout" || name == "LoggedOut") logoutCount++
                     if (name == "Success" || name == "Offline" || name == "OfflineMode") version++
                     state = when (name) {
                         "Success" -> SteamAccountState.READY

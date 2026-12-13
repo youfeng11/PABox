@@ -36,4 +36,18 @@ class SteamClientInstallTest {
         assertFalse(enabled("{", recent, auto))
         assertTrue(enabled("{", auto, recent, "}"))
     }
+
+    @Test fun explicitPreferenceWinsOverLegacyProfileOnEveryRestart() {
+        val runtime = temporary.root.toPath()
+        val config = runtime.resolve("profile/Steam/config/loginusers.vdf")
+        assertFalse(SteamClientInstall.autoLoginEnabled(runtime))
+        Files.createDirectories(config.parent)
+        Files.write(config, "{\n\"MostRecent\" \"1\"\n\"AllowAutoLogin\" \"1\"\n}\n".toByteArray())
+        assertTrue(SteamClientInstall.autoLoginEnabled(runtime))
+        SteamClientInstall.setPrelaunch(runtime, false)
+        assertFalse(SteamClientInstall.autoLoginEnabled(runtime))
+        Files.delete(config)
+        SteamClientInstall.setPrelaunch(runtime, true)
+        assertTrue(SteamClientInstall.autoLoginEnabled(runtime))
+    }
 }

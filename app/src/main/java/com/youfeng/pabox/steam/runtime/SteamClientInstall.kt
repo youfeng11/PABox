@@ -25,8 +25,26 @@ internal object SteamClientInstall {
         Files.delete(marker)
     }
 
-    fun autoLoginEnabled(root: Path): Boolean = legacyLogin(root)
+    // This preference only requests a client start. Steam still authenticates each session.
+    private const val PREFERENCE = "profile/.pabox-start-steam"
 
+    fun setPrelaunch(root: Path, enabled: Boolean) {
+        val file = root.resolve(PREFERENCE)
+        Files.createDirectories(file.parent)
+        val pending = file.resolveSibling(".pabox-start-steam.new")
+        Files.write(pending, byteArrayOf(if (enabled) 1 else 0))
+        Files.move(pending, file, ATOMIC_MOVE, REPLACE_EXISTING)
+    }
+
+    fun autoLoginEnabled(root: Path): Boolean = try {
+        val file = root.resolve(PREFERENCE)
+        if (Files.exists(file)) Files.newInputStream(file).use { it.read() == 1 }
+        else legacyLogin(root)
+    } catch (_: IOException) {
+        false
+    }
+
+    // Upgrade only. A single recent profile may omit AllowAutoLogin.
     private fun legacyLogin(root: Path): Boolean = try {
         Files.newBufferedReader(root.resolve("profile/Steam/config/loginusers.vdf")).useLines { lines ->
             hasAutoLoginUser(lines)

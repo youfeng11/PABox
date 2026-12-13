@@ -1,5 +1,6 @@
 package com.youfeng.pabox.steam.account
 
+import com.youfeng.pabox.steam.runtime.SteamClientInstall
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -105,6 +106,40 @@ class SteamAccountSessionTest {
             SteamAccountSession.retryLicense()
             reply(directory, token(directory), "owned")
             until { SteamAccountSession.state.value == SteamAccountState.READY }
+        } finally { client.destroy() }
+    }
+
+    @Test fun acceptedLoginPersistsUntilExplicitLogout() {
+        val runtime = folder.newFolder("runtime").toPath()
+        val session = folder.newFolder("desktop").toPath()
+        val client = Client()
+        val log = runtime.resolve("profile/Steam/logs/steamui_login.txt")
+        try {
+            SteamAccountSession.begin(runtime, session).observe(client)
+            login(runtime)
+            reply(session, token(session), "owned")
+            until { SteamAccountSession.state.value == SteamAccountState.READY }
+            assertTrue(SteamClientInstall.autoLoginEnabled(runtime))
+            Files.write(log, "SetLoginState: WaitingForCredentials - OK\n".toByteArray(), APPEND)
+            until { SteamAccountSession.state.value == SteamAccountState.SIGNED_OUT }
+            assertTrue(SteamClientInstall.autoLoginEnabled(runtime))
+            Files.write(log, "SetLoginState: Logout - OK\nSetLoginState: NoUser - OK\n".toByteArray(), APPEND)
+            until { !SteamClientInstall.autoLoginEnabled(runtime) }
+        } finally { client.destroy() }
+    }
+
+    @Test fun stoppingDesktopDoesNotForgetTheLogin() {
+        val runtime = folder.newFolder("runtime").toPath()
+        val session = folder.newFolder("desktop").toPath()
+        val client = Client()
+        val log = runtime.resolve("profile/Steam/logs/steamui_login.txt")
+        SteamClientInstall.setPrelaunch(runtime, true)
+        Files.createDirectories(log.parent)
+        try {
+            SteamAccountSession.begin(runtime, session, closing = { true }).observe(client)
+            Files.write(log, "SetLoginState: LoggedOut - OK\n".toByteArray())
+            until { SteamAccountSession.state.value == SteamAccountState.SIGNED_OUT }
+            assertTrue(SteamClientInstall.autoLoginEnabled(runtime))
         } finally { client.destroy() }
     }
 }

@@ -162,7 +162,7 @@ class SteamDesktopSession private constructor(
         if (isCancelled()) throw InterruptedException("Steam launch was cancelled")
 
         starting.run()
-        val account = if (usesSteam) SteamAccountSession.begin(runtimeDirectory, directory) else null
+        val account = if (usesSteam) SteamAccountSession.begin(runtimeDirectory, directory, closing = { stopped }) else null
         val launched = try {
             builder.redirectErrorStream(true)
                 .redirectOutput(directory.resolve("launch.log").toFile()).start()

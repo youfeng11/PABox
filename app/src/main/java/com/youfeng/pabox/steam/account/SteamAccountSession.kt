@@ -1,5 +1,6 @@
 package com.youfeng.pabox.steam.account
 
+import com.youfeng.pabox.steam.runtime.SteamClientInstall
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.IOException
@@ -22,16 +23,22 @@ internal object SteamAccountSession {
     }
 
     @Synchronized
-    fun begin(runtime: Path, directory: Path, now: () -> Long = System::nanoTime): Monitor {
+    fun begin(
+        runtime: Path, directory: Path, now: () -> Long = System::nanoTime,
+        closing: () -> Boolean = { false },
+    ): Monitor {
         val id = generation.incrementAndGet()
         current.value = SteamAccountState.STARTING
-        return Monitor(id, SteamAccountLog(runtime.resolve("profile/Steam/logs/steamui_login.txt")), directory, now)
+        return Monitor(id, runtime, closing, SteamAccountLog(runtime.resolve("profile/Steam/logs/steamui_login.txt")), directory, now)
     }
 
     class Monitor internal constructor(
-        private val id: Long, private val log: SteamAccountLog, private val directory: Path,
+        private val id: Long, private val runtime: Path, private val closing: () -> Boolean,
+        private val log: SteamAccountLog, private val directory: Path,
         private val now: () -> Long,
     ) {
+        private var seenLogout = 0L
+        private var saved: Boolean? = null
         private var nextOnlineCheck = 0L
         private val admission = SteamAccountAdmission()
         private var requestNumber = 0L
@@ -114,6 +121,22 @@ internal object SteamAccountSession {
             synchronized(SteamAccountSession) {
                 if (generation.get() != id) return
                 if (value.hasAcceptedAccount && observedRetry != retries.get()) return
+                // Do not interpret a shutdown, reconnect or initial credentials prompt as user logout.
+                val explicitLogout = log.logoutCount != seenLogout
+                val desired = when {
+                    value.hasAcceptedAccount -> true
+                    explicitLogout && !closing() -> false
+                    else -> null
+                }
+                if (desired != null && desired != saved) {
+                    try {
+                        SteamClientInstall.setPrelaunch(runtime, desired)
+                        saved = desired
+                        seenLogout = log.logoutCount
+                    } catch (_: IOException) {
+                        // The next poll retries without changing the live authentication result.
+                    }
+                } else seenLogout = log.logoutCount
                 current.value = value
             }
         }
