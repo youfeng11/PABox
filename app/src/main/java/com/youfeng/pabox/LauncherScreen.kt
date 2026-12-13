@@ -273,7 +273,12 @@ private fun LauncherActions(
             if (!accountState.hasAcceptedAccount) {
                 LauncherLinkCard(
                     title = stringResource(R.string.steam_account_title),
-                    summary = stringResource(accountState.summaryResource),
+                    summary = stringResource(
+                        when (accountState) {
+                            SteamAccountState.STOPPED, SteamAccountState.SIGNED_OUT -> R.string.steam_sign_in_summary
+                            else -> accountState.summaryResource
+                        }
+                    ),
                     onClick = onAccount,
                 ) { Icon(painterResource(R.drawable.ic_steam), null, it) }
             }

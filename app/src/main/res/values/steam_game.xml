@@ -75,6 +75,7 @@
     <string name="steam_drag_to_pan">Switch to drag-to-pan</string>
     <string name="steam_drag_to_build">Switch to drag-to-build</string>
     <string name="steam_account_title">Steam account</string>
+    <string name="steam_sign_in_summary">Sign in to use Steam Workshop and cloud saves</string>
     <string name="steam_account_stopped">Sign in and manage your Steam session</string>
     <string name="steam_account_starting">Starting Steam…</string>
     <string name="steam_account_signed_out">Not signed in · tap to sign in</string>

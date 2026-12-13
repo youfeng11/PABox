@@ -72,6 +72,7 @@
     <string name="steam_drag_to_pan">切换为拖动平移地图</string>
     <string name="steam_drag_to_build">切换为拖动建造</string>
     <string name="steam_account_title">Steam 账号</string>
+    <string name="steam_sign_in_summary">登录后可使用创意工坊和云存档</string>
     <string name="steam_account_stopped">登录与管理 Steam 会话</string>
     <string name="steam_account_starting">正在启动 Steam…</string>
     <string name="steam_account_signed_out">未登录 · 点击登录</string>

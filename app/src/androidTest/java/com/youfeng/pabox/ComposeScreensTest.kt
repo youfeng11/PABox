@@ -51,6 +51,7 @@ class ComposeScreensTest {
         compose.runOnIdle { assertEquals("play", action); installed = true }
         compose.onNodeWithText(label(R.string.steam_play)).assertIsDisplayed()
         compose.onNodeWithText(label(R.string.steam_workshop_web)).assertDoesNotExist()
+        compose.onNodeWithText(label(R.string.steam_sign_in_summary)).assertExists()
         compose.onNodeWithText(label(R.string.steam_account_title)).performScrollTo().performClick()
         compose.runOnIdle { assertEquals("account", action); account = SteamAccountState.READY }
         compose.onNodeWithText(label(R.string.steam_account_title)).assertDoesNotExist()
