@@ -46,6 +46,8 @@ class SteamDesktopSession private constructor(
     private var shutdownPipe: FileDescriptor? = null
     private lateinit var installProgress: SteamInstallProgress
     private var cloudStart = 0L
+    private var steamLaunch = false
+    private var launchGrant = ""
     private var steamLanguage = "english"
     private val steamAgreementTitle by lazy { readSteamDialogTitle("EulaDialog_Header") }
     private val steamInstallTitle by lazy { readSteamDialogTitle("Installer_Install") }
@@ -63,7 +65,7 @@ class SteamDesktopSession private constructor(
         if (isCancelled()) return
         val patches = try {
             GamePatches.prepare(
-                context.assets, gameDirectory, context.cacheDir.toPath().resolve("game-patches"), directory
+                context.assets, gameDirectory, context.cacheDir.toPath().resolve("game-patches"), directory, steamLaunch
             )
         } catch (failure: IOException) {
             Log.w(TAG, "Game patches unavailable; using the Steam executable", failure)
@@ -140,9 +142,8 @@ class SteamDesktopSession private constructor(
         }
         if (isCancelled()) throw InterruptedException("Steam launch was cancelled")
 
-        cloudStart = if (mode.runsGame() && !launchFilesReady) {
-            SteamGameInstallation.cloudLog(runtimeDirectory).toFile().length()
-        } else 0L
+        // Include transfers that start during prelaunch, before the user presses Play.
+        cloudStart = SteamGameInstallation.cloudLog(runtimeDirectory).toFile().length()
         starting.run()
         installProgress = SteamInstallProgress(runtimeDirectory)
         val account = SteamAccountSession.begin(runtimeDirectory, directory)
@@ -185,18 +186,27 @@ class SteamDesktopSession private constructor(
     }
 
     /** Prepare the existing session for a Play request from the launcher. */
-    fun prepareGameRequest(width: Int, height: Int): Boolean {
+    fun prepareGameRequest(width: Int, height: Int, steam: Boolean): Boolean {
+        // A reused session may have prepared a different account or a local game earlier.
+        steamLaunch = steam
+        launchGrant = if (steam) directory.resolve("license-check-granted").toFile()
+            .takeIf { it.isFile }?.readText()?.trim().orEmpty() else ""
+        Files.deleteIfExists(directory.resolve("game-ready"))
+        Files.deleteIfExists(directory.resolve("game-bindings"))
+        Files.deleteIfExists(directory.resolve("game-touch-state"))
+        touchState = null
         syncLauncherResolution(runtimeDirectory, width, height)
         if (!SteamGameInstallation.isReadyToLaunch(runtimeDirectory)) {
             SteamGameInstallation().stageForSteam(context, runtimeDirectory, BooleanSupplier(::isCancelled))
         }
-        val ready = SteamGameInstallation.isReadyToLaunch(runtimeDirectory)
-        cloudStart = if (ready) 0L else SteamGameInstallation.cloudLog(runtimeDirectory).toFile().length()
-        return ready
+        return if (steam) isGameInstalled() else SteamGameInstallation.isReadyToLaunch(runtimeDirectory)
     }
 
     fun openGame() {
-        Files.write(directory.resolve("open-game"), ByteArray(0))
+        val request = if (steamLaunch) "steam $launchGrant" else "local"
+        val temporary = directory.resolve("open-game.new")
+        Files.write(temporary, request.toByteArray(Charsets.US_ASCII))
+        Files.move(temporary, directory.resolve("open-game"), java.nio.file.StandardCopyOption.ATOMIC_MOVE, REPLACE_EXISTING)
     }
 
     fun isGameInstalled(): Boolean = SteamGameInstallation.isInstalledInSteam(runtimeDirectory)

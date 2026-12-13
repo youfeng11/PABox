@@ -6,13 +6,14 @@ extern void *dlsym(void *, const char *);
 extern _Noreturn void __libc_start_main(int (*)(int, char **, char **), int, char **,
                                       void *, void *, void *, void *);
 
-enum { OWNED = 0, NOT_OWNED = 10, NOT_READY = 11, UNSUPPORTED = 12, APP_ID = 233450 };
+enum { OWNED = 0, NOT_OWNED = 10, NOT_READY = 11, UNSUPPORTED = 12, OWNED_OFFLINE = 13, APP_ID = 233450 };
 typedef void *(*Factory)(const char *, int *);
 typedef int (*CreatePipe)(void *);
 typedef _Bool (*ReleasePipe)(void *, int);
 typedef int (*ConnectUser)(void *, int);
 typedef void (*ReleaseUser)(void *, int, int);
 typedef void *(*UserInterface)(void *, int, int, const char *);
+typedef _Bool (*LoggedOn)(void *);
 typedef SteamId (*GetUserId)(void *);
 typedef _Bool (*SubscribedApp)(void *, unsigned int);
 
@@ -43,15 +44,17 @@ static int probe_main(int argc, char **argv, char **env) {
     if (user) {
         void *steam_user = get_user(client, user, pipe, "SteamUser019");
         void *apps = get_apps(client, user, pipe, "STEAMAPPS_INTERFACE_VERSION008");
+        LoggedOn logged_on = (LoggedOn)method(steam_user, 1);
         GetUserId user_id = (GetUserId)method(steam_user, 2);
         SubscribedApp subscribed = (SubscribedApp)method(apps, 6);
-        if (user_id && subscribed) {
+        if (user_id && subscribed && logged_on) {
             SteamId before = user_id(steam_user);
             if (before) {
                 _Bool owned = subscribed(apps, APP_ID);
+                _Bool online = logged_on(steam_user);
                 /* Do not accept a result from an account which changed during the query. */
                 SteamId after = user_id(steam_user);
-                if (after == before) result = owned ? OWNED : NOT_OWNED;
+                if (after == before) result = !owned ? NOT_OWNED : (online ? OWNED : OWNED_OFFLINE);
             }
         }
         release_user(client, pipe, user);

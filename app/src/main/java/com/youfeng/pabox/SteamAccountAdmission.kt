@@ -1,6 +1,6 @@
 package com.youfeng.pabox
 
-internal enum class SteamLicenseResult { OWNED, NOT_OWNED, UNAVAILABLE }
+internal enum class SteamLicenseResult { OWNED, OWNED_OFFLINE, NOT_OWNED, UNAVAILABLE }
 
 /** Authentication is not admission: a matching license verdict is required for each login epoch. */
 internal class SteamAccountAdmission {
@@ -12,6 +12,7 @@ internal class SteamAccountAdmission {
         if (version != verifiedVersion) return SteamAccountState.VERIFYING
         return when (verdict) {
             SteamLicenseResult.OWNED -> auth
+            SteamLicenseResult.OWNED_OFFLINE -> SteamAccountState.OFFLINE
             SteamLicenseResult.NOT_OWNED -> SteamAccountState.REJECTED
             SteamLicenseResult.UNAVAILABLE -> SteamAccountState.VERIFY_FAILED
         }
@@ -25,6 +26,7 @@ internal class SteamAccountAdmission {
             if (fields.size != 2 || fields[0] != request) return null
             return when (fields[1]) {
                 "owned" -> SteamLicenseResult.OWNED
+                "owned-offline" -> SteamLicenseResult.OWNED_OFFLINE
                 "not-owned" -> SteamLicenseResult.NOT_OWNED
                 "unavailable" -> SteamLicenseResult.UNAVAILABLE
                 else -> null

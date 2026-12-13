@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SteamAccountAdmissionTest {
+    @Test fun cachedLoginWithoutAServerConnectionIsNotOnline() {
+        val admission = SteamAccountAdmission()
+        val result = SteamAccountAdmission.parseReply("1-1-1 owned-offline", "1-1-1")!!
+        admission.complete(1, result)
+        assertEquals(SteamAccountState.OFFLINE, admission.state(SteamAccountState.READY, 1))
+        assertFalse(admission.state(SteamAccountState.READY, 1).canUseWorkshop)
+    }
+
     @Test fun authenticationAloneIsNotAcceptedAsLogin() {
         val admission = SteamAccountAdmission()
         assertEquals(SteamAccountState.VERIFYING, admission.state(SteamAccountState.READY, 1))

@@ -391,6 +391,7 @@ internal class SteamDesktopHost(
                 refreshDesktopControls.set(true)
             }
             StatusAction.RetryLicense -> model.retryLicense()
+            StatusAction.PlayOffline -> model.requests.playOffline()
         }
     }
 
@@ -574,14 +575,16 @@ internal class SteamDesktopHost(
                 val phase = session.phase()
                 observedPhase = phase
                 val account = model.account
-                when (val command = model.requests.observe(phase, account)) {
+                val cloudBusy = model.requests.awaitingLaunch && phase != "game" && account == SteamAccountState.READY &&
+                    session.isSyncingCloudSaves()
+                when (val command = model.requests.observe(phase, account, cloudBusy)) {
                     DesktopCommand.ReturnHome -> runOnUiThread {
                         if (!closed && !gameRequested && !clientOpen && !returningToLauncher) {
                             if (resumed && model.isDesktop) returnToLauncher() else returnWhenResumed = true
                         }
                     }
-                    DesktopCommand.Launch -> {
-                        val installed = session.prepareGameRequest(screenWidth, screenHeight)
+                    is DesktopCommand.Launch -> {
+                        val installed = session.prepareGameRequest(screenWidth, screenHeight, command.steam)
                         if (installed) {
                             prepareGame(session)
                             DownloadKeepAliveService.stop(activity, downloadServiceSession)

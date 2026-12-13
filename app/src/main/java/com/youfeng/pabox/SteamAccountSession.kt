@@ -15,8 +15,13 @@ internal object SteamAccountSession {
     private val retries = AtomicLong()
     private val current = MutableStateFlow(SteamAccountState.STOPPED)
     val state = current.asStateFlow()
-    fun retryLicense() { retries.incrementAndGet() }
+    @Synchronized
+    fun retryLicense() {
+        if (current.value.hasAcceptedAccount) current.value = SteamAccountState.VERIFYING
+        retries.incrementAndGet()
+    }
 
+    @Synchronized
     fun begin(runtime: Path, directory: Path): Monitor {
         val id = generation.incrementAndGet()
         current.value = SteamAccountState.STARTING
@@ -67,7 +72,8 @@ internal object SteamAccountSession {
                 val accepted = admission.state(after, log.version)
                 if (accepted == SteamAccountState.READY || accepted == SteamAccountState.OFFLINE) {
                     val grant = directory.resolve("license-check-granted.new")
-                    Files.write(grant, "$id-$version".toByteArray(Charsets.US_ASCII))
+                    val kind = if (accepted.canUseWorkshop) "online" else "offline"
+                    Files.write(grant, "$kind $id-$version".toByteArray(Charsets.US_ASCII))
                     Files.move(grant, directory.resolve("license-check-granted"), ATOMIC_MOVE, REPLACE_EXISTING)
                 }
                 publish(accepted)
@@ -93,7 +99,11 @@ internal object SteamAccountSession {
         }
 
         private fun publish(value: SteamAccountState) {
-            if (generation.get() == id) current.value = value
+            synchronized(SteamAccountSession) {
+                if (generation.get() != id) return
+                if (value.hasAcceptedAccount && observedRetry != retries.get()) return
+                current.value = value
+            }
         }
     }
 }

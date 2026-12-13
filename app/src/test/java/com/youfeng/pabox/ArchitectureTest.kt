@@ -89,7 +89,7 @@ class ArchitectureTest {
         val queue = DesktopRequests()
         queue.start(Mode.GAME)
         assertNull(queue.observe("extracting", SteamAccountState.STARTING))
-        assertEquals(DesktopCommand.Launch, queue.observe("idle", SteamAccountState.SIGNED_OUT))
+        assertEquals(DesktopCommand.Launch(false), queue.observe("idle", SteamAccountState.SIGNED_OUT))
         assertNull(queue.observe("idle", SteamAccountState.READY))
         assertNull(queue.observe("game", SteamAccountState.READY))
         queue.workshopFromGame()
@@ -107,10 +107,51 @@ class ArchitectureTest {
         assertEquals(DesktopCommand.Open(SteamClientPage.ACCOUNT), queue.observe("idle", SteamAccountState.SIGNED_OUT))
         assertNull(queue.observe("account", SteamAccountState.READY))
         queue.request(Mode.GAME)
-        assertEquals(DesktopCommand.Launch, queue.observe("account", SteamAccountState.READY))
+        assertEquals(DesktopCommand.Launch(true), queue.observe("account", SteamAccountState.READY))
         assertNull(queue.observe("account-required", SteamAccountState.VERIFY_FAILED))
         queue.request(Mode.GAME)
-        assertEquals(DesktopCommand.Launch, queue.observe("account-required", SteamAccountState.READY))
+        assertEquals(DesktopCommand.Launch(true), queue.observe("account-required", SteamAccountState.READY))
+    }
+
+    @Test fun automaticLoginWaitsForSteamAndCloudThenStartsExactlyOnce() {
+        val queue = DesktopRequests()
+        queue.start(Mode.GAME)
+        for (state in listOf(SteamAccountState.STARTING, SteamAccountState.CONNECTING, SteamAccountState.VERIFYING)) {
+            assertNull(queue.observe("idle", state))
+        }
+        assertNull(queue.observe("idle", SteamAccountState.READY, cloudBusy = true))
+        assertEquals("syncing-saves", queue.route.waiting)
+        assertEquals(DesktopCommand.Launch(true), queue.observe("idle", SteamAccountState.READY))
+        assertNull(queue.observe("idle", SteamAccountState.READY))
+    }
+
+    @Test fun leavingWhileWaitingCancelsLaunchAndRejectedAccountsCannotSilentlyFallBack() {
+        val queue = DesktopRequests()
+        queue.start(Mode.GAME)
+        assertNull(queue.observe("idle", SteamAccountState.REJECTED))
+        assertNull(queue.observe("idle", SteamAccountState.VERIFY_FAILED))
+        queue.cancelPending()
+        assertNull(queue.observe("idle", SteamAccountState.READY))
+    }
+
+    @Test fun switchingAccountAfterRejectionDoesNotStartThePreviouslyRequestedGame() {
+        val queue = DesktopRequests()
+        queue.start(Mode.GAME)
+        assertNull(queue.observe("idle", SteamAccountState.REJECTED))
+        queue.switchAccount()
+        assertEquals(DesktopCommand.Open(SteamClientPage.ACCOUNT), queue.observe("idle", SteamAccountState.REJECTED))
+        assertNull(queue.observe("account", SteamAccountState.READY))
+        assertFalse(queue.route.gameRequested)
+    }
+
+    @Test fun disconnectedSteamCannotSilentlyStartOnlineOrLoseItsLicense() {
+        val queue = DesktopRequests()
+        queue.start(Mode.GAME)
+        assertNull(queue.observe("idle", SteamAccountState.OFFLINE))
+        assertEquals("offline-choice", queue.route.waiting)
+        queue.playOffline()
+        assertEquals(DesktopCommand.Launch(true), queue.observe("idle", SteamAccountState.OFFLINE))
+        assertNull(queue.observe("idle", SteamAccountState.OFFLINE))
     }
 
     @Test fun sharedSettingsArePersistedOnceAndImmediatelyVisibleAcrossScreens() {

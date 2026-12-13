@@ -301,6 +301,7 @@ check_steam_license() {
     case "$probe_result" in
         0) verdict=owned ;;
         10) verdict=not-owned ;;
+        13) verdict=owned-offline ;;
         *) verdict=unavailable ;;
     esac
     printf '%s %s\n' "$request" "$verdict" > "$session/license-check-result.new"
@@ -346,7 +347,7 @@ steam_signed_in() {
     login_state=$(tail -c "+$login_offset" "$login_log" |
         sed -n 's/^.*SetLoginState: \([A-Za-z][A-Za-z]*\) - OK.*$/\1/p' | tail -n 1)
     [ "$login_state" = Success ] || return 1
-    [ -s "$session/license-check-granted" ]
+    [ -s "$session/license-check-granted" ] && grep -q "^online " "$session/license-check-granted"
 }
 
 retried_native_start=0
@@ -423,8 +424,16 @@ wait_for_game() {
     return "$result"
 }
 
+same_steam_account() {
+    [ -n "$launch_grant" ] && [ -s "$session/license-check-granted" ] &&
+        [ "$launch_grant" = "$(cat "$session/license-check-granted")" ]
+}
+
 launch_game() {
-    # Complete local files launch immediately; missing files still install through Steam.
+    if [ "$launch_mode" = steam ]; then
+        same_steam_account || return 26
+    fi
+    # A verified Steam launch requires registration even when all depot files were bundled.
     if [ ! -f "$session/game-ready" ]; then
         if ! steam_signed_in; then
             printf 'account-required\n' > "$session/state"
@@ -463,6 +472,9 @@ launch_game() {
         done
     fi
 
+    if [ "$launch_mode" = steam ]; then
+        same_steam_account || return 26
+    fi
     audio_driver=dummy
     if [ -s "$session/alsa.conf" ]; then audio_driver=alsa; fi
 
@@ -576,6 +588,10 @@ run_requested_game() {
     kill -0 "$steam_pid" 2>/dev/null || exit 24
     if [ "$result" -eq 26 ]; then
         printf 'account-required\n' > "$session/state"
+    elif [ "$launch_mode" = steam ] && [ -f "$session/game.log" ] &&
+            grep -Fq '[SteamWrapper] Failed to launch game through Steam.' "$session/game.log"; then
+        # The original game's failed SDK initialization exits with status zero.
+        printf 'steam-init-failed\n' > "$session/state"
     elif [ "$result" -eq 0 ]; then
         printf 'idle\n' > "$session/state"
     else
@@ -584,8 +600,7 @@ run_requested_game() {
 }
 
 case "$mode" in
-    game) run_requested_game ;;
-    idle) printf 'idle\n' > "$session/state" ;;
+    game|idle) printf 'idle\n' > "$session/state" ;;
     account)
         open_account || exit 25
         printf 'account\n' > "$session/state"
@@ -598,7 +613,13 @@ esac
 while kill -0 "$steam_pid" 2>/dev/null; do
     check_steam_license
     if [ -f "$session/open-game" ]; then
+        launch_request=$(cat "$session/open-game")
         rm -f "$session/open-game"
+        case "$launch_request" in
+            "steam "*) launch_mode=steam; launch_grant=${launch_request#steam } ;;
+            local) launch_mode=local; launch_grant= ;;
+            *) printf 'game-failed\n' > "$session/state"; continue ;;
+        esac
         run_requested_game
     elif [ -f "$session/open-account" ]; then
         rm -f "$session/open-account"

@@ -94,4 +94,7 @@
     <string name="steam_account_verify_failed_detail">Steam did not return a usable ownership result. No login has been accepted; retry after the connection is ready.</string>
     <string name="steam_account_retry">Retry verification</string>
     <string name="steam_account_switch">Open Steam to switch accounts</string>
+    <string name="steam_api_failed">Steam could not initialize the game. Check your account and try again.</string>
+    <string name="steam_offline_launch_detail">Steam verified your license but is disconnected. Retry for cloud saves, Workshop and achievements, or continue with installed files.</string>
+    <string name="steam_offline_launch">Continue offline</string>
 </resources>

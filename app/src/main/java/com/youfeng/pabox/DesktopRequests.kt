@@ -4,7 +4,7 @@ import com.youfeng.pabox.SteamDesktopSession.Mode
 
 /** Commands are consumed by the session thread once, even if the view is recreated. */
 internal sealed interface DesktopCommand {
-    data object Launch : DesktopCommand
+    data class Launch(val steam: Boolean) : DesktopCommand
     data class Open(val destination: SteamClientPage) : DesktopCommand
     data object ReturnHome : DesktopCommand
 }
@@ -14,9 +14,10 @@ internal data class DesktopRoute(
     val gameRequested: Boolean = false,
     val managingAccount: Boolean = false,
     val returnToGame: Boolean = false,
+    val waiting: String? = null,
 ) {
     fun admissionPhase(account: SteamAccountState): String? {
-        if (client == null) return null
+        if (client == null) return waiting
         if (managingAccount) return null
         return when (account) {
             SteamAccountState.VERIFYING -> "license-checking"
@@ -43,7 +44,9 @@ internal class DesktopRequests {
     private var pending: DesktopCommand? = null
     private var lastPhase = ""
     private var waitingForAccount = false
+    private var acceptOffline = false
     @Volatile private var playPending = false
+    val awaitingLaunch get() = playPending
 
     @Synchronized
     fun start(mode: Mode) {
@@ -57,6 +60,7 @@ internal class DesktopRequests {
     @Synchronized
     fun request(mode: Mode) {
         waitingForAccount = false
+        acceptOffline = false
         if (mode.runsGame()) {
             if (!route.gameRequested && lastPhase != "game") playPending = true
             pending = null
@@ -96,6 +100,11 @@ internal class DesktopRequests {
     }
 
     @Synchronized
+    fun playOffline() {
+        if (playPending && route.waiting == "offline-choice") acceptOffline = true
+    }
+
+    @Synchronized
     fun cancelPending() {
         if (playPending) route = DesktopRoute()
         playPending = false
@@ -106,7 +115,7 @@ internal class DesktopRequests {
     fun observe(phase: String, account: SteamAccountState, cloudBusy: Boolean = false): DesktopCommand? {
         val changed = lastPhase != phase
         lastPhase = phase
-        val idle = phase == "idle" || phase == "game-failed"
+        val idle = phase == "idle" || phase == "game-failed" || phase == "steam-init-failed"
         if (changed && !playPending && (idle || phase == "account-required")) {
             val wasPlaying = route.gameRequested
             route = route.copy(gameRequested = false, returnToGame = false)
@@ -114,8 +123,11 @@ internal class DesktopRequests {
         }
         val available = idle || phase == "account" || phase == "workshop" || phase == "account-required"
         if (playPending && available) {
+            val wait = GameLaunchPolicy.waitingFor(account, cloudBusy, acceptOffline)
+            if (route.waiting != wait) route = route.copy(waiting = wait)
+            if (wait != null) return null
             playPending = false
-            return DesktopCommand.Launch
+            return DesktopCommand.Launch(steam = account.hasAcceptedAccount)
         }
         if (route.client == SteamClientPage.WORKSHOP) {
             if (!account.canUseWorkshop) {
