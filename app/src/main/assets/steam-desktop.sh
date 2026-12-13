@@ -41,12 +41,10 @@ cp /system/etc/hosts "$root/etc/hosts"
 printf 'hosts: files dns\n' > "$termux_etc/nsswitch.conf"
 printf 'hosts: files dns\n' > "$root/etc/nsswitch.conf"
 
+# Recover an interrupted session from older builds. New sessions leave the client intact.
 if [ -f "$original" ]; then
     mv -f "$original" "$helper"
 fi
-restore_helper() {
-    if [ -f "$original" ]; then mv -f "$original" "$helper"; fi
-}
 
 x_pid=
 x_server=
@@ -129,7 +127,6 @@ cleanup() {
             rm -f "$session/workshop-trusted"
         fi
     fi
-    restore_helper
     read_x_server
     [ -z "$x_server" ] || kill "$x_server" 2>/dev/null || true
     [ -z "$x_pid" ] || kill "$x_pid" 2>/dev/null || true
@@ -218,10 +215,15 @@ if [ -n "${PRIDROID_WORKSHOP_PROXY_PAC:-}" ] &&
         printf 'Workshop HTTPS forwarding unavailable, keeping TLS tunnels\n' >&2
 fi
 
-# Valve's helper script assumes a host Linux shell. The wrapper supplies the
-# protected Android runtime and passes the original Steam arguments verbatim.
+# The Linux client invokes steamwebhelper.sh with a /bin/bash shebang. Provide
+# its interpreter inside this PRoot only, before the first launch. This keeps
+# the original script intact for the Steam updater and avoids a failed exec.
 cat > "$session/helper" <<'STEAM_WEBHELPER'
 #!/system/bin/sh
+case "$1" in
+    */steamwebhelper.sh|steamwebhelper.sh) shift ;;
+    *) exec /system/bin/sh "$@" ;;
+esac
 export TGCOMPAT_PROC_SELF_EXE="$PRIDROID_STEAM_CLIENT/steamwebhelper"
 cd "$PRIDROID_STEAM_CLIENT" || exit 1
 if [ -n "${PRIDROID_WORKSHOP_PROXY_PAC:-}" ]; then
@@ -230,6 +232,8 @@ fi
 if [ -n "${PRIDROID_STEAM_UI_SCALE:-}" ]; then
     set -- "$@" "--force-device-scale-factor=$PRIDROID_STEAM_UI_SCALE"
 fi
+[ -x "$PRIDROID_STEAM_CLIENT/steamwebhelper" ] || exit 1
+: > "$STEAM_TMP/webhelper-started" || exit 1
 exec "$TGCOMPAT_LD_SO" --argv0 "$PRIDROID_STEAM_CLIENT/steamwebhelper" \
     --library-path "$TGCOMPAT_LIBRARY_PATH" --preload "$TGCOMPAT_EXEC_LD_PRELOAD" \
     "$PRIDROID_STEAM_CLIENT/steamwebhelper" "$@" --disable-dev-shm-usage \
@@ -253,12 +257,13 @@ elif [ -s "$steam/config/loginusers.vdf" ] &&
     set -- "$@" -silent
 fi
 start_native_steam() {
+    rm -f "$session/webhelper-started"
     if [ -n "${PRIDROID_STEAM_UPDATE_URL:-}" ]; then
         set -- "$@" -overridepackageurl "$PRIDROID_STEAM_UPDATE_URL"
     fi
     run_proot --link2symlink --kill-on-exit -r "$root" -w "$steam" \
         -b "$app_data:$app_data" -b "$app_data:$app_alias" -b "$native:$native" \
-        -b /system:/system -b /system/bin:/bin -b /apex:/apex \
+        -b /system:/system -b /system/bin:/bin -b "$session/helper:/bin/bash" -b /apex:/apex \
         -b /proc:/proc -b /dev:/dev -b /sys:/sys -b /linkerconfig:/linkerconfig \
         -b "$session:/tmp" -b "$session/shm:/dev/shm" \
         -b "$session/shm:/data/data/com.termux/files/usr/tmp" \
@@ -310,9 +315,14 @@ check_steam_license() {
 
 wait_for_steam_client() {
     last_update=
-    while ! grep -q "steamwebhelper.sh: No such file" "$session/steam.log"; do
+    while [ ! -f "$session/webhelper-started" ]; do
         check_steam_license
         kill -0 "$steam_pid" 2>/dev/null || return 22
+        # If Valve changes the interpreter, fail explicitly instead of spinning forever.
+        if grep -Fq "steamwebhelper.sh: No such file" "$session/steam.log"; then
+            printf 'Steam web helper interpreter unavailable\n' >&2
+            return 23
+        fi
         update=$(tail -n 30 "$session/steam.log" |
             sed -n -e 's/^.*Set percent complete: \([0-9][0-9]*\)[[:space:]]*$/update:\1/p' \
                 -e 's/^.*Set status message: Extracting package.*$/extracting/p' | tail -n 1)
@@ -324,19 +334,29 @@ wait_for_steam_client() {
         sleep 1
     done
 
-    steam_main=$(tr -d '[:space:]' < "$home/.steam/steam.pid") || return 23
-    case "$steam_main" in
-        ""|*[!0-9]*) steam_main=; return 23 ;;
-    esac
-    if ! kill -0 "$steam_main" 2>/dev/null; then
-        steam_main=
-        return 23
-    fi
-    cp -p "$helper" "$original" &&
-        cp "$session/helper" "$client/.pridroid-helper.new" &&
-        chmod 700 "$client/.pridroid-helper.new" &&
-        mv -f "$client/.pridroid-helper.new" "$helper" || return 23
-
+    # The helper can start just before the PID file is published. Never use
+    # a stale PID for shutdown or accept a session from a previous launch.
+    checks=0
+    while :; do
+        kill -0 "$steam_pid" 2>/dev/null || return 22
+        candidate=$(tr -d '[:space:]' 2>/dev/null < "$home/.steam/steam.pid") || candidate=
+        case "$candidate" in
+            ""|*[!0-9]*|0|1) ;;
+            *)
+                if kill -0 "$candidate" 2>/dev/null &&
+                        tr '\000' '\n' 2>/dev/null < "/proc/$candidate/environ" | grep -Fxq "STEAM_TMP=$session"; then
+                    steam_main=$candidate
+                    break
+                fi
+                ;;
+        esac
+        checks=$((checks + 1))
+        if [ "$checks" -ge 20 ]; then
+            printf 'Steam PID unavailable for this session\n' >&2
+            return 23
+        fi
+        sleep .1
+    done
     remove_applied_steam_archives
 }
 
@@ -373,7 +393,6 @@ while :; do
     steam_pid=
     steam_main=
     stop_steam_webhelpers
-    restore_helper
     mv -f "$session/steam.log" "$session/steam-initial-crash.log"
     retried_native_start=1
 done
