@@ -44,9 +44,5 @@
         <!-- Match the first Compose frame while the activity starts. -->
         <item name="android:windowBackground">@color/md_theme_background</item>
         <!-- windowLightStatusBar/NavigationBar inherited from the DayNight parent (correct per mode). -->
-
-        <item name="materialButtonStyle">@style/AppTheme.Button</item>
-        <!-- Rounded, brand-title Material dialogs. -->
-        <item name="materialAlertDialogTheme">@style/ThemeOverlay.PriDroid.Dialog</item>
     </style>
 </resources>

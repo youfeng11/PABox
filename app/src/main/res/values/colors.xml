@@ -2,11 +2,9 @@
 <resources>
     <!-- PABox Material 3 colors. -->
     <color name="rd_primary">#8B4A08</color>
-    <color name="rd_primary_dark">#583207</color>
     <color name="rd_on_primary">#FFFFFF</color>
     <color name="rd_primary_container">#FFDCB5</color>
     <color name="rd_on_primary_container">#2D1600</color>
-    <color name="rd_secondary">#5B6050</color>
     <color name="md_theme_secondary">#5B6050</color>
     <color name="md_theme_onSecondary">#FFFFFF</color>
     <color name="md_theme_secondaryContainer">#DFE5D0</color>
