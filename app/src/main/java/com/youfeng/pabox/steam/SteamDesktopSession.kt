@@ -7,6 +7,7 @@ import android.system.Os
 import android.system.OsConstants
 import android.util.AtomicFile
 import android.util.Log
+import com.youfeng.pabox.game.GameLanguage
 import com.youfeng.pabox.gamepatch.GamePatches
 import com.youfeng.pabox.gamepatch.GameTouchState
 import com.youfeng.pabox.steam.account.SteamAccountSession
@@ -114,6 +115,11 @@ class SteamDesktopSession private constructor(
             }
         }
         touchState = patches?.touchState
+        try {
+            GameLanguage.initialize(runtimeDirectory.resolve("profile/.Prison Architect"), steamLanguage)
+        } catch (failure: IOException) {
+            Log.w(TAG, "Could not initialize the game language", failure)
+        }
         Files.createFile(directory.resolve("game-ready"))
     }
 
