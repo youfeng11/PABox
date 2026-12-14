@@ -27,6 +27,9 @@ class GameTouchState private constructor(private val buffer: ByteBuffer) {
 
     val supportsZoom: Boolean get() = buffer.get(1) == 1.toByte()
     val supportsPan: Boolean get() = buffer.get(2) == 1.toByte()
+    val mapTool: Int get() = buffer.get(44).toInt()
+    val selectingArea: Boolean get() = mapTool == GameTouchProtocol.SELECT_UNITS || mapTool == GameTouchProtocol.CANCEL_JOBS
+    val movableSelection: Boolean get() = buffer.get(45) == 1.toByte()
     val areaBounds: Long get() = readTouchArea(buffer)
     val areaSize: Int get() = readTouchAreaSize(buffer)
 

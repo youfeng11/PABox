@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 internal enum class SteamPage : NavKey { Desktop, Controls, Gamepad }
-internal enum class DesktopMenu { Controls, Quality, FrameRate }
+internal enum class DesktopMenu { Controls, Quality, FrameRate, TouchTools }
 internal enum class StatusAction {
     OpenAccount, SwitchAccount, RetryLicense, PlayOffline, RetryConnection, RetryLaunch,
     KeepWaiting, UseLocalSaves, ReturnHome,
@@ -24,6 +24,9 @@ internal enum class StatusAction {
 internal data class DesktopUiState(
     val page: SteamPage = SteamPage.Desktop,
     val menu: DesktopMenu? = null,
+    val mapAvailable: Boolean = false,
+    val mapTool: MapTool? = null,
+    val canDrawRoutes: Boolean = false,
     val status: SteamStatusCard? = null,
     val gameVisible: Boolean = false,
     val keyboardEnabled: Boolean = false,
@@ -67,6 +70,14 @@ internal class SteamDesktopViewModel(
     }
 
     fun showPage(page: SteamPage) = current.update { it.copy(page = page, menu = null) }
+    fun showMapTool(available: Boolean, tool: MapTool?, routes: Boolean) {
+        val state = current.value
+        if (state.mapAvailable == available && state.mapTool == tool && state.canDrawRoutes == routes) return
+        current.update {
+            it.copy(mapAvailable = available, mapTool = tool, canDrawRoutes = routes,
+                menu = it.menu.takeUnless { kind -> !available && kind == DesktopMenu.TouchTools })
+        }
+    }
     fun showMenu(menu: DesktopMenu?) = current.update { it.copy(menu = menu) }
     fun setFps(fps: Int?) = current.update { it.copy(fps = fps) }
     private fun setStatus(status: SteamStatusCard?) = current.update { it.copy(status = status) }

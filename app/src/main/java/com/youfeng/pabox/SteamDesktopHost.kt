@@ -34,12 +34,17 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.youfeng.pabox.data.settings.FrameRateLimit
+import com.youfeng.pabox.gamepatch.GameTouchProtocol.CANCEL_DRAG
+import com.youfeng.pabox.gamepatch.GameTouchProtocol.MENU_FLING
+import com.youfeng.pabox.gamepatch.GameTouchProtocol.TOUCH_STOP
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.DRAG_BUILD
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.DRAG_CAMERA
+import com.youfeng.pabox.gamepatch.GameTouchProtocol.DRAG_HELD
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.DRAG_ESCAPE
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.PLACE_AREA_PREVIEW
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.PLACE_AREA_REMOVAL
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.PLACE_ARMED
+import com.youfeng.pabox.gamepatch.GameTouchProtocol.HIDE_PREVIEW
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.PLACE_CANCEL
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.PLACE_CAN_CONFIRM
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.PLACE_CONFIRM
@@ -72,6 +77,8 @@ import com.youfeng.pabox.ui.controls.GamepadViewModel
 import com.youfeng.pabox.ui.desktop.ControlAction
 import com.youfeng.pabox.ui.desktop.DesktopCommand
 import com.youfeng.pabox.ui.desktop.DesktopMenu
+import com.youfeng.pabox.ui.desktop.MapTool
+import com.youfeng.pabox.gamepatch.GameTouchProtocol
 import com.youfeng.pabox.ui.desktop.StatusAction
 import com.youfeng.pabox.ui.desktop.SteamDesktopUi
 import com.youfeng.pabox.ui.desktop.SteamDesktopViewModel
@@ -160,7 +167,8 @@ internal class SteamDesktopHost(
         when {
             !model.isDesktop -> closeToolPage()
             clientOpen -> closeClientPage()
-            gameVisible -> if (!touchAdaptation || !requestPlacement(PLACE_CANCEL, PLACE_PREVIEW)) {
+            gameVisible && touchAdaptation && model.state.value.mapTool != null -> chooseMapTool(null)
+            gameVisible -> if (!touchAdaptation || !requestPlacement(GameTouchProtocol.EXIT_BUILD, PLACE_PREVIEW)) {
                 tapBinding(Binding.KEY_ESCAPE, -1, -1)
             }
             else -> returnToLauncher()
@@ -223,6 +231,9 @@ internal class SteamDesktopHost(
                 override fun confirmPlacement() {
                     if (touchAdaptation) requestPlacement(PLACE_CONFIRM, PLACE_CAN_CONFIRM)
                 }
+                override fun cancelPlacement() {
+                    if (touchAdaptation) requestPlacement(PLACE_CANCEL, PLACE_PREVIEW)
+                }
                 override fun cycleEscapeTarget() {
                     if (touchAdaptation && controlOverlay.inEscapeMode) runtimeSession?.escapeState()?.cycleEscapeTarget()
                 }
@@ -264,7 +275,7 @@ internal class SteamDesktopHost(
         desktopUi.Content(
             contents, ::toggleGameKeyboard, { model.showMenu(DesktopMenu.Controls) }, ::closeClientPage,
             model, settings, mapper, editor, ::handleStatusAction, ::handleMenuAction,
-            onToolBack = ::closeToolPage, onControlsSaved = ::reloadControlLayout,
+            onMapTool = ::chooseMapTool, onToolBack = ::closeToolPage, onControlsSaved = ::reloadControlLayout,
         )
     }
 
@@ -333,7 +344,7 @@ internal class SteamDesktopHost(
     private fun reloadControlLayout() {
         if (closed || activity.isDestroyed) return
         controlOverlay.loadFromPrefsOrDefault()
-        if (!controlOverlay.hasPlacementButton()) requestPlacement(PLACE_CANCEL, PLACE_PREVIEW)
+        if (!controlOverlay.hasPlacementButton()) requestPlacement(HIDE_PREVIEW, PLACE_PREVIEW)
     }
 
     private fun openToolPage(page: SteamPage) {
@@ -400,8 +411,43 @@ internal class SteamDesktopHost(
         }
     }
 
+    private fun chooseMapTool(tool: MapTool?) {
+        if (!gameVisible || !touchAdaptation) return
+        val state = runtimeSession?.panState() ?: return
+        if (state.mapTool == 0 || controlOverlay.inCharacterMode) return
+        desktop.cancelInput()
+        val command = when (tool) {
+            MapTool.Select -> GameTouchProtocol.SELECT_UNITS
+            MapTool.CancelJobs -> GameTouchProtocol.CANCEL_JOBS
+            MapTool.Move -> return
+            else -> GameTouchProtocol.CLEAR_UNITS
+        }
+        // Draw/erase use the current desktop tool, so don't reset the toolbar when changing strokes.
+        if (command != GameTouchProtocol.CLEAR_UNITS || state.selectingArea || state.movableSelection) {
+            state.queuePlacement(command, 0, 0)
+        }
+        model.showMapTool(true, tool, state.mapTool == GameTouchProtocol.MAP_ROUTES)
+    }
+
+    private fun refreshMapTool() {
+        val state = if (touchAdaptation && gameVisible && !clientOpen) runtimeSession?.panState() else null
+        val kind = state?.mapTool ?: 0
+        val routes = kind == GameTouchProtocol.MAP_ROUTES
+        val tool = when {
+            kind == 0 -> null
+            // Leave the size label and the floating confirmation row unobstructed.
+            state?.hasPlacement(PLACE_PREVIEW) == true && state.selectingArea -> null
+            kind == GameTouchProtocol.SELECT_UNITS -> MapTool.Select
+            kind == GameTouchProtocol.CANCEL_JOBS -> MapTool.CancelJobs
+            state?.movableSelection == true -> MapTool.Move
+            else -> model.state.value.mapTool?.takeIf { it == MapTool.Inspect || routes && it.usesPointer }
+        }
+        model.showMapTool(kind != 0, tool, routes)
+    }
+
     private fun handleMenuAction(action: ControlAction) {
         when (action) {
+            ControlAction.TouchTools -> model.showMenu(DesktopMenu.TouchTools)
             ControlAction.ToggleControls -> controlOverlay.toggleControlsHidden()
             ControlAction.Edit -> openToolPage(SteamPage.Controls)
             ControlAction.Gamepad -> openToolPage(SteamPage.Gamepad)
@@ -463,7 +509,10 @@ internal class SteamDesktopHost(
 
     private fun recordGameFrame() {
         if (samplingFps) gameFrames.incrementAndGet()
-        if (::desktop.isInitialized) desktop.refreshBuildArea()
+        if (::desktop.isInitialized) {
+            desktop.refreshBuildArea()
+            refreshMapTool()
+        }
     }
 
     private fun sampleFps() {
@@ -950,6 +999,8 @@ internal class SteamDesktopHost(
         private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         private val bounds = RectF()
         private val areaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+        @Volatile private var lastPreview = 0L
+        @Volatile private var previewFlags = 0
         @Volatile private var areaBounds = 0L
         @Volatile private var areaSize = 0
         @Volatile private var areaRemoval = false
@@ -1005,8 +1056,13 @@ internal class SteamDesktopHost(
             override fun placementActive(): Boolean =
                 controlOverlay.hasPlacementButton() && runtimeSession?.placementState(PLACE_ARMED) != null
 
-            override fun drag(gesture: Int, x: Float, y: Float, endX: Float, endY: Float, dx: Float, dy: Float) {
-                val flags = if (controlOverlay.hasPlacementButton()) DRAG_BUILD else 0
+            override fun drag(gesture: Int, x: Float, y: Float, endX: Float, endY: Float, dx: Float, dy: Float, held: Boolean) {
+                val flags = when {
+                    !controlOverlay.hasPlacementButton() -> 0
+                    held || runtimeSession?.panState()?.selectingArea == true &&
+                        runtimeSession?.placementState(PLACE_PREVIEW) == null -> DRAG_BUILD or DRAG_HELD
+                    else -> DRAG_BUILD
+                }
                 queueGameDrag(gesture, x, y, endX, endY, dx, dy, flags)
             }
 
@@ -1019,7 +1075,8 @@ internal class SteamDesktopHost(
                 if (controlOverlay.inEscapeMode) controlOverlay.moveCursorTo(x, y, showCursor = false)
                 val tapX = gameX(x)
                 val tapY = gameY(y)
-                if (!touchAdaptation || binding != Binding.MOUSE_LEFT || !controlOverlay.hasPlacementButton() ||
+                if (strokeButton() != null || !touchAdaptation || binding != Binding.MOUSE_LEFT ||
+                    (!controlOverlay.hasPlacementButton() && runtimeSession?.panState()?.movableSelection != true) ||
                     !requestPlacement(PLACE_TAP, PLACE_TOOLBAR, tapX, tapY)
                 ) {
                     tapBinding(binding, tapX, tapY)
@@ -1034,6 +1091,24 @@ internal class SteamDesktopHost(
             }
 
             override fun scroll(steps: Int, x: Float, y: Float) = scrollAt(steps, x, y)
+            override fun openTouchTools() {
+                if (model.state.value.mapAvailable) model.showMenu(DesktopMenu.TouchTools)
+            }
+            override fun strokeButton(): Binding? = when (model.state.value.mapTool) {
+                MapTool.Draw -> Binding.MOUSE_LEFT
+                MapTool.Erase -> Binding.MOUSE_RIGHT
+                else -> null
+            }
+            override fun inspecting() = model.state.value.mapTool == MapTool.Inspect
+            override fun buildHoldReady() = controlOverlay.maybeHaptic()
+            override fun stopScroll() {
+                runtimeSession?.panState()?.queueDrag(0, 0, 0, 0, 0, 0, 0, TOUCH_STOP)
+            }
+            override fun cancelDrag(gesture: Int) {
+                runtimeSession?.panState()?.queueDrag(gesture, 0, 0, 0, 0, 0, 0, CANCEL_DRAG)
+            }
+            override fun flingMenu(gesture: Int, x: Float, y: Float, velocity: Float) =
+                queueGameDrag(gesture, x, y, x, y, 0f, velocity, MENU_FLING)
             override fun confirmRightClick() = controlOverlay.maybeHaptic()
         }
         private val touchControls = SteamTouchControls(this, touchActions)
@@ -1145,8 +1220,18 @@ internal class SteamDesktopHost(
         }
 
         fun refreshBuildArea() {
-            val state = if (touchAdaptation) runtimeSession?.placementState(PLACE_AREA_PREVIEW) else null
-            val packed = state?.areaBounds ?: 0L
+            val preview = if (touchAdaptation) runtimeSession?.placementState(PLACE_PREVIEW) else null
+            val bounds = preview?.areaBounds ?: 0L
+            val confirm = preview?.hasPlacement(PLACE_CAN_CONFIRM) == true
+            val rotate = preview?.showsRotationButton() == true
+            val flags = (if (confirm) 1 else 0) or (if (rotate) 2 else 0)
+            if (lastPreview != bounds || previewFlags != flags) {
+                lastPreview = bounds
+                previewFlags = flags
+                runOnUiThread { controlOverlay.setBuildPreview(bounds, confirm, rotate) }
+            }
+            val state = preview?.takeIf { it.hasPlacement(PLACE_AREA_PREVIEW) }
+            val packed = if (state == null) 0L else bounds
             val size = state?.areaSize ?: 0
             val removal = state?.hasPlacement(PLACE_AREA_REMOVAL) == true
             if (packed == areaBounds && size == areaSize && removal == areaRemoval) return
@@ -1181,6 +1266,14 @@ internal class SteamDesktopHost(
             canvas.drawCircle(right, top, handle, areaPaint)
             canvas.drawCircle(right, bottom, handle, areaPaint)
             canvas.drawCircle(left, bottom, handle, areaPaint)
+            if (right - left > 64 * density && bottom - top > 64 * density) {
+                val midX = (left + right) / 2
+                val midY = (top + bottom) / 2
+                canvas.drawCircle(left, midY, handle, areaPaint)
+                canvas.drawCircle(right, midY, handle, areaPaint)
+                canvas.drawCircle(midX, top, handle, areaPaint)
+                canvas.drawCircle(midX, bottom, handle, areaPaint)
+            }
 
             val size = areaSize
             if (size != 0) {

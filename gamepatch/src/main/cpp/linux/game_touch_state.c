@@ -51,9 +51,39 @@ static unsigned char **game_app;
 static GameTouchState *touch_state;
 static int initialized;
 static uint32_t active_drag;
-typedef enum { DRAG_VIEW, DRAG_MENU, DRAG_AREA } DragRoute;
+typedef enum { DRAG_VIEW, DRAG_MENU, DRAG_BUILD_PREVIEW } DragRoute;
 static DragRoute drag_route;
 static int32_t scroll_remainder;
+static uint32_t (*menu_ticks)(void);
+static struct {
+    int x, y, velocity, elapsed;
+    uint32_t start;
+} fling;
+
+static void scroll_menu(int x, int y, int delta) {
+    scroll_remainder += delta;
+    const int steps = scroll_remainder / MENU_WHEEL_STEP;
+    scroll_remainder %= MENU_WHEEL_STEP;
+    if (steps) scroll_game_menu(x, y, steps);
+}
+
+// Integrate a short linear deceleration by elapsed time, not by rendered frames.
+static void advance_menu(void) {
+    if (!fling.velocity) return;
+    enum { DURATION = 230 };
+    const uint32_t age = menu_ticks() - fling.start;
+    if (age > DURATION + 80 || !is_game_menu_at(fling.x, fling.y)) {
+        fling.velocity = 0;
+        return;
+    }
+    const int t = age > DURATION ? DURATION : (int)age;
+    const int dt = t - fling.elapsed;
+    const int delta = (int)((int64_t)fling.velocity * dt * (2 * DURATION - t - fling.elapsed) /
+                            (2000 * DURATION));
+    fling.elapsed = t;
+    if (t == DURATION) fling.velocity = 0;
+    scroll_menu(fling.x, fling.y, delta);
+}
 
 static void initialize(void) {
     upstream_swap = (SwapWindow)dlsym((void *)-1, "SDL_GL_SwapWindow");
@@ -76,6 +106,7 @@ static void initialize(void) {
     block_zoom = (Predicate)dlsym(NULL, "_ZNK9Interface18ShouldBlockZoomingEv");
     camera_locked = (Predicate)dlsym(NULL, "_ZN8Campaign14IsCameraLockedEv");
     set_camera_track = (SetCameraTrack)dlsym(NULL, "_ZN9Interface14SetCameraTrackERK8ObjectId");
+    menu_ticks = (uint32_t (*)(void))dlsym(NULL, "SDL_GetTicks");
     initialize_placement(touch_state, screen_to_world);
     initialize_escape(touch_state, screen_to_world);
 }
@@ -108,10 +139,13 @@ static void apply_pan(int32_t dx, int32_t dy) {
     clamp_camera(interface);
 }
 
-static void apply_drags(unsigned char *interface, unsigned char *world) {
+static void apply_drags(unsigned char *interface, unsigned char *world, const unsigned char *clone) {
     uint32_t read = __atomic_load_n(&touch_state->drag_read, __ATOMIC_RELAXED);
     const uint32_t write = __atomic_load_n(&touch_state->drag_write, __ATOMIC_ACQUIRE);
-    if (read == write) return;
+    if (read == write) {
+        if (fling.velocity) advance_menu();
+        return;
+    }
     while (read != write) {
         TouchDrag drag = touch_state->drags[read++ % PABOX_DRAG_QUEUE_CAPACITY];
         while (read != write) {
@@ -122,6 +156,24 @@ static void apply_drags(unsigned char *interface, unsigned char *world) {
             drag.end_x = next.end_x;
             drag.end_y = next.end_y;
             read++;
+        }
+        fling.velocity = 0;
+        if (drag.flags & PABOX_TOUCH_STOP) continue;
+        if (drag.flags & PABOX_CANCEL_DRAG) {
+            if (drag.gesture == active_drag && drag_route == DRAG_BUILD_PREVIEW) cancel_build_drag();
+            continue;
+        }
+        if (drag.flags & PABOX_MENU_FLING) {
+            // Never transfer momentum from the map or from a previous gesture to a menu.
+            if (menu_ticks && drag.gesture == active_drag && drag_route == DRAG_MENU) {
+                const int cap = 1050 * PABOX_PAN_SUBPIXELS;
+                fling.velocity = drag.dy > cap ? cap : drag.dy < -cap ? -cap : drag.dy;
+                fling.start = menu_ticks();
+                fling.elapsed = 0;
+                fling.x = drag.x;
+                fling.y = drag.y;
+            }
+            continue;
         }
         if (drag.flags & PABOX_DRAG_ESCAPE) {
             const _Bool begins = drag.gesture != active_drag;
@@ -139,17 +191,14 @@ static void apply_drags(unsigned char *interface, unsigned char *world) {
             scroll_remainder = 0;
             drag_route = is_game_menu_at(drag.x, drag.y) ? DRAG_MENU : DRAG_VIEW;
             if (drag_route == DRAG_VIEW && (drag.flags & PABOX_DRAG_BUILD) &&
-                !avatar_active(world) && update_build_area(interface, world, &drag, 1)) {
-                drag_route = DRAG_AREA;
+                !avatar_active(world) && drag_build(interface, world, clone, &drag, 1)) {
+                drag_route = DRAG_BUILD_PREVIEW;
             }
         }
-        if (drag_route == DRAG_AREA) {
-            if (!begins) update_build_area(interface, world, &drag, 0);
+        if (drag_route == DRAG_BUILD_PREVIEW) {
+            if (!begins) drag_build(interface, world, clone, &drag, 0);
         } else if (drag_route == DRAG_MENU) {
-            scroll_remainder += drag.dy;
-            const int steps = scroll_remainder / MENU_WHEEL_STEP;
-            scroll_remainder %= MENU_WHEEL_STEP;
-            if (steps) scroll_game_menu(drag.x, drag.y, steps);
+            scroll_menu(drag.x, drag.y, drag.dy);
         } else if (drag.dx || drag.dy) {
             apply_pan(drag.dx, drag.dy);
         }
@@ -210,12 +259,12 @@ int SDL_PollEvent(void *event) {
         unsigned char *app = *game_app;
         unsigned char *interface = app ? app + APP_INTERFACE : NULL;
         unsigned char *world = app ? *(unsigned char **)(app + APP_WORLD) : NULL;
-        if (touch_state->pan_ready) apply_drags(interface, world);
+        const unsigned char *clone = app ? *(const unsigned char **)(app + APP_CLONE_BLUEPRINTS) : NULL;
+        if (touch_state->pan_ready) apply_drags(interface, world, clone);
         if (touch_state->zoom_ready && __atomic_load_n(&touch_state->pending_zoom, __ATOMIC_RELAXED)) {
             apply_zoom(__atomic_exchange_n(&touch_state->pending_zoom, 0, __ATOMIC_ACQUIRE));
         }
         if (poll_escape(event, interface, world)) return 1;
-        const unsigned char *clone = app ? *(const unsigned char **)(app + APP_CLONE_BLUEPRINTS) : NULL;
         return poll_placement(event, interface, avatar_active(world) ? NULL : world, clone,
                               app ? (int *)(app + APP_CLONE_TRANSFORM) : NULL);
     }

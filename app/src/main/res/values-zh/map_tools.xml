@@ -1,0 +1,17 @@
+<resources>
+    <string name="map_tools">触控工具</string>
+    <string name="map_select">多选人员</string>
+    <string name="map_select_prompt">框选或点选人员</string>
+    <string name="map_cancel_jobs">取消施工任务</string>
+    <string name="map_jobs_prompt">框选要取消的任务</string>
+    <string name="map_draw">绘制巡逻或规划</string>
+    <string name="map_draw_prompt">拖动绘制路线</string>
+    <string name="map_erase">擦除巡逻或规划</string>
+    <string name="map_erase_prompt">拖动擦除路线</string>
+    <string name="map_inspect">查看详情</string>
+    <string name="map_inspect_prompt">点按或滑动查看详情</string>
+    <string name="map_move">移动</string>
+    <string name="map_move_prompt">点按目的地派遣</string>
+    <string name="map_deselect">取消选中</string>
+    <string name="map_exit">退出</string>
+</resources>

@@ -23,6 +23,11 @@ class GameTouchLayout(context: Context) : FrameLayout(context) {
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        // A pinch can land on the newly shown confirmation row. Keep both fingers on the
+        // original target until release, except in character, classic and editor layouts.
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            isMotionEventSplittingEnabled = controls?.groupMapTouches != true
+        }
         if (!enabled() || !event.isFromSource(android.view.InputDevice.SOURCE_TOUCHSCREEN)) {
             cancelRoutes()
             return super.dispatchTouchEvent(event)

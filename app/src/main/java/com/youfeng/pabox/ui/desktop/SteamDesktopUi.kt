@@ -104,6 +104,7 @@ internal class SteamDesktopUi {
         mapper: GamepadViewModel, editor: ControlsEditorViewModel,
         onStatusAction: (StatusAction) -> Unit,
         onMenuAction: (ControlAction) -> Unit,
+        onMapTool: (MapTool?) -> Unit,
         onToolBack: () -> Unit,
         onControlsSaved: () -> Unit,
     ) {
@@ -128,6 +129,12 @@ internal class SteamDesktopUi {
             ) {
                 AndroidView(factory = { screen }, modifier = Modifier.fillMaxSize())
             }
+            if (ui.isDesktop && ui.gameVisible && ui.menu == null && values.touchAdaptation) {
+                ui.mapTool?.let { tool ->
+                    MapToolHint(tool, onMapTool, Modifier.align(Alignment.TopCenter)
+                        .padding(top = 26.dp, start = 12.dp, end = 12.dp).widthIn(max = 370.dp))
+                }
+            }
             NavDisplay(
                 backStack = ui.pages,
                 onBack = onToolBack,
@@ -149,25 +156,34 @@ internal class SteamDesktopUi {
                 },
             )
             if (ui.isDesktop) ui.menu?.let { menu ->
-                DesktopOptions(menu, values, desktop::showMenu, preferences::applyChange, onMenuAction)
+                DesktopOptions(menu, values, desktop::showMenu, preferences::applyChange, onMenuAction,
+                    ui.mapAvailable, ui.canDrawRoutes, onMapTool)
             }
         }
     }
 }
 
-internal enum class ControlAction { ToggleControls, Edit, Gamepad, Keyboard, TogglePan, Quality, ToggleFps, FrameRate, ToggleFullscreen }
+internal enum class ControlAction { TouchTools, ToggleControls, Edit, Gamepad, Keyboard, TogglePan, Quality, ToggleFps, FrameRate, ToggleFullscreen }
 
 @Composable
 private fun DesktopOptions(
     menu: DesktopMenu, values: GameSettings, showMenu: (DesktopMenu?) -> Unit,
     change: (SettingChange) -> Unit, onAction: (ControlAction) -> Unit,
+    mapAvailable: Boolean, canDrawRoutes: Boolean, onMapTool: (MapTool?) -> Unit,
 ) {
     val dismiss = { showMenu(null) }
     when (menu) {
         DesktopMenu.Controls -> {
-            val actions = ControlAction.entries.filter { it != ControlAction.TogglePan || !values.touchAdaptation }
+            val actions = ControlAction.entries.filter {
+                when (it) {
+                    ControlAction.TogglePan -> !values.touchAdaptation
+                    ControlAction.TouchTools -> values.touchAdaptation && mapAvailable
+                    else -> true
+                }
+            }
             val labels = actions.map {
                 when (it) {
+                    ControlAction.TouchTools -> stringResource(R.string.map_tools)
                     ControlAction.ToggleControls -> stringResource(R.string.steam_toggle_controls)
                     ControlAction.Edit -> stringResource(R.string.steam_edit_controls)
                     ControlAction.Gamepad -> stringResource(R.string.gamepad_mapper_title)
@@ -190,6 +206,7 @@ private fun DesktopOptions(
                 ),
             )
         }
+        DesktopMenu.TouchTools -> MapToolPicker(canDrawRoutes, onMapTool, dismiss)
         DesktopMenu.Quality -> DisplayPickerDialog(DisplayPicker.Quality, values, dismiss, change)
         DesktopMenu.FrameRate -> DisplayPickerDialog(DisplayPicker.FrameRate, values, dismiss, change)
     }

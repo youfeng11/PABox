@@ -1,0 +1,17 @@
+<resources>
+    <string name="map_tools">Touch tools</string>
+    <string name="map_select">Select units</string>
+    <string name="map_select_prompt">Select staff on the map</string>
+    <string name="map_cancel_jobs">Cancel construction jobs</string>
+    <string name="map_jobs_prompt">Select jobs to cancel</string>
+    <string name="map_draw">Draw patrols or plans</string>
+    <string name="map_draw_prompt">Drag to draw</string>
+    <string name="map_erase">Erase patrols or plans</string>
+    <string name="map_erase_prompt">Drag to erase</string>
+    <string name="map_inspect">Inspect</string>
+    <string name="map_inspect_prompt">Tap or slide to inspect</string>
+    <string name="map_move">Move</string>
+    <string name="map_move_prompt">Tap a destination</string>
+    <string name="map_deselect">Deselect</string>
+    <string name="map_exit">Exit</string>
+</resources>

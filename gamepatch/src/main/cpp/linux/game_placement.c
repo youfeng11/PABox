@@ -13,7 +13,9 @@ enum {
     MODE_FLOORING = 3,
     MODE_ROOMS = 4,
     MODE_OBJECTS = 5,
+    MODE_STAFF = 6,
     MODE_UTILITIES = 7,
+    MODE_DEPLOYMENT = 8,
     MODE_QUICK_BUILD = 11,
     MODE_PLANNING = 12,
     MODE_DEMOLITION = 25,
@@ -40,6 +42,10 @@ enum {
     SDL_MOUSE_DOWN = 0x401,
     SDL_MOUSE_UP = 0x402,
     SDL_LEFT_BUTTON = 1,
+    SDL_RIGHT_BUTTON = 3,
+    SELECTED_IDS = 0xc0,
+    SELECTION_COUNT = 0xcc,
+    OBJECT_TYPE = 0x40,
 };
 
 typedef _Bool (*WindowAt)(void *, int, int, int);
@@ -50,6 +56,7 @@ typedef void (*InputEventConstructor)(void *, int, int, int, int);
 typedef void (*MouseWheel)(void *, void *);
 typedef void (*SetCloneSource)(void *, int, int, int, int, _Bool, _Bool);
 typedef void (*CommitCloneSource)(void *);
+typedef void (*SelectMode)(void *, int);
 
 typedef struct { int x, y; } ScreenPoint;
 typedef struct { int x, y; } Tile;
@@ -70,7 +77,7 @@ typedef enum {
 typedef struct {
     ClickPhase phase;
     ScreenPoint screen, end;
-    _Bool confirm, drag, area;
+    _Bool confirm, drag, area, secondary;
 } Click;
 
 typedef struct {
@@ -92,6 +99,13 @@ static InputEventConstructor make_input_event;
 static MouseWheel handle_mouse_wheel;
 static SetCloneSource set_clone_source;
 static CommitCloneSource commit_clone_source;
+static SelectMode select_mode;
+static void (*select_material)(void *, int, int);
+static void (*clear_selection)(void *);
+static unsigned char *(*world_object)(void *, const uint64_t *);
+static _Bool (*can_move)(void *);
+static _Bool (*is_staff)(int);
+static uint8_t map_tool;
 static GetObject get_object;
 static ObjectPredicate is_bridge, is_stepping_stones;
 static ObjectPredicate can_object_rotate, is_pipe, is_cable;
@@ -102,6 +116,15 @@ static Position preview;
 static ScreenPoint original_cursor;
 static Click click;
 static BuildArea area;
+static _Bool drag_live;
+
+static _Bool submitted;
+// Only the current drag can be interrupted by a pinch. There is no edit history.
+static struct {
+    BuildArea area;
+    Position point;
+    _Bool has_point, submitted;
+} before_drag;
 
 static int int_at(const unsigned char *object, size_t offset) {
     return *(const int *)(object + offset);
@@ -114,12 +137,20 @@ static void set_mouse(ScreenPoint point) {
 
 static void clear_preview(void) {
     if (has_preview && input_manager && *input_manager) set_mouse(original_cursor);
+    submitted = 0;
+    drag_live = 0;
     has_preview = 0;
     area.visible = 0;
 }
 
 void initialize_placement(GameTouchState *state, ScreenToWorld transform) {
     screen_to_world = transform;
+    select_mode = (SelectMode)dlsym(NULL, "_ZN9Interface10SelectModeEi");
+    select_material = (void (*)(void *, int, int))dlsym(NULL, "_ZN9Interface14SelectMaterialEii");
+    clear_selection = (void (*)(void *))dlsym(NULL, "_ZN9Interface14ClearSelectionEv");
+    world_object = (unsigned char *(*)(void *, const uint64_t *))dlsym(NULL, "_ZN5World9GetObjectERK8ObjectId");
+    can_move = (_Bool (*)(void *))dlsym(NULL, "_ZN11WorldObject13CanMoveEntityEv");
+    is_staff = (ObjectPredicate)dlsym(NULL, "_ZN11WorldObject7IsStaffEi");
     window_at = (WindowAt)dlsym(NULL, "_ZN13DialogManager21IsWindowUnderPositionEiii");
     make_input_event = (InputEventConstructor)dlsym(NULL, "_ZN10InputEventC1Eiiii");
     handle_mouse_wheel = (MouseWheel)dlsym(NULL, "_ZN13DialogManager16HandleMouseWheelEP10InputEvent");
@@ -148,8 +179,20 @@ static void update_selection(const unsigned char *interface, const unsigned char
     if (now.world != selected.world || now.mode != selected.mode ||
         now.category != selected.category || now.material != selected.material) {
         clear_preview();
+        map_tool = 0;
         selected = now;
     }
+}
+
+// Use the same selection as the desktop game. Only a commandable staff selection
+// changes a map tap into an order. Never keep a pointer to a previous frame's entity.
+static _Bool has_movable_selection(unsigned char *interface, unsigned char *world) {
+    if (!world || !interface || map_tool || !world_object || !is_staff || !can_move ||
+        int_at(interface, MODE) != 0 || int_at(interface, SELECTION_COUNT) <= 0) return 0;
+    const uint64_t *ids = *(const uint64_t **)(interface + SELECTED_IDS);
+    if (!ids) return 0;
+    unsigned char *unit = world_object(world, ids);
+    return unit && is_staff(int_at(unit, OBJECT_TYPE)) && can_move(unit);
 }
 
 static _Bool has_clone_blueprint(const unsigned char *clone_blueprint) {
@@ -165,8 +208,13 @@ static _Bool can_preview_placement(const unsigned char *clone_blueprint) {
     if (selected.mode == MODE_QUICK_BUILD) {
         return selected.material >= 0 || (clone_tool_selected() && has_clone_blueprint(clone_blueprint));
     }
-    if (selected.material < 0 || (selected.mode != MODE_OBJECTS &&
-        (selected.mode != MODE_WALLS_AND_DOORS || selected.category != CATEGORY_DOOR))) return 0;
+    if (selected.material < 0) return 0;
+    // Staff uses Propose_HireStaff, not a MaterialLibrary object or a rotatable item.
+    if (selected.mode == MODE_STAFF) return 1;
+    const _Bool door = selected.mode == MODE_WALLS_AND_DOORS && selected.category == CATEGORY_DOOR;
+    const _Bool utility = selected.mode == MODE_UTILITIES && is_pipe && is_cable &&
+        !is_pipe(selected.material) && !is_cable(selected.material);
+    if (selected.mode != MODE_OBJECTS && !door && !utility) return 0;
     // The desktop object tool treats these as special or area-based construction.
     if (selected.material == 0x14c || selected.material == 0x150 ||
         is_bridge(selected.material) || is_stepping_stones(selected.material)) return 0;
@@ -209,6 +257,7 @@ void scroll_game_menu(int x, int y, int steps) {
 
 static BuildTool build_tool(void) {
     if (!selected.world) return BUILD_NONE;
+    if (map_tool) return BUILD_RECTANGLE;
     if (clone_tool_selected()) return set_clone_source && commit_clone_source ? BUILD_RECTANGLE : BUILD_NONE;
     if (selected.material < 0) return BUILD_NONE;
     switch (selected.mode) {
@@ -260,52 +309,134 @@ static _Bool tile_at(unsigned char *interface, ScreenPoint point, Tile *tile) {
 static int min_tile(int a, int b) { return a < b ? a : b; }
 static int max_tile(int a, int b) { return a > b ? a : b; }
 
-static Tile resize_anchor(unsigned char *interface, ScreenPoint touch, Tile fallback) {
-    if (!area.visible) return fallback;
-    const Tile low = {min_tile(area.anchor.x, area.end.x), min_tile(area.anchor.y, area.end.y)};
-    const Tile high = {max_tile(area.anchor.x, area.end.x), max_tile(area.anchor.y, area.end.y)};
-    const Tile corners[] = {low, {high.x, low.y}, high, {low.x, high.y}};
-    int best = AREA_HANDLE_RADIUS * AREA_HANDLE_RADIUS;
-    for (unsigned i = 0; i < 4; i++) {
-        const Position edge = {
-            corners[i].x + (i == 1 || i == 2), corners[i].y + (i == 2 || i == 3),
-        };
-        const ScreenPoint point = world_on_screen(interface, edge);
-        const int dx = point.x - touch.x;
-        const int dy = point.y - touch.y;
-        if (dx < -AREA_HANDLE_RADIUS || dx > AREA_HANDLE_RADIUS ||
-            dy < -AREA_HANDLE_RADIUS || dy > AREA_HANDLE_RADIUS) continue;
-        const int distance = dx * dx + dy * dy;
-        if (distance < best) {
-            best = distance;
-            fallback = corners[(i + 2) % 4];
-        }
-    }
-    return fallback;
+// Resolve a touch once, then use the original bounds for every update (including coalesced drags).
+typedef enum { NEW_AREA, TRANSLATE, RESIZE, POINT } Edit;
+static struct {
+    Edit kind;
+    BuildArea initial;
+    Tile down, grip;
+    int horizontal, vertical;
+} edit;
+
+// Switching from a one-finger adjustment to a pinch must not relocate the preview.
+void cancel_build_drag(void) {
+    if (!drag_live || click.phase != CLICK_IDLE) return;
+    if (before_drag.has_point || before_drag.area.visible) {
+        area = before_drag.area;
+        preview = before_drag.point;
+        has_preview = before_drag.has_point;
+        submitted = before_drag.submitted;
+        drag_live = 0;
+    } else clear_preview();
 }
 
-_Bool update_build_area(unsigned char *interface, unsigned char *world, const TouchDrag *drag, _Bool begins) {
+static int near_edge(int value, int low, int high) {
+    const int range = min_tile(AREA_HANDLE_RADIUS, max_tile(2, (high - low) / 3));
+    const int dl = value - low, dh = value - high;
+    if (dl >= -AREA_HANDLE_RADIUS && dl <= range) return -1;
+    if (dh <= AREA_HANDLE_RADIUS && dh >= -range) return 1;
+    return 0;
+}
+
+static Edit area_edit(unsigned char *interface, ScreenPoint touch, BuildTool tool) {
+    if (!area.visible) return NEW_AREA;
+    const Tile low = {min_tile(area.anchor.x, area.end.x), min_tile(area.anchor.y, area.end.y)};
+    const Tile high = {max_tile(area.anchor.x, area.end.x), max_tile(area.anchor.y, area.end.y)};
+    const ScreenPoint start = world_on_screen(interface, (Position){low.x, low.y});
+    const ScreenPoint end = world_on_screen(interface, (Position){high.x + 1, high.y + 1});
+    if (touch.x < start.x - AREA_HANDLE_RADIUS || touch.x > end.x + AREA_HANDLE_RADIUS ||
+        touch.y < start.y - AREA_HANDLE_RADIUS || touch.y > end.y + AREA_HANDLE_RADIUS) return NEW_AREA;
+
+    int x = near_edge(touch.x, start.x, end.x);
+    int y = near_edge(touch.y, start.y, end.y);
+    if (tool == BUILD_LINE) {
+        if (low.x != high.x) y = 0;
+        else if (low.y != high.y) x = 0;
+    }
+    if (low.x == high.x && low.y == high.y) {
+        edit.horizontal = edit.vertical = 1;
+        return RESIZE;
+    }
+    if (!x && !y) return TRANSLATE;
+    edit.horizontal = x;
+    edit.vertical = y;
+    edit.initial.anchor = (Tile){x < 0 ? high.x : low.x, y < 0 ? high.y : low.y};
+    edit.initial.end = (Tile){x < 0 ? low.x : high.x, y < 0 ? low.y : high.y};
+    return RESIZE;
+}
+
+static int translation(int change, int a, int b, int length) {
+    return max_tile(-min_tile(a, b), min_tile(change, length - 1 - max_tile(a, b)));
+}
+
+static void set_preview(Tile tile) {
+    if (!has_preview) {
+        original_cursor = (ScreenPoint){int_at(*input_manager, MOUSE_X), int_at(*input_manager, MOUSE_Y)};
+    }
+    preview = (Position){tile.x + 0.5f, tile.y + 0.5f};
+    has_preview = 1;
+    area.visible = 0;
+}
+
+_Bool drag_build(unsigned char *interface, unsigned char *world, const unsigned char *clone,
+                 const TouchDrag *drag, _Bool begins) {
     if (!touch_state || !*input_manager || !interface || !world || click.phase != CLICK_IDLE) return 0;
     update_selection(interface, world);
     const BuildTool tool = build_tool();
-    if (tool == BUILD_NONE || int_at(interface, DRAW_MODE)) return 0;
+    const _Bool point = can_preview_placement(clone);
+    if ((!point && tool == BUILD_NONE) || int_at(interface, DRAW_MODE)) return 0;
 
     if (begins) {
-        Tile start;
         const ScreenPoint down = {drag->x, drag->y};
-        if (!tile_at(interface, down, &start)) return 0;
-        if (has_preview) clear_preview();
-        area.anchor = resize_anchor(interface, down, start);
-        area.end = start;
-        area.visible = 1;
-    } else if (!area.visible) {
-        return 0;
-    }
+        if (!tile_at(interface, down, &edit.down)) return 0;
+        // A normal swipe on empty ground always belongs to the camera, even while armed.
+        // Hold before dragging to start a new preview anywhere. Never change routes mid-swipe.
+        edit.initial = area;
+        edit.kind = point ? POINT : area_edit(interface, down, tool);
+        edit.grip = (Tile){0};
+        if (point) {
+            const ScreenPoint origin = has_preview ? world_on_screen(interface, preview) : down;
+            const int dx = down.x - origin.x, dy = down.y - origin.y;
+            const int radius = 2 * AREA_HANDLE_RADIUS;
+            const _Bool hit_anchor = has_preview && dx >= -radius && dx <= radius && dy >= -radius && dy <= radius;
+            const _Bool hit_clone = has_preview && clone_tool_selected() && has_clone_blueprint(clone) &&
+                edit.down.x >= (int)preview.x && edit.down.y >= (int)preview.y &&
+                edit.down.x - (int)preview.x < int_at(clone, CLONE_WIDTH) &&
+                edit.down.y - (int)preview.y < int_at(clone, CLONE_HEIGHT);
+            if (hit_anchor || hit_clone) {
+                edit.grip = (Tile){edit.down.x - (int)preview.x, edit.down.y - (int)preview.y};
+            } else if (!(drag->flags & PABOX_DRAG_HELD)) return 0;
+        } else if (edit.kind == NEW_AREA && !(drag->flags & PABOX_DRAG_HELD)) return 0;
+        before_drag.area = area;
+        before_drag.point = preview;
+        before_drag.has_point = has_preview;
+        before_drag.submitted = submitted;
+        submitted = 0;
+        drag_live = 1;
+        if (point && !has_preview) set_preview(edit.down);
+        if (edit.kind == NEW_AREA) area = (BuildArea){1, edit.down, edit.down};
+    } else if (!drag_live || point != (edit.kind == POINT)) return 0;
 
     Tile end;
-    if (tile_at(interface, (ScreenPoint){drag->end_x, drag->end_y}, &end)) {
-        area.end = end;
+    if (!tile_at(interface, (ScreenPoint){drag->end_x, drag->end_y}, &end)) return 1;
+    if (point) {
+        end.x = max_tile(0, min_tile(end.x - edit.grip.x, int_at(world, WORLD_WIDTH) - 1));
+        end.y = max_tile(0, min_tile(end.y - edit.grip.y, int_at(world, WORLD_HEIGHT) - 1));
+        set_preview(end);
+        return 1;
     }
+    if (edit.kind == TRANSLATE) {
+        const Tile a = edit.initial.anchor, b = edit.initial.end;
+        const int dx = translation(end.x - edit.down.x, a.x, b.x, int_at(world, WORLD_WIDTH));
+        const int dy = translation(end.y - edit.down.y, a.y, b.y, int_at(world, WORLD_HEIGHT));
+        area = (BuildArea){1, {a.x + dx, a.y + dy}, {b.x + dx, b.y + dy}};
+        return 1;
+    }
+    if (edit.kind == RESIZE) {
+        area = edit.initial;
+        if (edit.horizontal) area.end.x = end.x;
+        if (edit.vertical) area.end.y = end.y;
+    } else area.end = end;
     if (tool == BUILD_LINE) {
         const int dx = max_tile(area.end.x, area.anchor.x) - min_tile(area.end.x, area.anchor.x);
         const int dy = max_tile(area.end.y, area.anchor.y) - min_tile(area.end.y, area.anchor.y);
@@ -318,7 +449,11 @@ _Bool update_build_area(unsigned char *interface, unsigned char *world, const To
 static void publish_area(unsigned char *interface) {
     uint64_t corners = 0;
     uint32_t size = 0;
-    if (area.visible) {
+    if (has_preview) {
+        const ScreenPoint center = world_on_screen(interface, preview);
+        const uint32_t packed = ((uint32_t)(uint16_t)center.x << 16) | (uint16_t)center.y;
+        corners = ((uint64_t)packed << 32) | packed;
+    } else if (area.visible) {
         const int left = min_tile(area.anchor.x, area.end.x);
         const int top = min_tile(area.anchor.y, area.end.y);
         const int right = max_tile(area.anchor.x, area.end.x) + 1;
@@ -340,7 +475,7 @@ static int emit_motion(void *event, ScreenPoint point, _Bool dragging) {
     MouseMotionEvent *motion = event;
     *motion = (MouseMotionEvent){
         .type = SDL_MOUSE_MOVE,
-        .buttons = dragging,
+        .buttons = dragging ? (click.secondary ? 4u : 1u) : 0u,
         .x = scale_x > 0 ? (int)(point.x / scale_x + 0.5f) : point.x,
         .y = scale_y > 0 ? (int)(point.y / scale_y + 0.5f) : point.y,
     };
@@ -353,7 +488,7 @@ static int emit_button(void *event, _Bool pressed, ScreenPoint point) {
     MouseEvent *button = event;
     *button = (MouseEvent){
         .type = pressed ? SDL_MOUSE_DOWN : SDL_MOUSE_UP,
-        .button = SDL_LEFT_BUTTON,
+        .button = click.secondary ? SDL_RIGHT_BUTTON : SDL_LEFT_BUTTON,
         .state = pressed,
         .clicks = 1,
         .x = point.x,
@@ -372,7 +507,7 @@ void observe_placement_input(const void *event) {
     // Keep the physical pointer at the location of an actual click.
     if (type == SDL_MOUSE_DOWN) {
         has_preview = 0;
-        area.visible = 0;
+        clear_preview();
     }
     if (type == SDL_KEY_DOWN && int_at(event, 20) == 27) clear_preview();
 }
@@ -400,25 +535,49 @@ int poll_placement(void *event, unsigned char *interface, unsigned char *world, 
     const BuildTool tool = build_tool();
     const uint64_t command = __atomic_exchange_n(&touch_state->pending_placement, 0, __ATOMIC_ACQUIRE);
     const unsigned action = command >> 32;
-    if (action == PABOX_PLACE_CANCEL) {
+    // A queued second tap on the checkmark must not hire or order twice.
+    if (action == PABOX_PLACE_CONFIRM && submitted) return 0;
+    if ((action == PABOX_SELECT_UNITS || action == PABOX_CANCEL_JOBS || action == PABOX_CLEAR_UNITS) &&
+        interface && world && select_mode && clear_selection) {
         clear_preview();
+        if (selected.mode != 0) select_mode(interface, 0);
+        clear_selection(interface);
+        update_selection(interface, world);
+        map_tool = action == PABOX_CLEAR_UNITS ? 0 : action;
+        return 0;
+    }
+    if (action == PABOX_PLACE_CANCEL || action == PABOX_EXIT_BUILD || action == PABOX_HIDE_PREVIEW) {
+        const _Bool building = !map_tool && (has_preview || area.visible);
+        map_tool = 0;
+        clear_preview();
+        if (building && interface && world) {
+            // SelectMode closes all toolbars. Only Back should do that; X clears the active item.
+            if (action == PABOX_PLACE_CANCEL && select_material) select_material(interface, -1, -1);
+            if (action == PABOX_EXIT_BUILD && select_mode) select_mode(interface, 0);
+            update_selection(interface, world);
+        }
+        return 0;
     } else if (action == PABOX_PLACE_TAP) {
+        drag_live = 0;
         const ScreenPoint point = {(uint16_t)(command >> 16), (uint16_t)command};
+        if (has_movable_selection(interface, world) && over_map(point)) {
+            Tile tile;
+            if (!tile_at(interface, point, &tile)) return 0;
+            original_cursor = (ScreenPoint){int_at(*input_manager, MOUSE_X), int_at(*input_manager, MOUSE_Y)};
+            click = (Click){.phase = CLICK_POSITION, .screen = point, .secondary = 1, .area = 1};
+            return emit_motion(event, point, 0);
+        }
         if (active && over_map(point)) {
             if (int_at(interface, DRAW_MODE)) return 0;
-            const Position world_point = screen_to_world(interface, point.x, point.y);
-            if (world_point.x >= 0 && world_point.y >= 0 &&
-                world_point.x < int_at(world, WORLD_WIDTH) && world_point.y < int_at(world, WORLD_HEIGHT)) {
-                if (!has_preview) {
-                    original_cursor = (ScreenPoint){int_at(*input_manager, MOUSE_X), int_at(*input_manager, MOUSE_Y)};
-                }
-                preview = (Position){(int)world_point.x + 0.5f, (int)world_point.y + 0.5f};
-                has_preview = 1;
-                area.visible = 0;
+            Tile tile;
+            if (tile_at(interface, point, &tile)) {
+                submitted = 0;
+                set_preview(tile);
             }
         } else if (tool != BUILD_NONE && over_map(point)) {
             Tile tile;
             if (!int_at(interface, DRAW_MODE) && tile_at(interface, point, &tile)) {
+                submitted = 0;
                 area = (BuildArea){1, tile, tile};
             }
         } else {
@@ -448,13 +607,15 @@ int poll_placement(void *event, unsigned char *interface, unsigned char *world, 
             click = (Click){
                 .phase = CLICK_POSITION, .screen = start, .end = end,
                 .confirm = 1, .drag = start.x != end.x || start.y != end.y, .area = 1,
+                .secondary = map_tool == PABOX_CANCEL_JOBS,
             };
             return emit_motion(event, start, 0);
         }
     } else if (action == PABOX_PLACE_CONFIRM && active && has_preview) {
         const ScreenPoint point = world_on_screen(interface, preview);
         if (over_map(point) && !int_at(interface, DRAW_MODE)) {
-            if (selected.mode == MODE_QUICK_BUILD) {
+            // Staff and prefabs need a preview frame before a single press/release.
+            if (selected.mode == MODE_QUICK_BUILD || selected.mode == MODE_STAFF) {
                 click = (Click){
                     .phase = CLICK_POSITION, .screen = point, .confirm = 1, .area = 1,
                 };
@@ -503,8 +664,18 @@ void finish_placement_frame(unsigned char *interface, unsigned char *world, cons
     else if (click.phase == CLICK_DOWN_SENT) click.phase = click.drag ? CLICK_DRAG : CLICK_RELEASE;
     else if (click.phase == CLICK_MOVED) click.phase = CLICK_RELEASE;
     else if (click.phase == CLICK_UP_SENT) {
-        if (click.area) set_mouse(original_cursor);
-        if (click.confirm) clear_preview();
+        if (click.area && !has_preview) set_mouse(original_cursor);
+        if (click.confirm) {
+            if (map_tool) {
+                // Selection and job cancellation are one-shot commands.
+                clear_preview();
+                map_tool = 0;
+            } else {
+                // Keep the world-space anchor and the action row until the user retargets.
+                drag_live = 0;
+                submitted = 1;
+            }
+        }
         click = (Click){0};
     }
 
@@ -513,7 +684,8 @@ void finish_placement_frame(unsigned char *interface, unsigned char *world, cons
     if (interface && world) {
         if (rotation_ready && can_rotate_tool(interface, clone_blueprint)) status |= PABOX_ROTATE_AVAILABLE;
         const int mode = int_at(interface, MODE);
-        if (mode == MODE_OBJECTS || mode == MODE_WALLS_AND_DOORS || mode == MODE_QUICK_BUILD) {
+        if (mode == MODE_OBJECTS || mode == MODE_WALLS_AND_DOORS || mode == MODE_QUICK_BUILD ||
+            mode == MODE_STAFF) {
             status |= PABOX_PLACE_TOOLBAR;
         }
     }
@@ -523,17 +695,23 @@ void finish_placement_frame(unsigned char *interface, unsigned char *world, cons
     if (area_active || point_active) status |= PABOX_PLACE_TOOLBAR | PABOX_PLACE_ARMED;
     if (area_active && area.visible) {
         status |= PABOX_PLACE_PREVIEW | PABOX_AREA_PREVIEW;
-        if (selected.mode == MODE_DEMOLITION) status |= PABOX_AREA_REMOVAL;
-        if (click.phase == CLICK_IDLE && over_map(tile_on_screen(interface, area.anchor)) &&
+        if (selected.mode == MODE_DEMOLITION || map_tool == PABOX_CANCEL_JOBS) status |= PABOX_AREA_REMOVAL;
+        if (!submitted && click.phase == CLICK_IDLE && over_map(tile_on_screen(interface, area.anchor)) &&
             over_map(tile_on_screen(interface, area.end))) {
             status |= PABOX_PLACE_CAN_CONFIRM;
         }
     } else if (point_active && has_preview) {
         status |= PABOX_PLACE_PREVIEW;
-        if (click.phase == CLICK_IDLE && over_map(world_on_screen(interface, preview))) {
+        if (!submitted && click.phase == CLICK_IDLE && over_map(world_on_screen(interface, preview))) {
             status |= PABOX_PLACE_CAN_CONFIRM;
         }
     }
+    const _Bool move = has_movable_selection(interface, world);
+    if (move) status |= PABOX_PLACE_TOOLBAR;
+    __atomic_store_n(&touch_state->movable_selection, move, __ATOMIC_RELAXED);
+    const _Bool routes = selected.mode == MODE_PLANNING || selected.mode == MODE_DEPLOYMENT;
+    const uint8_t context = map_tool ? map_tool : (routes ? PABOX_MAP_ROUTES : PABOX_MAP_DEFAULT);
+    __atomic_store_n(&touch_state->map_tool, world && interface ? context : 0, __ATOMIC_RELAXED);
     publish_area(interface);
     __atomic_store_n(&touch_state->placement_status, status, __ATOMIC_RELAXED);
 }

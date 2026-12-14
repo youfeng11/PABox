@@ -32,6 +32,7 @@ class InputControlsView @JvmOverloads constructor(
         fun tap(binding: Binding, x: Int, y: Int)
         fun toggleKeyboard()
         fun confirmPlacement()
+        fun cancelPlacement() = Unit
         fun cycleEscapeTarget() = Unit
         fun endEscapeFight() = Unit
     }
@@ -60,6 +61,18 @@ class InputControlsView @JvmOverloads constructor(
     private var touchAdaptation = true
     private var showPlacementConfirm = false
     private var showRotation = false
+    private var previewBounds = 0L
+    private var previewConfirm = false
+    private var previewRotate = false
+    private var followConfirm = false
+    private var followRotate = false
+    private val buildActions = BuildActions(this) { action ->
+        when (action) {
+            BuildActions.Action.CONFIRM -> inputSink?.confirmPlacement()
+            BuildActions.Action.CANCEL -> inputSink?.cancelPlacement()
+            BuildActions.Action.ROTATE -> inputSink?.tap(Binding.KEY_R, -1, -1)
+        }
+    }
     private var avatarMode = AVATAR_NONE
     private var escapeContext: EscapeContext? = null
     private val targetPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -69,6 +82,7 @@ class InputControlsView @JvmOverloads constructor(
     }
     val inCharacterMode: Boolean get() = avatarMode != AVATAR_NONE
     val inEscapeMode: Boolean get() = avatarMode == AVATAR_ESCAPE
+    internal val groupMapTouches get() = touchAdaptation && !inCharacterMode && !editMode
 
     private var editMode = false
     private var selectedElement: ControlElement? = null
@@ -132,6 +146,7 @@ class InputControlsView @JvmOverloads constructor(
     fun setControlsHidden(hidden: Boolean) {
         if (controlsHidden == hidden) return
         controlsHidden = hidden
+        layoutBuildActions()
         resetAll()
         invalidate()
     }
@@ -153,7 +168,9 @@ class InputControlsView @JvmOverloads constructor(
         if (element is ButtonElement && element.binding == Binding.CYCLE_ESCAPE_TARGET) {
             return touchAdaptation && inEscapeMode && escapeContext?.hasAlternatives == true
         }
-        if (isPlacementButton(element)) return touchAdaptation && showPlacementConfirm
+        if (isPlacementButton(element)) return touchAdaptation && showPlacementConfirm &&
+            !(followConfirm && buildActions.visible)
+        if (isRotationButton(element) && followRotate && buildActions.visible) return false
         if (touchAdaptation && inEscapeMode && element is ButtonElement) {
             escapeContext?.let { state ->
                 if (element.isEscapeInteraction() && state.action == 0) return false
@@ -165,7 +182,7 @@ class InputControlsView @JvmOverloads constructor(
     }
 
     internal fun isControlAt(x: Float, y: Float): Boolean =
-        elements.any { (editMode || isVisible(it)) && it.isPointOver(x, y) }
+        buildActions.hit(x, y) != null || elements.any { (editMode || isVisible(it)) && it.isPointOver(x, y) }
 
     private fun isPlacementButton(element: ControlElement): Boolean =
         element is ButtonElement && element.binding == Binding.CONFIRM_PLACEMENT
@@ -209,6 +226,8 @@ class InputControlsView @JvmOverloads constructor(
         val wasEscape = inEscapeMode
         resetAll()
         avatarMode = mode
+        previewBounds = 0L
+        buildActions.hide()
         escapeContext = null
         if (touchAdaptation && wasEscape != inEscapeMode) loadFromPrefsOrDefault()
         invalidate()
@@ -219,6 +238,47 @@ class InputControlsView @JvmOverloads constructor(
         showPlacementConfirm = visible
         if (!visible) elements.filter(::isPlacementButton).forEach(ControlElement::reset)
         invalidate()
+    }
+
+    internal fun setBuildPreview(bounds: Long, confirm: Boolean, rotate: Boolean) {
+        previewBounds = bounds
+        previewConfirm = confirm
+        previewRotate = rotate
+        layoutBuildActions()
+        invalidate()
+    }
+
+    private fun layoutBuildActions() {
+        if (previewBounds == 0L || !touchAdaptation || inCharacterMode || editMode || controlsHidden ||
+            outputWidth <= 0 || outputHeight <= 0 || width == 0 || height == 0 || !hasPlacementButton()
+        ) {
+            buildActions.hide()
+            return
+        }
+        val sx = gameWidth.toFloat() / outputWidth
+        val sy = gameHeight.toFloat() / outputHeight
+        buildActions.place(
+            gameLeft + (previewBounds shr 48).toShort() * sx,
+            gameTop + (previewBounds shr 32).toShort() * sy,
+            gameLeft + (previewBounds shr 16).toShort() * sx,
+            gameTop + previewBounds.toShort() * sy,
+            followRotate && previewRotate, followConfirm, previewConfirm
+        )
+    }
+
+    // The editor owns customized positions. Only the stock controls join the contextual row.
+    private fun refreshBuildLayout() {
+        val defaults = layouts.defaults(true, false)
+        fun stock(match: (ControlElement) -> Boolean): Boolean {
+            val item = elements.singleOrNull(match)?.describe() ?: return false
+            val source = defaults.firstOrNull { it?.bindings?.firstOrNull() == item.bindings?.firstOrNull() } ?: return false
+            return item.centerXRelative == source.centerXRelative && item.centerYRelative == source.centerYRelative &&
+                item.scale == source.scale && item.alpha == source.alpha && item.shape == source.shape &&
+                item.text.orEmpty() == source.text.orEmpty() && item.icon == source.icon && !item.isToggle
+        }
+        followConfirm = stock(::isPlacementButton)
+        followRotate = stock(::isRotationButton)
+        layoutBuildActions()
     }
 
     fun density(): Float = density
@@ -246,6 +306,7 @@ class InputControlsView @JvmOverloads constructor(
         setGameRect(left, top, width, height)
         this.outputWidth = outputWidth
         this.outputHeight = outputHeight
+        layoutBuildActions()
     }
 
     private fun gameX(): Int = gameCoordinate(cursorX, gameLeft, gameWidth, outputWidth)
@@ -349,6 +410,7 @@ class InputControlsView @JvmOverloads constructor(
         val action = event.actionMasked
         val down = action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN
         if (action == MotionEvent.ACTION_DOWN) elements.forEach(ControlElement::clearStalePointer)
+        if (buildActions.touch(event)) return true
         var consumed = false
         for (element in elements) {
             if (!isVisible(element)) continue
@@ -360,7 +422,10 @@ class InputControlsView @JvmOverloads constructor(
         return consumed
     }
 
-    fun resetAll() = elements.forEach(ControlElement::reset)
+    fun resetAll() {
+        buildActions.reset()
+        elements.forEach(ControlElement::reset)
+    }
 
     override fun onDraw(canvas: Canvas) {
         for (element in elements) {
@@ -380,6 +445,7 @@ class InputControlsView @JvmOverloads constructor(
                 }
             }
         }
+        buildActions.draw(canvas)
         if (!editMode && cursorVisible) drawCursor(canvas)
     }
 
@@ -404,6 +470,7 @@ class InputControlsView @JvmOverloads constructor(
 
     fun setEditMode(edit: Boolean, listener: EditorListener?) {
         editMode = edit
+        refreshBuildLayout()
         editorListener = listener
         if (edit) {
             resetAll()
@@ -497,6 +564,7 @@ class InputControlsView @JvmOverloads constructor(
         resetAll()
         elements.clear()
         descriptions.mapNotNullTo(elements, ::create)
+        refreshBuildLayout()
         select(null)
         invalidate()
     }

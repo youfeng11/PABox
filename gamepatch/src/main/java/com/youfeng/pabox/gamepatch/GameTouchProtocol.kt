@@ -10,6 +10,13 @@ object GameTouchProtocol {
     const val PLACE_TAP = 1
     const val PLACE_CONFIRM = 2
     const val PLACE_CANCEL = 3
+    const val HIDE_PREVIEW = 5
+    const val MAP_DEFAULT = 1
+    const val MAP_ROUTES = 2
+    const val SELECT_UNITS = 6
+    const val CANCEL_JOBS = 7
+    const val CLEAR_UNITS = 8
+    const val EXIT_BUILD = 9
     const val PLACE_ARMED = 1
     const val PLACE_PREVIEW = 2
     const val PLACE_CAN_CONFIRM = 4
@@ -21,4 +28,8 @@ object GameTouchProtocol {
     const val DRAG_BUILD = 1
     const val DRAG_CAMERA = 2
     const val DRAG_ESCAPE = 4
+    const val MENU_FLING = 8
+    const val TOUCH_STOP = 16
+    const val CANCEL_DRAG = 32
+    const val DRAG_HELD = 64
 }

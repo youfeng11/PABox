@@ -47,7 +47,7 @@ class EscapeTouchControlsTest {
     @Test
     fun movingAttackingAndTouchingTheGameKeepIndependentPointers() {
         instrumentation.uiAutomation.executeShellCommand(
-            "am start -W -n com.youfeng.pabox/androidx.activity.ComponentActivity"
+            "am start -W -n ${instrumentation.targetContext.packageName}/androidx.activity.ComponentActivity"
         ).use { descriptor -> ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes() } }
         instrumentation.waitForIdleSync()
         var activity: Activity? = null
@@ -177,7 +177,7 @@ class EscapeTouchControlsTest {
             override fun inCharacterMode() = true
             override fun canPanDirectly() = true
             override fun placementActive() = false
-            override fun drag(gesture: Int, x: Float, y: Float, endX: Float, endY: Float, dx: Float, dy: Float) = Unit
+            override fun drag(gesture: Int, x: Float, y: Float, endX: Float, endY: Float, dx: Float, dy: Float, held: Boolean) = Unit
             override fun pan(dx: Float, dy: Float) = Unit
             override fun hold(binding: Binding, pressed: Boolean, x: Float, y: Float) { if (pressed) mousePresses++ }
             override fun tap(binding: Binding, x: Float, y: Float) { mousePresses++ }
