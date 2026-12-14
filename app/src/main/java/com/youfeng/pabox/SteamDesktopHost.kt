@@ -526,9 +526,9 @@ internal class SteamDesktopHost(
         controlOverlay.postDelayed(refreshFps, FPS_SAMPLE_MILLIS)
     }
 
-    private fun openWorkshop() {
+    private fun openWorkshop(url: String) {
         if (closed || clientOpen || !gameVisible || returningToLauncher) return
-        model.requests.workshopFromGame()
+        model.requests.workshopFromGame(url)
         showDesktop(false, false, "workshop")
     }
 
@@ -705,10 +705,12 @@ internal class SteamDesktopHost(
                         nextInstallProgressCheck = 0
                         if (!closed && gameRequested && !clientOpen) session.openGame()
                     }
-                    is DesktopCommand.Open -> session.openClient(command.destination)
+                    is DesktopCommand.Open -> session.openClient(command.destination, command.workshopUrl)
                     null -> Unit
                 }
-                if (session.usesSteam && phase == "game" && session.consumeWorkshopRequest()) runOnUiThread(::openWorkshop)
+                if (session.usesSteam && phase == "game") {
+                    session.consumeWorkshopRequest()?.let { url -> runOnUiThread { openWorkshop(url) } }
+                }
                 val route = model.route
                 val workshop = route.client != null
                 val admissionPhase = if (finishingInstall && cloud == SteamCloudSync.Status.STALLED)

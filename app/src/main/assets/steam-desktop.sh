@@ -428,7 +428,11 @@ open_account() {
 
 open_workshop() {
     steam_signed_in || return 26
-    [ -p "$pipe" ] && send_steam_command 'steam://url/SteamWorkshopPage/233450'
+    [ -p "$pipe" ] || return 1
+    case "$1" in
+        https://steamcommunity.com/*) send_steam_command "steam://openurl/$1" ;;
+        *) send_steam_command 'steam://url/SteamWorkshopPage/233450' ;;
+    esac
 }
 
 # Use the same translator and GPU worker for both launch paths.
@@ -497,8 +501,10 @@ wait_for_game() {
             rm -f "$session/open-account"
             open_account || printf 'Unable to open Steam account\n' >&2
         elif [ -f "$session/open-workshop" ]; then
-            rm -f "$session/open-workshop"
-            open_workshop || printf 'Unable to open Steam Workshop\n' >&2
+            mv -f "$session/open-workshop" "$session/workshop-opening" || continue
+            workshop_url=$(cat "$session/workshop-opening")
+            rm -f "$session/workshop-opening"
+            open_workshop "$workshop_url" || printf 'Unable to open Steam Workshop\n' >&2
         fi
         sleep 2
     done
@@ -671,7 +677,7 @@ launch_game() {
 }
 
 request_workshop() {
-    if open_workshop; then
+    if open_workshop ""; then
         printf 'workshop\n' > "$session/state"
     else
         result=$?

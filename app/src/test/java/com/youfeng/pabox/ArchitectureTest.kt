@@ -257,8 +257,11 @@ class ArchitectureTest {
         assertEquals(DesktopCommand.Launch(SteamAccountState.SIGNED_OUT), queue.observe("idle", SteamAccountState.SIGNED_OUT))
         assertNull(queue.observe("idle", SteamAccountState.READY))
         assertNull(queue.observe("game", SteamAccountState.READY))
-        queue.workshopFromGame()
-        assertEquals(DesktopCommand.Open(SteamClientPage.WORKSHOP), queue.observe("game", SteamAccountState.READY))
+        val url = "https://steamcommunity.com/workshop/browse?appid=233450&requiredtags%5B%5D=translation"
+        queue.workshopFromGame(url)
+        assertNull(queue.observe("game", SteamAccountState.STARTING))
+        assertEquals(DesktopCommand.Open(SteamClientPage.WORKSHOP, url), queue.observe("game", SteamAccountState.READY))
+        assertNull(queue.observe("game", SteamAccountState.READY))
         assertTrue(queue.closeClient())
         assertNull(queue.route.client)
         assertEquals(DesktopCommand.ReturnHome, queue.observe("idle", SteamAccountState.READY))

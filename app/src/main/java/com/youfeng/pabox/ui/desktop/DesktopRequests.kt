@@ -10,7 +10,7 @@ import com.youfeng.pabox.steam.install.SteamCloudSync
 /** Commands are consumed by the session thread once, even if the view is recreated. */
 internal sealed interface DesktopCommand {
     data class Launch(val account: SteamAccountState) : DesktopCommand
-    data class Open(val destination: SteamClientPage) : DesktopCommand
+    data class Open(val destination: SteamClientPage, val workshopUrl: String? = null) : DesktopCommand
     data object ReturnHome : DesktopCommand
     data object RecheckSteam : DesktopCommand
 }
@@ -93,9 +93,9 @@ internal class DesktopRequests(private val now: () -> Long = System::nanoTime) {
     }
 
     @Synchronized
-    fun workshopFromGame() {
+    fun workshopFromGame(url: String) {
         route = DesktopRoute(SteamClientPage.WORKSHOP, gameRequested = true, returnToGame = true)
-        pending = DesktopCommand.Open(SteamClientPage.WORKSHOP)
+        pending = DesktopCommand.Open(SteamClientPage.WORKSHOP, url)
     }
 
     @Synchronized
@@ -194,7 +194,7 @@ internal class DesktopRequests(private val now: () -> Long = System::nanoTime) {
                 waitingForAccount = true
                 return null
             }
-            if (waitingForAccount) pending = DesktopCommand.Open(SteamClientPage.WORKSHOP)
+            if (waitingForAccount && pending == null) pending = DesktopCommand.Open(SteamClientPage.WORKSHOP)
             waitingForAccount = false
         }
         if (!available && !(phase == "game" && pending is DesktopCommand.Open)) return null

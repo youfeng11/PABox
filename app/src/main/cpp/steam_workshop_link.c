@@ -15,8 +15,14 @@ extern void *dlsym(void *handle, const char *symbol);
 extern int dladdr(const void *address, SymbolInfo *info);
 extern const char *getenv(const char *name);
 extern int strcmp(const char *left, const char *right);
-extern void *fopen(const char *path, const char *mode);
-extern int fclose(void *file);
+extern int strncmp(const char *, const char *, size_t);
+extern size_t strlen(const char *);
+extern void *memcpy(void *, const void *, size_t);
+extern int mkstemp(char *);
+extern long write(int, const void *, size_t);
+extern int close(int);
+extern int rename(const char *, const char *);
+extern int unlink(const char *);
 
 static const char OPEN_URL[] =
         "_ZN12SteamWrapper7OpenURLERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE";
@@ -27,18 +33,42 @@ typedef struct {
     void *original;
 } WorkshopFriends;
 
+static int starts_with(const char *value, const char *prefix) {
+    return strncmp(value, prefix, strlen(prefix)) == 0;
+}
+
+static int workshop_url(const char *url) {
+    if (starts_with(url, "http://")) url += 7;
+    else if (starts_with(url, "https://")) url += 8;
+    else return 0;
+    if (!starts_with(url, "steamcommunity.com/")) return 0;
+    url += sizeof("steamcommunity.com") - 1;
+    return starts_with(url, "/workshop/browse?") || starts_with(url, "/workshop/browse/?") ||
+           starts_with(url, "/sharedfiles/browse?") || starts_with(url, "/sharedfiles/browse/?") ||
+           starts_with(url, "/sharedfiles/filedetails/?") || starts_with(url, "/sharedfiles/filedetails?") ||
+           starts_with(url, "/workshop/filedetails/?") || starts_with(url, "/workshop/filedetails?") ||
+           starts_with(url, "/app/233450/workshop/") || !strcmp(url, "/app/233450/workshop");
+}
+
+// Publish the entire URL at once. The desktop polls from a different process.
+static int publish(const char *request, const char *url) {
+    char temporary[4096];
+    const size_t length = strlen(url), path_length = strlen(request);
+    static const char suffix[] = ".XXXXXX";
+    if (length > 2048 || path_length + sizeof(suffix) > sizeof(temporary)) return 0;
+    memcpy(temporary, request, path_length);
+    memcpy(temporary + path_length, suffix, sizeof(suffix));
+    int fd = mkstemp(temporary);
+    if (fd < 0) return 0;
+    long written = write(fd, url, length);
+    if (!close(fd) && written == (long)length && !rename(temporary, request)) return 1;
+    unlink(temporary);
+    return 0;
+}
+
 static void open_workshop(WorkshopFriends *friends, const char *url) {
     const char *request = getenv("PRIDROID_WORKSHOP_REQUEST");
-    if (request && url && (!strcmp(url, "http://steamcommunity.com/workshop/browse?appid=233450"
-                                       "&requiredtags%5B%5D=mod")
-                          || !strcmp(url, "https://steamcommunity.com/workshop/browse?appid=233450"
-                                          "&requiredtags%5B%5D=mod"))) {
-        void *file = fopen(request, "w");
-        if (file) {
-            fclose(file);
-            return;
-        }
-    }
+    if (request && url && workshop_url(url) && publish(request, url)) return;
     if (!friends || !friends->original) return;
     OpenPage *methods = *(OpenPage **) friends->original;
     if (methods && methods[OPEN_WEB_PAGE]) methods[OPEN_WEB_PAGE](friends->original, url);

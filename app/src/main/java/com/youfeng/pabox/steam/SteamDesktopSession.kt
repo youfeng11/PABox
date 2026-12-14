@@ -220,14 +220,27 @@ class SteamDesktopSession private constructor(
     }
 
     @Throws(IOException::class)
-    fun consumeWorkshopRequest(): Boolean = Files.deleteIfExists(directory.resolve("workshop-from-game"))
+    internal fun consumeWorkshopRequest(): String? {
+        val request = directory.resolve("workshop-from-game")
+        if (!Files.exists(request)) return null
+        val claimed = directory.resolve("workshop-received")
+        Files.move(request, claimed, REPLACE_EXISTING)
+        return try {
+            if (Files.size(claimed) > 2048) null else WorkshopLink.normalize(claimed.toFile().readText())
+        } finally {
+            Files.deleteIfExists(claimed)
+        }
+    }
 
     @Throws(IOException::class)
-    internal fun openClient(page: SteamClientPage) {
+    internal fun openClient(page: SteamClientPage, workshopUrl: String? = null) {
         for (other in SteamClientPage.entries) {
             if (other != page) Files.deleteIfExists(directory.resolve(other.request))
         }
-        Files.write(directory.resolve(page.request), ByteArray(0))
+        val pending = directory.resolve(page.request + ".new")
+        val url = if (page == SteamClientPage.WORKSHOP) workshopUrl.orEmpty() else ""
+        Files.write(pending, url.toByteArray(Charsets.US_ASCII))
+        Files.move(pending, directory.resolve(page.request), REPLACE_EXISTING)
     }
 
     /** Prepare the existing session for a Play request from the launcher. */
