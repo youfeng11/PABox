@@ -7,6 +7,7 @@ import android.system.Os
 import android.system.OsConstants
 import android.util.AtomicFile
 import android.util.Log
+import com.youfeng.pabox.data.settings.MobileGLBackend
 import com.youfeng.pabox.game.GameLanguage
 import com.youfeng.pabox.gamepatch.GamePatches
 import com.youfeng.pabox.gamepatch.GameTouchState
@@ -69,6 +70,7 @@ class SteamDesktopSession private constructor(
     }
 
     private var process: Process? = null
+    internal val webFrames = WebFrames()
     private var steamNetworkProxy: SteamNetworkProxy? = null
     @Volatile private var stopped = false
     private var shutdownPipe: FileDescriptor? = null
@@ -167,11 +169,16 @@ class SteamDesktopSession private constructor(
         environment["PRIDROID_STEAM_LANGUAGE"] = locale.steamLanguage
         environment["PRIDROID_STEAM_UI_SCALE"] = steamUiScale
         if (usesSteam) {
+            environment["PABOX_CLIENT_GPU_LIBRARY"] = SteamRuntimeProvisioner.prepareClientGraphics(context)
             configureSteamNetwork(environment)
             installProgress = SteamInstallProgress(runtimeDirectory)
         }
         if (isCancelled()) throw InterruptedException("Steam launch was cancelled")
 
+        if (usesSteam) {
+            val path = directory.resolve("web.sock")
+            if (webFrames.start(path)) environment["PABOX_WEB_SOCKET"] = path.toString()
+        }
         starting.run()
         val account = if (usesSteam) SteamAccountSession.begin(runtimeDirectory, directory, closing = { stopped }) else null
         val launched = try {
@@ -242,18 +249,21 @@ class SteamDesktopSession private constructor(
     }
 
     /** Prepare the existing session for a Play request from the launcher. */
-    internal fun prepareGameRequest(width: Int, height: Int, account: SteamAccountState): Boolean {
+    internal fun prepareGameRequest(
+        width: Int, height: Int, account: SteamAccountState, preferMobileGL: Boolean,
+        mobileGLBackend: MobileGLBackend,
+    ): Boolean {
         require(account.hasAcceptedAccount || account == SteamAccountState.SIGNED_OUT)
         // A reused session may have prepared a different account or a local game earlier.
         steamLaunch = usesSteam && account.hasAcceptedAccount
         launchGrant = if (steamLaunch) directory.resolve("license-check-granted").toFile()
             .takeIf { it.isFile }?.readText()?.trim().orEmpty() else ""
-        // A reused session may still name the software fallback from the previous game.
-        Files.deleteIfExists(directory.resolve("engine"))
+        // A prelaunched Steam session must pick up the current selection on every play request.
+        val engine = GameOutput.engine(preferMobileGL, mobileGLBackend)
+        Files.write(directory.resolve("engine"), engine.toByteArray(Charsets.US_ASCII))
         Files.deleteIfExists(directory.resolve("game-ready"))
         Files.deleteIfExists(directory.resolve("game-bindings"))
         Files.deleteIfExists(directory.resolve("local-game-path"))
-        Files.deleteIfExists(directory.resolve("game-window-shown"))
         Files.deleteIfExists(directory.resolve("game-touch-state"))
         touchState = null
         syncLauncherResolution(runtimeDirectory, width, height)
@@ -320,6 +330,7 @@ class SteamDesktopSession private constructor(
     override fun close() {
         if (stopped) return
         stopped = true
+        webFrames.close()
         steamNetworkProxy?.close()
         steamNetworkProxy = null
         val launched = process

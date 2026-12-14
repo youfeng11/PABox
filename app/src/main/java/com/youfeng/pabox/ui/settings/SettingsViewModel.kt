@@ -2,6 +2,7 @@ package com.youfeng.pabox.ui.settings
 
 import androidx.compose.ui.geometry.Offset
 import androidx.lifecycle.ViewModel
+import com.youfeng.pabox.data.settings.MobileGLBackend
 import com.youfeng.pabox.data.settings.FrameRateLimit
 import com.youfeng.pabox.data.settings.GameSettingsRepository
 import com.youfeng.pabox.data.settings.RenderQuality
@@ -9,6 +10,8 @@ import com.youfeng.pabox.data.settings.RenderQuality
 internal sealed interface SettingChange {
     data class Quality(val value: RenderQuality) : SettingChange
     data class FrameRate(val value: FrameRateLimit) : SettingChange
+    data class Backend(val value: MobileGLBackend) : SettingChange
+    data class PreferMobileGL(val value: Boolean) : SettingChange
     data class Fullscreen(val value: Boolean) : SettingChange
     data class FpsVisible(val value: Boolean) : SettingChange
     data class TouchAdaptation(val value: Boolean) : SettingChange
@@ -19,6 +22,8 @@ internal class SettingsViewModel(private val repository: GameSettingsRepository)
     fun applyChange(change: SettingChange) = when (change) {
         is SettingChange.Quality -> setQuality(change.value)
         is SettingChange.FrameRate -> setFrameRate(change.value)
+        is SettingChange.Backend -> repository.change { it.copy(mobileGLBackend = change.value) }
+        is SettingChange.PreferMobileGL -> repository.change { it.copy(preferMobileGL = change.value) }
         is SettingChange.Fullscreen -> setFullscreen(change.value)
         is SettingChange.FpsVisible -> setFpsVisible(change.value)
         is SettingChange.TouchAdaptation -> setTouchAdaptation(change.value)

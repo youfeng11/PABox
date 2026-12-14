@@ -84,7 +84,7 @@
     <string name="editor_down">下</string>
     <string name="editor_left">左</string>
     <string name="editor_slider_value">%1$s  %2$d%%</string>
-    <string name="steam_desktop_game_failed">无法启动游戏。</string>
+    <string name="steam_desktop_game_failed">游戏启动失败，请检查所选渲染器和后端。</string>
     <string name="steam_drag_to_pan">切换为拖动平移地图</string>
     <string name="steam_drag_to_build">切换为拖动建造</string>
     <string name="steam_account_title">Steam 账号</string>
@@ -126,4 +126,10 @@
     <string name="steam_return_home">返回首页</string>
     <string name="steam_registration_required">需要在 Steam 登记游戏文件，请返回首页确认同步。</string>
     <string name="steam_offline_install_required">游戏文件不完整或有更新尚未完成，请连接 Steam 完成安装。</string>
+    <string name="prefer_mobilegl">将 MobileGL 用作游戏的 OpenGL 实现</string>
+    <string name="prefer_mobilegl_summary">部分设备上兼容性更好，但帧率可能降低。下次启动游戏时生效。</string>
+    <string name="mobilegl_backend">游戏的 MobileGL 后端</string>
+    <string name="mobilegl_gles">DirectGLES（默认）</string>
+    <string name="mobilegl_vulkan">DirectVulkan</string>
+    <string name="mobilegl_restart">下次使用 MobileGL 启动游戏时生效</string>
 </resources>

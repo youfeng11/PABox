@@ -1,7 +1,6 @@
 package com.youfeng.pabox
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -67,6 +66,7 @@ import com.youfeng.pabox.steam.SteamPcmOutput
 import com.youfeng.pabox.steam.SteamSessionRepository
 import com.youfeng.pabox.steam.SteamX11Display
 import com.youfeng.pabox.steam.X11FrameCapture
+import com.youfeng.pabox.steam.X11GpuPresenter
 import com.youfeng.pabox.steam.account.SteamAccountState
 import com.youfeng.pabox.steam.install.SteamGameInstallation
 import com.youfeng.pabox.steam.install.SteamCloudSync
@@ -125,8 +125,8 @@ internal class SteamDesktopHost(
     @Volatile private var closed = false
     @Volatile private var activityStopped = false
     private lateinit var desktop: DesktopView
-    private lateinit var workshopOutput: TextureView
-    @Volatile private var workshopSurface: Surface? = null
+    private lateinit var clientOutput: TextureView
+    @Volatile private var clientTarget: X11GpuPresenter.Target? = null
     private var gpuOutput: SteamGpuOutput? = null
     @Volatile private var gpuFrameVisible = false
     private val clientOpen get() = model.route.client != null
@@ -193,27 +193,29 @@ internal class SteamDesktopHost(
                 desktop.invalidate()
             }, ::recordGameFrame, { frameRateLimit }).also { contents.addView(it, fillParent()) }
         }
-        workshopOutput = TextureView(activity).apply {
+        clientOutput = TextureView(activity).apply {
             visibility = View.INVISIBLE
             surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                 override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
-                    workshopSurface = Surface(texture)
+                    clientTarget = X11GpuPresenter.Target(Surface(texture), width, height)
                 }
 
-                override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) = Unit
+                override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) {
+                    clientTarget?.let { clientTarget = X11GpuPresenter.Target(it.surface, width, height) }
+                }
 
                 override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
 
                 override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
-                    val surface = workshopSurface
-                    workshopSurface = null
+                    val surface = clientTarget?.surface
+                    clientTarget = null
                     surface?.release()
                     desktop.invalidate()
                     return true
                 }
             }
         }
-        contents.addView(workshopOutput, fillParent())
+        contents.addView(clientOutput, fillParent())
         contents.addView(desktop, fillParent())
         controlOverlay = InputControlsView(activity, 1f, SteamGameInstallation.DIRECTORY).apply {
             visibility = View.GONE
@@ -612,13 +614,15 @@ internal class SteamDesktopHost(
                 SteamX11Display(socket.toString()).use { controls ->
                     val frames = X11FrameCapture(
                         map = { capture.mapFramebuffer(session.directory.resolve("framebuffer/Xvfb_screen0")) },
-                        watch = { SteamX11Display.watchFrames(socket.toString()) },
-                        onFailure = { Log.w(TAG, "X11 capture fallback", it) },
+                        watch = { SteamX11Display.watchFrames(socket.toString(), session.webFrames) },
+                        onFailure = { Log.w(TAG, "X11 capture optimization unavailable", it) },
                     )
                     frames.use {
                         controls.enableInput()
                         input = controls
-                        runCaptureLoop(session, process, capture, frames, config)
+                        X11GpuPresenter(capture.width, capture.height).use { renderer ->
+                            runCaptureLoop(session, process, capture, frames, config, renderer)
+                        }
                     }
                 }
             }
@@ -640,13 +644,12 @@ internal class SteamDesktopHost(
 
     private fun runCaptureLoop(
         session: SteamDesktopSession, process: Process, capture: SteamX11Display, frames: X11FrameCapture,
-        config: SteamDesktopConfig,
+        config: SteamDesktopConfig, renderer: X11GpuPresenter,
     ) {
         val (screenWidth, screenHeight) = config
         desktop.sourceSize = Size(capture.width, capture.height)
-        val engine = session.directory.resolve("engine")
-        var gameOutput = GameOutput.WAITING
         val steamUiScale = config.steamUiScale.toFloatOrNull() ?: 1f
+        val webLayout = capture::webLayers
         var visible = false
         var startingGame = false
         var hasShownGameWindow = false
@@ -686,7 +689,10 @@ internal class SteamDesktopHost(
                     }
                     is DesktopCommand.Launch -> {
                         val offline = command.account == SteamAccountState.OFFLINE
-                        val installed = session.prepareGameRequest(screenWidth, screenHeight, command.account)
+                        val display = settings.state.value
+                        val installed = session.prepareGameRequest(
+                            screenWidth, screenHeight, command.account, display.preferMobileGL, display.mobileGLBackend,
+                        )
                         // Login can finish after Play was tapped. Never infer consent from that earlier tap.
                         if (!installed && (offline || !installConsent.get())) {
                             model.requests.installationRequired(offline)
@@ -744,8 +750,7 @@ internal class SteamDesktopHost(
                     game -> {
                         // SDL maps the input window before the direct renderer submits its first frame.
                         val direct = gpuFrameVisible
-                        gameOutput = GameOutput.select(capture.foregroundGame(direct), direct, engine)
-                        gameOutput != GameOutput.WAITING
+                        GameOutput.ready(capture.foregroundGame(direct), direct)
                     }
                     else -> false
                 }
@@ -782,19 +787,13 @@ internal class SteamDesktopHost(
                 if (phase != "game") hasShownGameWindow = false
                 else if (game && ready && !hasShownGameWindow) {
                     hasShownGameWindow = true
-                    if (!session.usesSteam) {
-                        try {
-                            session.directory.resolve("game-window-shown").toFile().createNewFile()
-                        } catch (failure: IOException) {
-                            Log.w(TAG, "Cannot record local game startup", failure)
-                        }
-                    }
                 }
                 // Xvfb includes its cursor in the mapped framebuffer.
                 capture.setCursorHidden(ready && workshop && steamWindow && phase != "install-confirm")
                 if (refreshDesktopControls.getAndSet(false) || visible != ready || game != startingGame ||
                     workshop != lastClient || phase != lastPhase || admissionPhase != lastAdmissionPhase
                 ) {
+                    refresh = true
                     visible = ready
                     startingGame = game
                     lastClient = workshop
@@ -833,30 +832,37 @@ internal class SteamDesktopHost(
                     }
                 }
                 nextWindowCheck = now + WINDOW_CHECK_MILLIS
-                refresh = true
             }
 
-            if (!visible || !resumed || (startingGame && gameOutput == GameOutput.GPU)) {
+            if (!visible || !resumed || startingGame) {
                 frames.pause()
+                renderer.close()
                 Thread.sleep(WINDOW_CHECK_MILLIS)
                 lastCapture = 0
                 continue
             }
 
-            val mapped = frames.acquire()
-            val wait = if (refresh) 0 else maxOf(0L, nextWindowCheck - now).toInt()
-            if (mapped != null && !frames.awaitDamage(wait) && !refresh) continue
-            refresh = false
-            val captureLimit = if (startingGame) frameRateLimit else FrameRateLimit.DEFAULT
-            lastCapture = captureLimit.awaitNextFrame(lastCapture)
-            val workshopFrame = lastClient && (lastPhase == "workshop" || lastPhase == "account" || lastPhase == "game")
-            if (mapped == null || !desktop.updateMapped(
-                    mapped.pixels, mapped.snapshot, capture.width, capture.height, startingGame, workshopFrame,
-                )
-            ) {
-                if (mapped != null) frames.useImageRequests()
-                capture.captureFrame()?.let { desktop.update(it, capture.width, capture.height, startingGame) }
+            val target = clientTarget
+            if (target == null || !target.surface.isValid) {
+                renderer.close()
+                Thread.sleep(16)
+                continue
             }
+            val mapped = frames.acquire()
+            val force = refresh || renderer.needsFrame(target)
+            val wait = if (force) 0 else maxOf(0L, nextWindowCheck - now).toInt()
+            val web = session.webFrames
+            val timeout = if (renderer.pending(web)) 0 else wait
+            val dirty = mapped == null || frames.awaitDamage(timeout) || force
+            if (!dirty && !renderer.pending(web) && frames.damage?.layoutChanged != true) continue
+            lastCapture = FrameRateLimit.DEFAULT.awaitNextFrame(lastCapture)
+            if (clientTarget !== target || !resumed || closed) continue
+            val pixels = if (!dirty) null else mapped ?: capture.captureFrame(force || renderer.pending(web))
+                ?.let { ByteBuffer.wrap(it) } ?: continue
+            renderer.present(target, pixels, if (force) null else frames.damage, web, webLayout)
+            frames.damage?.clear()
+            refresh = false
+            if (!gpuFrameVisible) recordGameFrame()
         }
     }
 
@@ -871,7 +877,7 @@ internal class SteamDesktopHost(
     private fun showDesktop(visible: Boolean, startingGame: Boolean, phase: String) {
         if (closed) return
         model.present(visible, startingGame, phase)
-        workshopOutput.visibility = if (visible && (phase == "workshop" || phase == "account")) View.VISIBLE else View.INVISIBLE
+        clientOutput.visibility = if (visible && !startingGame) View.VISIBLE else View.INVISIBLE
         desktop.visibility = if (visible) View.VISIBLE else View.INVISIBLE
         desktop.invalidate()
         gameVisible = visible && startingGame
@@ -982,7 +988,6 @@ internal class SteamDesktopHost(
     }
 
     private inner class DesktopView(context: Context) : View(context) {
-        private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         private val bounds = RectF()
         private val areaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
         @Volatile private var lastPreview = 0L
@@ -990,14 +995,9 @@ internal class SteamDesktopHost(
         @Volatile private var areaBounds = 0L
         @Volatile private var areaSize = 0
         @Volatile private var areaRemoval = false
-        private val workshopTransform = Matrix()
-        @Volatile private var presentedWorkshopSurface: Surface? = null
-        private var failedWorkshopSurface: Surface? = null
+        private val clientTransform = Matrix()
         // Input and overlays use X11 geometry even when no desktop pixels are captured.
         @Volatile var sourceSize: Size? = null
-        private var frame: Bitmap? = null
-        private var hasMappedFrame = false
-        private var frameForGame = false
         private var workshopScroll = 0f
         private var mouseButtons = 0
         private val scrollStep = 24 * resources.displayMetrics.density
@@ -1114,54 +1114,6 @@ internal class SteamDesktopHost(
             mouseButtons = 0
         }
 
-        fun updateMapped(
-            pixels: ByteBuffer, snapshot: ByteBuffer, width: Int, height: Int, game: Boolean, workshop: Boolean,
-        ): Boolean {
-            val surface = if (workshop) workshopSurface else null
-            if (surface != null && surface !== failedWorkshopSurface) {
-                val alreadyPresented = surface === presentedWorkshopSurface
-                val result = presentMappedX11Frame(surface, pixels, snapshot, width, height, alreadyPresented)
-                if (result >= 0) {
-                    if (!alreadyPresented) {
-                        hasMappedFrame = false
-                        presentedWorkshopSurface = surface
-                        postInvalidateOnAnimation()
-                    }
-                    return true
-                }
-                failedWorkshopSurface = surface
-            }
-            if (presentedWorkshopSurface != null) {
-                presentedWorkshopSurface = null
-                postInvalidateOnAnimation()
-            }
-            val result = synchronized(this) {
-                val target = frame ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { frame = it }
-                val copied = copyMappedX11Frame(target, pixels, snapshot, hasMappedFrame && frameForGame == game)
-                if (copied > 0) {
-                    hasMappedFrame = true
-                    frameForGame = game
-                }
-                copied
-            }
-            if (result > 0) frameUpdated()
-            return result >= 0
-        }
-
-        fun update(pixels: ByteArray, width: Int, height: Int, game: Boolean) {
-            synchronized(this) {
-                val target = frame ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { frame = it }
-                if (!copyX11Frame(target, pixels)) throw IOException("Could not draw the X11 frame")
-                frameForGame = game
-            }
-            frameUpdated()
-        }
-
-        private fun frameUpdated() {
-            if (!gpuFrameVisible) recordGameFrame()
-            postInvalidate()
-        }
-
         @Synchronized
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
@@ -1181,21 +1133,13 @@ internal class SteamDesktopHost(
                 bounds.bottom != y + frameHeight
             ) {
                 bounds.set(x, y, x + frameWidth, y + frameHeight)
-                workshopTransform.setScale(frameWidth / width, frameHeight / height)
-                workshopTransform.postTranslate(x, y)
-                workshopOutput.setTransform(workshopTransform)
+                clientTransform.setScale(frameWidth / width, frameHeight / height)
+                clientTransform.postTranslate(x, y)
+                clientOutput.setTransform(clientTransform)
                 controlOverlay.setGameRect(
                     Math.round(x), Math.round(y), Math.round(frameWidth), Math.round(frameHeight),
                     current.width, current.height
                 )
-            }
-            val workshopPresented = clientOpen &&
-                presentedWorkshopSurface?.let { it === workshopSurface } == true
-            if ((!gameVisible || !gpuFrameVisible) && !workshopPresented && frameForGame == gameVisible) {
-                frame?.let {
-                    canvas.drawBitmap(it, null, bounds, paint)
-                    if (gameVisible) model.gameShown()
-                }
             }
             val preview = areaBounds
             if (gameVisible && touchAdaptation && preview != 0L) {
@@ -1466,22 +1410,5 @@ internal class SteamDesktopHost(
             MotionEvent.BUTTON_PRIMARY, MotionEvent.BUTTON_TERTIARY, MotionEvent.BUTTON_SECONDARY
         )
         private val MOUSE_BINDINGS = arrayOf(Binding.MOUSE_LEFT, Binding.MOUSE_MIDDLE, Binding.MOUSE_RIGHT)
-
-        init {
-            System.loadLibrary("pridroid_steam_frame")
-        }
-
-        @JvmStatic
-        private external fun copyX11Frame(bitmap: Bitmap, pixels: ByteArray): Boolean
-
-        @JvmStatic
-        private external fun presentMappedX11Frame(
-            surface: Surface, pixels: ByteBuffer, snapshot: ByteBuffer, width: Int, height: Int, hasPreviousFrame: Boolean,
-        ): Int
-
-        @JvmStatic
-        private external fun copyMappedX11Frame(
-            bitmap: Bitmap, pixels: ByteBuffer, snapshot: ByteBuffer, hasPreviousFrame: Boolean
-        ): Int
     }
 }

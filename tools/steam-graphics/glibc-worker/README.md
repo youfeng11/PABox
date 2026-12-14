@@ -31,7 +31,25 @@ python tools/steam-graphics/glibc-worker/build-worker.py --ndk PATH_TO_NDK --sys
 ```
 
 The worker links the wrapper as a startup dependency to support its static thread-local state.
-A successful game launch reports `mobileglues-sfpew` and logs ANGLE disabled.
+Each launch uses exactly one engine, recorded in the session's `engine` file.
+The default is `mobileglues`. MobileGL uses `mobilegl` for DirectGLES or
+`mobilegl-vulkan` for DirectVulkan. Startup errors end the attempt without
+changing backends, relaunching the game or substituting software rendering.
+
+DirectVulkan uses the window of an Android AImageReader as its swapchain
+target. Each Vulkan swap publishes the hardware buffer and acquire fence to
+the Android display layer. The worker retains the AImage until the layer
+returns its release fence. The upright flag in byte 3 of the frame header
+selects identity orientation for these buffers. GLES blits still use the
+vertical mirror. No game frames are mapped for CPU access on the Vulkan path.
+
+## Optional MobileGL backend
+
+Both game backends load the same Android `libMobileGL.so` as the Steam
+graphics server from the APK native library directory. The game runs its
+own instance through SimpleFPEWrapper. It does not use the Steam server or
+the GNU frontend. See [desktop graphics](../desktop/README.md) for the
+matching revision and packaging instructions.
 
 The Android host and GNU bridge are a matched pair. Bundle
 them together so that existing installations extract the matching asset revision.

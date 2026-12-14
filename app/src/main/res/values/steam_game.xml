@@ -87,7 +87,7 @@
     <string name="editor_down">Down</string>
     <string name="editor_left">Left</string>
     <string name="editor_slider_value">%1$s  %2$d%%</string>
-    <string name="steam_desktop_game_failed">The game could not start.</string>
+    <string name="steam_desktop_game_failed">Game launch failed. Check the selected renderer and backend.</string>
     <string name="steam_drag_to_pan">Switch to drag-to-pan</string>
     <string name="steam_drag_to_build">Switch to drag-to-build</string>
     <string name="steam_account_title">Steam account</string>
@@ -129,4 +129,10 @@
     <string name="steam_return_home">Return home</string>
     <string name="steam_registration_required">Return home to confirm Steam registration of the existing game files.</string>
     <string name="steam_offline_install_required">Game files are incomplete or an update is pending. Connect to Steam to finish installing.</string>
+    <string name="prefer_mobilegl">Use MobileGL as the OpenGL implementation for the game</string>
+    <string name="prefer_mobilegl_summary">MobileGL may improve compatibility on some devices, but frame rates may drop. Changes take effect the next time you start the game.</string>
+    <string name="mobilegl_backend">MobileGL backend for the game</string>
+    <string name="mobilegl_gles">DirectGLES (default)</string>
+    <string name="mobilegl_vulkan">DirectVulkan</string>
+    <string name="mobilegl_restart">Applies the next time the game starts with MobileGL</string>
 </resources>

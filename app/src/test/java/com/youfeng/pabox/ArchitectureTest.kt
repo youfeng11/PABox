@@ -1,6 +1,7 @@
 package com.youfeng.pabox
 
 import androidx.lifecycle.SavedStateHandle
+import com.youfeng.pabox.data.settings.MobileGLBackend
 import com.youfeng.pabox.data.GamepadRepository
 import com.youfeng.pabox.data.LauncherRepository
 import com.youfeng.pabox.steam.install.GameAvailability
@@ -374,6 +375,31 @@ class ArchitectureTest {
         assertFalse(queue.awaitingLaunch)
         queue.request(Mode.GAME)
         assertEquals(DesktopCommand.Launch(SteamAccountState.READY), queue.observe("steam-init-failed", SteamAccountState.READY))
+    }
+
+    @Test fun mobileGLBackendIsIndependentFromRendererPriority() {
+        assertEquals(MobileGLBackend.GLES, MobileGLBackend.from(null))
+        assertEquals(MobileGLBackend.GLES, MobileGLBackend.from("unknown"))
+        var saved: String? = null
+        val store = GameSettingsRepository(GameSettings()) { _, next -> saved = next.mobileGLBackend.value }
+        val vm = SettingsViewModel(store)
+        vm.applyChange(SettingChange.Backend(MobileGLBackend.VULKAN))
+        assertEquals(MobileGLBackend.VULKAN, MobileGLBackend.from(saved))
+        assertFalse(vm.state.value.preferMobileGL)
+        vm.applyChange(SettingChange.PreferMobileGL(true))
+        assertEquals(MobileGLBackend.VULKAN, vm.state.value.mobileGLBackend)
+    }
+
+    @Test fun mobileGlIsAnOptInPreferenceSharedByGameRequests() {
+        val writes = mutableListOf<Boolean>()
+        val store = GameSettingsRepository(GameSettings()) { _, next -> writes.add(next.preferMobileGL) }
+        val home = SettingsViewModel(store)
+        assertFalse(home.state.value.preferMobileGL)
+        home.applyChange(SettingChange.PreferMobileGL(true))
+        assertTrue(SettingsViewModel(store).state.value.preferMobileGL)
+        home.applyChange(SettingChange.PreferMobileGL(true))
+        home.applyChange(SettingChange.PreferMobileGL(false))
+        assertEquals(listOf(true, false), writes)
     }
 
     @Test fun fullscreenDefaultsOnAndChangesAreSharedAcrossScreens() {

@@ -12,6 +12,9 @@ struct graphics_batch;
 struct gpu_frame_request {
     int width, height;
     bool presented;
+#ifdef PABOX_WEBHELPER
+    uint32_t drawable;
+#endif
 };
 
 struct egl_bridge {

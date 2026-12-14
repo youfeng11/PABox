@@ -24,7 +24,7 @@ int connect_gpu_receiver(const char *path) {
 }
 
 static bool send_message(int socket, uint8_t kind, struct gpu_buffer_key key, int fence) {
-    uint8_t payload[12] = {kind, key.slot, fence >= 0};
+    uint8_t payload[12] = {kind, key.slot, fence >= 0, key.upright};
     memcpy(payload + 4, &key.generation, sizeof(key.generation));
     struct iovec data = {.iov_base = payload, .iov_len = sizeof(payload)};
     union { struct cmsghdr alignment; char bytes[CMSG_SPACE(sizeof(int))]; } control = {0};
@@ -65,9 +65,9 @@ static bool receive_message(int socket, bool frame, struct gpu_buffer_key *key, 
             valid_kind && payload[1] <= GPU_BUFFER_POOL_SIZE &&
             (payload[1] == 0 ? generation == 0 : generation != 0) &&
             payload[2] == (received >= 0) &&
-            (frame ? received >= 0 && (payload[0] == 'B' || payload[1] != 0) :
+            (frame ? (payload[0] == 'B' || payload[1] != 0) :
                      payload[1] != 0 || received < 0)) {
-        *key = (struct gpu_buffer_key){.slot = payload[1], .generation = generation};
+        *key = (struct gpu_buffer_key){.slot = payload[1], .upright = payload[3] != 0, .generation = generation};
         *fence = received;
         *kind = payload[0];
         return true;
@@ -100,7 +100,7 @@ bool receive_gpu_frame(int socket, struct gpu_frame_cache *cache, struct AHardwa
     AHardwareBuffer *received = NULL;
     if (kind == 'B') {
         if (AHardwareBuffer_recvHandleFromUnixSocket(socket, &received) != 0) {
-            close(*fence);
+            if (*fence >= 0) close(*fence);
             return false;
         }
         if (!key->slot) {
@@ -114,7 +114,7 @@ bool receive_gpu_frame(int socket, struct gpu_frame_cache *cache, struct AHardwa
     }
     const unsigned int index = key->slot - 1;
     if (!cache->buffers[index] || cache->generations[index] != key->generation) {
-        close(*fence);
+        if (*fence >= 0) close(*fence);
         return false;
     }
     *buffer = cache->buffers[index];

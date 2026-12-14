@@ -69,10 +69,10 @@ def compile_bridge(ndk, sysroot, build, desktop_headers, sfpew):
     # SFPEW uses initial-exec TLS, which Bionic requires at executable startup.
     host_libraries = ["-Wl,-rpath,$ORIGIN", "-Wl,--no-as-needed", sfpew, "-Wl,--as-needed"]
     command([clang, "--target=aarch64-linux-android30", *common, *link,
-             SOURCE / "worker-host.c", SOURCE / "gpu-buffer.c", SOURCE / "gpu-buffer-wire.c",
+             SOURCE / "worker-host.c", SOURCE / "vulkan-window.c", SOURCE / "gpu-buffer.c", SOURCE / "gpu-buffer-wire.c",
              build / "graphics-android.c",
              build / "libglibc_worker_domains.a", build / "libglibc_worker_core.a",
-             "-lEGL", "-lGLESv3", "-landroid", "-ldl", *host_libraries, "-o", build / "worker-host"])
+             "-lEGL", "-lGLESv3", "-landroid", "-lmediandk", "-ldl", *host_libraries, "-o", build / "worker-host"])
     include = build / "gnu-headers"
     include.mkdir(exist_ok=True)
     # Copy graphics headers only. GNU sources must still see GNU libc headers.

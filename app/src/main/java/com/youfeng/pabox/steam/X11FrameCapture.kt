@@ -11,23 +11,21 @@ internal class X11FrameCapture(
     private val onFailure: (IOException) -> Unit,
 ) : Closeable {
     interface Monitor : Closeable {
+        val damage: X11Damage? get() = null
         fun awaitDamage(timeoutMillis: Int): Boolean
     }
 
-    class Frame(val pixels: ByteBuffer) {
-        val snapshot: ByteBuffer = ByteBuffer.allocateDirect(pixels.capacity())
-    }
-
-    private var frame: Frame? = null
+    private var frame: ByteBuffer? = null
+    val damage get() = monitor?.damage
     private var monitor: Monitor? = null
     private var tryMapping = true
     private var tryDamage = true
 
-    fun acquire(): Frame? {
+    fun acquire(): ByteBuffer? {
         if (!tryMapping) return null
         if (frame == null) {
             try {
-                frame = Frame(map())
+                frame = map()
             } catch (failure: IOException) {
                 tryMapping = false
                 onFailure(failure)
@@ -66,11 +64,6 @@ internal class X11FrameCapture(
         } catch (failure: IOException) {
             onFailure(failure)
         }
-    }
-
-    fun useImageRequests() {
-        tryMapping = false
-        close()
     }
 
     override fun close() {

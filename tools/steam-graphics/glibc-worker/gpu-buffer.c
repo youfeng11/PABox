@@ -7,6 +7,7 @@
 #include <GLES2/gl2ext.h>
 #include <poll.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -187,6 +188,26 @@ static bool await_frame_reply(int socket, enum gpu_surface_state *surface_state)
     return true;
 }
 
+static enum gpu_frame_status submit_buffer(int socket, struct buffer_slot *slot, AHardwareBuffer *buffer,
+                                           int fence, enum gpu_surface_state *surface_state) {
+    const struct gpu_buffer_key key = {
+        .slot = slot ? (uint8_t)(slot - pool + 1) : 0,
+        .generation = slot ? slot->generation : 0,
+    };
+    const AHardwareBuffer *registration = slot && slot->registered ? NULL : buffer;
+    if (!send_gpu_frame(socket, registration, fence, key)) {
+        perror("Sending GPU frame buffer");
+        return GPU_FRAME_FAILED;
+    }
+    if (slot) {
+        slot->in_flight = true;
+        slot->registered = true;
+    }
+    if (await_frame_reply(socket, surface_state)) return GPU_FRAME_PRESENTED;
+    fprintf(stderr, "Android did not acknowledge the GPU frame\n");
+    return GPU_FRAME_FAILED;
+}
+
 enum gpu_frame_status present_gpu_buffer(int socket, int width, int height, bool verify_content,
                                          enum gpu_surface_state *surface_state) {
     const EGLDisplay display = eglGetCurrentDisplay();
@@ -217,7 +238,13 @@ enum gpu_frame_status present_gpu_buffer(int socket, int width, int height, bool
     };
     // Keep startup probing and any frames with all slots in use on the one-shot path.
     const struct buffer_api *api = resolve_buffer_api();
-    struct buffer_slot *slot = verify_content ? NULL : available_buffer(api, &description);
+    bool pool_frame = !verify_content;
+#ifdef PABOX_WEBHELPER
+    // A menu may remain hidden for the lifetime of Steam. Reserve the reusable
+    // slots for large, frequently repainted WebHelper surfaces.
+    pool_frame = pool_frame && width >= 640;
+#endif
+    struct buffer_slot *slot = pool_frame ? available_buffer(api, &description) : NULL;
     AHardwareBuffer *buffer = slot ? slot->buffer : NULL;
     int allocated = slot ? 0 : AHardwareBuffer_allocate(&description, &buffer);
     if (allocated != 0) {
@@ -238,7 +265,18 @@ enum gpu_frame_status present_gpu_buffer(int socket, int width, int height, bool
         glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
         const GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
         if (scissor) glDisable(GL_SCISSOR_TEST);
-        // The GLX bridge selects the read framebuffer before entering this callback.
+        // MobileGL tracks the desktop binding separately. Its native read binding
+        // can still point at a texture atlas while the game presents framebuffer 0.
+        static int use_default_read = -1;
+        if (use_default_read < 0) {
+            const char *renderer = getenv("PABOX_RENDERER");
+            use_default_read = renderer && strcmp(renderer, "mobilegl") == 0;
+        }
+        GLint previous_read = 0;
+        if (use_default_read) {
+            glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &previous_read);
+            if (previous_read) glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        }
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, image->framebuffer);
         glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
         GLenum copy_error = glGetError();
@@ -278,31 +316,13 @@ enum gpu_frame_status present_gpu_buffer(int socket, int width, int height, bool
             }
             if (fence < 0) fprintf(stderr, "GPU frame fence creation failed (0x%x)\n", eglGetError());
         }
+        if (previous_read) glBindFramebuffer(GL_READ_FRAMEBUFFER, previous_read);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw);
         if (scissor) glEnable(GL_SCISSOR_TEST);
     } else {
         fprintf(stderr, "GPU frame EGL image import failed (0x%x)\n", eglGetError());
     }
-    if (fence >= 0) {
-        const struct gpu_buffer_key key = {
-            .slot = slot ? (uint8_t)(slot - pool + 1) : 0,
-            .generation = slot ? slot->generation : 0,
-        };
-        const AHardwareBuffer *registration = slot && slot->registered ? NULL : buffer;
-        if (send_gpu_frame(socket, registration, fence, key)) {
-            if (slot) {
-                slot->in_flight = true;
-                slot->registered = true;
-            }
-            if (await_frame_reply(socket, surface_state)) {
-                status = GPU_FRAME_PRESENTED;
-            } else {
-                fprintf(stderr, "Android did not acknowledge the GPU frame\n");
-            }
-        } else {
-            perror("Sending GPU frame buffer");
-        }
-    }
+    if (fence >= 0) status = submit_buffer(socket, slot, buffer, fence, surface_state);
     if (fence >= 0) close(fence);
     if (!slot) {
         release_buffer(api, image);

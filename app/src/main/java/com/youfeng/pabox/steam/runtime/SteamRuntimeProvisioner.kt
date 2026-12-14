@@ -78,6 +78,45 @@ object SteamRuntimeProvisioner {
     @JvmStatic
     @Synchronized
     @Throws(IOException::class)
+    internal fun prepareClientGraphics(context: Context): String {
+        // Keep the GNU client out of the Android server's and the game's library paths.
+        val directory = context.filesDir.toPath().resolve("steam-mobilegl-5bfe17d-v1")
+        Files.createDirectories(directory)
+        // Older releases linked libGL.so.1 directly to MobileGL. Replace the link
+        // atomically, without following it or recopying the unchanged frontend.
+        val libraries = mapOf(
+            "libMobileGL.so" to 15_632_528L,
+            "libEGL.so.1" to 10_176L,
+            "libGL.so.1" to 6_808L,
+        )
+        for ((name, size) in libraries) {
+            val target = directory.resolve(name)
+            if (Files.isRegularFile(target, NOFOLLOW_LINKS) && Files.size(target) == size) continue
+            val temp = Files.createTempFile(directory, "client", ".part")
+            try {
+                context.assets.open("steam-mobilegl/$name").use { Files.copy(it, temp, REPLACE_EXISTING) }
+                Files.move(temp, target, ATOMIC_MOVE, REPLACE_EXISTING)
+            } finally {
+                Files.deleteIfExists(temp)
+            }
+        }
+        for (name in listOf("libGLX.so.0", "libGLESv2.so.2", "libGL.so", "libEGL.so", "libGLESv2.so")) {
+            val link = directory.resolve(name)
+            val target = when (name) {
+                "libGL.so", "libGLX.so.0" -> Paths.get("libGL.so.1")
+                "libEGL.so" -> Paths.get("libEGL.so.1")
+                else -> Paths.get("libMobileGL.so")
+            }
+            if (Files.isSymbolicLink(link) && Files.readSymbolicLink(link) == target) continue
+            Files.deleteIfExists(link)
+            Files.createSymbolicLink(link, target)
+        }
+        return directory.toFile().canonicalPath
+    }
+
+    @JvmStatic
+    @Synchronized
+    @Throws(IOException::class)
     fun prepareDirectGraphics(context: Context): Path {
         val directory = context.filesDir.toPath().resolve(DIRECT_GRAPHICS)
         val assets = context.assets.list(DIRECT_GRAPHICS)
@@ -95,6 +134,13 @@ object SteamRuntimeProvisioner {
             } finally {
                 Files.deleteIfExists(temporary)
             }
+        }
+
+        // Upgrades may still have the old game-only library extracted from assets.
+        try {
+            Files.deleteIfExists(directory.resolve("libMobileGL-a54c7b4.so"))
+        } catch (failure: IOException) {
+            Log.w(TAG, "Could not remove obsolete MobileGL copy", failure)
         }
 
         // SDL and Box64 must share the same translator and GLX state.

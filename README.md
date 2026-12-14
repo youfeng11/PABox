@@ -26,6 +26,8 @@
 
 登录成功后，下次打开 PABox 会在后台启动 Steam。在线验证通过后，首页的 **Steam 账号** 卡片会变为 **创意工坊**。在游戏中打开创意工坊时，会直接进入相应的分类或物品详情页。点击 **返回** 可回到游戏。
 
+Steam 客户端使用 MobileGL。登录页、创意工坊等网页由 Steam WebHelper 通过 ANGLE 和 glibc-worker 调用手机的 OpenGL ES 驱动，优先通过 AHardwareBuffer 将画面交给 Android 合成。首页的渲染器和后端设置只影响游戏。
+
 ## 触屏操作
 
 以下操作适用于首页 **设置 → 移动端触控适配**。关闭后可使用经典操作，两种模式分别保存按键布局。
@@ -68,6 +70,8 @@
 ## 画质、按键与手柄
 
 - **画质与帧率**　从首页进入 **设置**。默认画质为 **均衡**。画面模糊可选 **清晰**，大型监狱运行卡顿可试 **流畅**。画质在下次启动游戏时生效。**最大 FPS** 可选 30、45、60、90 或 120，开启 **显示 FPS** 可查看实际帧率。
+- **渲染器**　默认使用 MobileGlues。可以在首页 **设置** 打开 **将 MobileGL 用作游戏的 OpenGL 实现**，再从 **游戏的 MobileGL 后端** 中选择 **DirectGLES**（默认）或 **DirectVulkan**。下次启动游戏时生效。
+- **后端选择**　不同设备上的兼容性和帧率可能有差异。如果画面异常或游戏无法启动，请在 **设置** 中手动更换后端或渲染器。PABox 不会自动切换。
 - **全屏**　如果摄像头挖孔或刘海挡住游戏内容，在设置中关闭 **全屏**。
 - **屏幕按键**　拖动设置悬浮球可调整位置。点开悬浮球可呼出键盘、编辑屏幕按键或设置 **手柄映射**。
 - **手柄**　默认 A 选择、B 返回、X 右键、Y 旋转，LB / RB 缩放，Start 暂停。可在 **手柄映射** 中重新分配按键。
@@ -108,6 +112,6 @@ PABox 代码采用 [GPL-3.0](LICENSE) 许可。游戏及其素材的权利归各
 <details>
 <summary>第三方项目与贡献者</summary>
 
-感谢 [RimDroid](https://github.com/udarmolota/rimdroid)、[Zomdroid](https://github.com/udarmolota/zomdroid)、[Winlator](https://github.com/brunodev85/winlator)、[Box64](https://github.com/ptitSeb/box64)、[PRoot](https://github.com/termux/proot)、[X.Org](https://www.x.org/wiki/)、[NG-GL4ES](https://github.com/udarmolota/NG-GL4ES)、[GL4ES](https://github.com/ptitSeb/gl4es)、[glibc-worker](https://github.com/Eurya0x13/glibc-worker)、[MobileGlues](https://github.com/MobileGL-Dev/MobileGlues)、[SimpleFPEWrapper](https://github.com/MobileGL-Dev/SimpleFPEWrapper)、[Mesa](https://gitlab.freedesktop.org/mesa/mesa)、[VirGL](https://gitlab.freedesktop.org/virgl/virglrenderer) 和 [Prison Architect Android Mod](https://github.com/youfeng11/PrisonArchitectAndroidMod) 的贡献者。版权及许可证见 [NOTICE](NOTICE)。
+感谢 [RimDroid](https://github.com/udarmolota/rimdroid)、[Zomdroid](https://github.com/udarmolota/zomdroid)、[Winlator](https://github.com/brunodev85/winlator)、[Box64](https://github.com/ptitSeb/box64)、[PRoot](https://github.com/termux/proot)、[X.Org](https://www.x.org/wiki/)、[NG-GL4ES](https://github.com/udarmolota/NG-GL4ES)、[GL4ES](https://github.com/ptitSeb/gl4es)、[glibc-worker](https://github.com/Eurya0x13/glibc-worker)、[MobileGlues](https://github.com/MobileGL-Dev/MobileGlues)、[SimpleFPEWrapper](https://github.com/MobileGL-Dev/SimpleFPEWrapper)、[Mesa](https://gitlab.freedesktop.org/mesa/mesa)、[MobileGL](https://github.com/MobileGL-Dev/MobileGL) 和 [Prison Architect Android Mod](https://github.com/youfeng11/PrisonArchitectAndroidMod) 的贡献者。版权及许可证见 [NOTICE](NOTICE)。
 
 </details>

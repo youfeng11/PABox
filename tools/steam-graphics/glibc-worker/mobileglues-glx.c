@@ -1,6 +1,10 @@
 #define GL_GLEXT_PROTOTYPES 1
 #include <EGL/egl.h>
+#ifdef PABOX_WEBHELPER
+#include <GLES3/gl32.h>
+#else
 #include <GL/gl.h>
+#endif
 #include <GL/glxtokens.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
@@ -21,7 +25,14 @@ struct glx_context {
     GLXDrawable drawable;
     unsigned int width;
     unsigned int height;
+#ifdef PABOX_WEBHELPER
+    XImage *image;
+    GC gc;
+    Display *image_display;
+    Window image_window;
+#else
     unsigned int swaps;
+#endif
 };
 
 struct glx_config {
@@ -37,8 +48,12 @@ static EGLDisplay egl_display = EGL_NO_DISPLAY;
 static EGLConfig egl_config;
 static GLXContext current;
 static struct glx_config config;
+#ifdef PABOX_WEBHELPER
+static void release_window(GLXContext ctx);
+#else
 static bool frame_presented;
 static unsigned int missed_frames;
+#endif
 static int swap_interval = 1;
 
 static bool initialize_display(void) {
@@ -72,7 +87,11 @@ static bool drawable_size(Display *display, GLXDrawable drawable, unsigned int *
     int x, y;
     unsigned int border, depth;
     return XGetGeometry(display, drawable, &root, &x, &y, width, height, &border, &depth) &&
+#ifdef PABOX_WEBHELPER
+            *width && *height;
+#else
             *width > 1 && *height > 1;
+#endif
 }
 
 static bool make_surface_current(GLXContext context, Display *display, GLXDrawable drawable,
@@ -114,7 +133,12 @@ Bool glXQueryVersion(Display *display, int *major, int *minor) {
 
 const char *glXQueryExtensionsString(Display *display, int screen) {
     if (!display || screen < 0 || screen >= XScreenCount(display)) return "";
+#ifdef PABOX_WEBHELPER
+    return "GLX_ARB_get_proc_address GLX_ARB_create_context GLX_ARB_create_context_profile "
+           "GLX_EXT_create_context_es_profile GLX_EXT_create_context_es2_profile GLX_EXT_swap_control";
+#else
     return "GLX_ARB_get_proc_address GLX_ARB_create_context GLX_ARB_create_context_profile GLX_EXT_swap_control";
+#endif
 }
 
 XVisualInfo *glXChooseVisual(Display *display, int screen, int *attributes) {
@@ -163,7 +187,11 @@ static int visual_config(int attribute, int *value) {
         *value = GLX_NONE;
         break;
     case GLX_DRAWABLE_TYPE:
+#ifdef PABOX_WEBHELPER
+        *value = GLX_WINDOW_BIT | GLX_PBUFFER_BIT;
+#else
         *value = GLX_WINDOW_BIT;
+#endif
         break;
     case GLX_RENDER_TYPE:
         *value = GLX_RGBA_BIT;
@@ -287,6 +315,9 @@ void glXDestroyContext(Display *display, GLXContext context) {
     if (current == context) glXMakeCurrent(display, None, NULL);
     if (context->surface != EGL_NO_SURFACE) eglDestroySurface(egl_display, context->surface);
     eglDestroyContext(egl_display, context->context);
+#ifdef PABOX_WEBHELPER
+    release_window(context);
+#endif
     free(context);
 }
 
@@ -324,6 +355,10 @@ void glXQueryDrawable(Display *display, GLXDrawable drawable, int attribute, uns
     }
 }
 
+#ifdef PABOX_WEBHELPER
+#include "../desktop/x11-readback.h"
+#include "../desktop/webhelper-glx.h"
+#else
 void glXSwapBuffers(Display *display, GLXDrawable drawable) {
     if (!current || current->display != display || current->drawable != drawable) return;
     if (++current->swaps % 32 == 0) {
@@ -348,6 +383,8 @@ void glXSwapBuffers(Display *display, GLXDrawable drawable) {
         exit(9);
     }
 }
+
+#endif
 
 GLXProc glXGetProcAddressARB(const GLubyte *name);
 
@@ -382,6 +419,19 @@ GLXProc glXGetProcAddress(const GLubyte *name) {
     GLX_ENTRY(glXSwapIntervalSGI);
     GLX_ENTRY(glXSwapIntervalMESA);
     GLX_ENTRY(glXGetSwapIntervalMESA);
+#ifdef PABOX_WEBHELPER
+    GLX_ENTRY(glXGetClientString);
+    GLX_ENTRY(glXQueryServerString);
+    GLX_ENTRY(glXWaitX);
+    GLX_ENTRY(glXWaitGL);
+    GLX_ENTRY(glXGetFBConfigs);
+    GLX_ENTRY(glXCreateWindow);
+    GLX_ENTRY(glXDestroyWindow);
+    GLX_ENTRY(glXCreatePbuffer);
+    GLX_ENTRY(glXDestroyPbuffer);
+    GLX_ENTRY(glXCreatePixmap);
+    GLX_ENTRY(glXDestroyPixmap);
+#endif
 #undef GLX_ENTRY
     return eglGetProcAddress(symbol);
 }

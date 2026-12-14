@@ -4,6 +4,14 @@ import androidx.compose.ui.geometry.Offset
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+internal enum class MobileGLBackend(val value: String) {
+    GLES("DirectGLES"), VULKAN("DirectVulkan");
+
+    companion object {
+        fun from(value: String?) = entries.firstOrNull { it.value == value } ?: GLES
+    }
+}
+
 internal data class GameSettings(
     val quality: RenderQuality = RenderQuality.BALANCED,
     val frameRate: FrameRateLimit = FrameRateLimit.DEFAULT,
@@ -14,6 +22,8 @@ internal data class GameSettings(
     val settingsPosition: Offset = Offset(1f, 1f),
     val editorPosition: Offset? = null,
     val editorScale: Float = 1f,
+    val preferMobileGL: Boolean = false,
+    val mobileGLBackend: MobileGLBackend = MobileGLBackend.GLES,
 )
 
 /** Shared by the launcher and the in-game menu. Only changed preferences are written. */
@@ -41,6 +51,8 @@ internal class GameSettingsRepository(
                 showFps = store.isFpsVisible(),
                 touchAdaptation = store.usesTouchAdaptation(),
                 fullscreen = store.isFullscreen(),
+                preferMobileGL = store.prefersMobileGL(),
+                mobileGLBackend = store.mobileGLBackend(),
                 dragPan = store.isDragPan(),
                 settingsPosition = store.getSettingsButtonPosition(),
                 editorPosition = store.getEditorMenuPosition(),
@@ -50,6 +62,8 @@ internal class GameSettingsRepository(
             if (old.quality != new.quality) store.setRenderScalePercent(new.quality.preferenceValue)
             if (old.frameRate != new.frameRate) store.setFrameRateLimit(new.frameRate)
             if (old.showFps != new.showFps) store.setFpsVisible(new.showFps)
+            if (old.mobileGLBackend != new.mobileGLBackend) store.setMobileGLBackend(new.mobileGLBackend)
+            if (old.preferMobileGL != new.preferMobileGL) store.setPreferMobileGL(new.preferMobileGL)
             if (old.fullscreen != new.fullscreen) store.setFullscreen(new.fullscreen)
             if (old.touchAdaptation != new.touchAdaptation) store.setTouchAdaptation(new.touchAdaptation)
             if (old.dragPan != new.dragPan) store.setDragPan(new.dragPan)

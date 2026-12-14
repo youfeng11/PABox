@@ -29,6 +29,7 @@ original=$client/steamwebhelper.sh.pridroid-original
 
 mkdir -p "$session/.X11-unix" "$session/shm" "$session/framebuffer" "$home/run" "$home/fc-cache" \
     "$root$native" "$root$app_data" "$root$app_alias" "$root/etc" "$root/bin" "$root/linkerconfig" \
+    "$root/vendor" "$root/odm" "$root/product" "$root/system_ext" \
     "$root/sys" "$root/tmp" "$root/dev/shm" "$root/data/data/com.termux/files/usr/glibc/etc" \
     "$root/data/data/com.termux/files/usr/tmp"
 chmod 700 "$session" "$session/shm" "$home/run"
@@ -51,6 +52,7 @@ x_server=
 steam_pid=
 steam_main=
 broker_pid=
+client_gpu_pid=
 game_pid=
 game_has_run=0
 send_steam_command() {
@@ -133,6 +135,10 @@ cleanup() {
     if [ -n "$x_pid" ]; then
         wait "$x_pid" 2>/dev/null || true
     fi
+    if [ -n "$client_gpu_pid" ]; then
+        kill "$client_gpu_pid" 2>/dev/null || true
+        wait "$client_gpu_pid" 2>/dev/null || true
+    fi
 }
 
 trap cleanup EXIT
@@ -164,6 +170,40 @@ run_proot() {
     exec "$proot" "$@"
 }
 
+# Only Steam and its children use the Linux frontend and the private Android server.
+start_client_gpu() {
+    [ -f "$PABOX_CLIENT_GPU_LIBRARY/libMobileGL.so" ] || return 1
+    rm -f "$session/desktop-gpu.sock"
+    (
+        unset LD_PRELOAD MOBILEGL_TRANSPORT MOBILEGL_IPC_CONTROL
+        export LD_LIBRARY_PATH="$native" MOBILEGL_IPC_DIAL=no MOBILEGL_BACKEND_TYPE=DirectGLES
+        exec "$native/libMobileGLServer.so" "$session/desktop-gpu.sock" --serve --max-sessions 12
+    ) > "$session/desktop-gpu.log" 2>&1 &
+    client_gpu_pid=$!
+    checks=0
+    until [ -S "$session/desktop-gpu.sock" ]; do
+        [ "$checks" -lt 100 ] && kill -0 "$client_gpu_pid" 2>/dev/null || return 1
+        checks=$((checks + 1))
+        sleep .02
+    done
+}
+
+run_desktop() {
+    if [ "$backend" = steam ]; then
+        unset LIBGL_ALWAYS_SOFTWARE GALLIUM_DRIVER LIBGL_DRIVERS_PATH LIBGL_KOPPER_DISABLE
+        export PABOX_WEB_LAUNCH="$native/libpabox_web_launch.so"
+        export PABOX_WEB_HOST="$native/libpabox_web_host.so"
+        export PABOX_WEB_GL_PATH="$session/web-gl:$TGCOMPAT_LIBRARY_PATH"
+        export PABOX_WEB_GL_PRELOAD="$session/web-gl/libGL.so.1:$TGCOMPAT_EXEC_LD_PRELOAD"
+        export TGCOMPAT_LIBRARY_PATH="$desktop_libs"
+        export MOBILEGL_TRANSPORT=spawn MOBILEGL_IPC_CONTROL="unix:$session/desktop-gpu.sock"
+        export MOBILEGL_IPC_DATA=shm MOBILEGL_IPC_SURFACE=offscreen MOBILEGL_BACKEND_TYPE=DirectGLES
+        export MOBILEGL_GLX_PRESENT=putimage
+    fi
+    run_proot "$@"
+}
+
+
 workshop_certutil() (
     run_proot --link2symlink --kill-on-exit -r / -w "$session" \
         -b "$session:/tmp" -b "$runtime/ld-linux-aarch64.so.1:/lib/ld-linux-aarch64.so.1" \
@@ -190,6 +230,14 @@ exec "$PRIDROID_X11_RUNTIME/ld-linux-aarch64.so.1" \
     "$@" 2>> "$STEAM_TMP/xkb.log"
 XKB
 chmod 700 "$session/xkbcomp"
+if [ "$backend" = steam ]; then
+    start_client_gpu || exit 21
+    desktop_libs="$PABOX_CLIENT_GPU_LIBRARY:$TGCOMPAT_LIBRARY_PATH"
+    # Keep the Android launcher and GNU libGL out of the game library path.
+    mkdir -p "$session/web-gl"
+    ln -sf "$native/libpabox_web_gl.so" "$session/web-gl/libGL.so.1"
+    unset PABOX_CLIENT_GPU_LIBRARY
+fi
 run_proot --sysvipc --link2symlink --kill-on-exit -r / -w "$session" -b "$session:/tmp" \
     -b "$runtime/ld-linux-aarch64.so.1:/lib/ld-linux-aarch64.so.1" \
     -b "$x11/usr/share/X11/xkb:/usr/share/X11/xkb" -b "$session/xkbcomp:/usr/bin/xkbcomp" \
@@ -212,14 +260,16 @@ start_native_steam() {
     if [ -n "${PRIDROID_STEAM_UPDATE_URL:-}" ]; then
         set -- "$@" -overridepackageurl "$PRIDROID_STEAM_UPDATE_URL"
     fi
-    run_proot --link2symlink --kill-on-exit -r "$root" -w "$steam" \
+    run_desktop --link2symlink --kill-on-exit -r "$root" -w "$steam" \
         -b "$app_data:$app_data" -b "$app_data:$app_alias" -b "$native:$native" \
         -b /system:/system -b /system/bin:/bin -b "$session/helper:/bin/bash" -b /apex:/apex \
         -b /proc:/proc -b /dev:/dev -b /sys:/sys -b /linkerconfig:/linkerconfig \
+        -b /linkerconfig/ld.config.txt:/linkerconfig/ld.config.txt \
+        -b /vendor:/vendor -b /odm:/odm -b /system_ext:/system_ext -b /product:/product \
         -b "$session:/tmp" -b "$session/shm:/dev/shm" \
         -b "$session/shm:/data/data/com.termux/files/usr/tmp" \
         /system/bin/env -u LD_PRELOAD -u LD_LIBRARY_PATH \
-        "$ldr" --argv0 "$client/steam" --library-path "$TGCOMPAT_LIBRARY_PATH" \
+        "$ldr" --argv0 "$client/steam" --library-path "$desktop_libs" \
         --preload "$TGCOMPAT_EXEC_LD_PRELOAD" "$client/steam" "$@" \
         > "$session/steam.log" 2>&1 &
     steam_pid=$!
@@ -348,16 +398,24 @@ case "$1" in
 esac
 # Keep Chromium's background throttling and avoid speculative page rendering.
 # Merge with Steam's feature list rather than overriding it with a second switch.
-disabled=Prerender2
+disabled=Prerender2,Vulkan
 for arg do
     shift
     case "$arg" in
         --disable-background-timer-throttling|--disable-renderer-backgrounding|--disable-backgrounding-occluded-windows) ;;
+        --disable-gpu|--disable-gpu=*|--disable-gpu-compositing|--disable-gpu-compositing=*|\
+        --disable-gpu-early-init|--disable-gpu-rasterization|--use-gl=*|--use-angle=*) ;;
+        --browser-subprocess-path=*|--no-zygote|--ignore-gpu-blocklist|--enable-gpu-rasterization) ;;
         --disable-features=*) disabled="${arg#*=},$disabled" ;;
         *) set -- "$@" "$arg" ;;
     esac
 done
-set -- "$@" "--disable-features=$disabled"
+# Initialize before Steam collects GPU capabilities and decides whether to use compositing.
+# The GPU process needs its own Bionic entry point before glibc starts.
+# Forking it from Chromium's GNU zygote would bypass the worker.
+set -- "$@" "--disable-features=$disabled" --use-gl=angle --use-angle=gles \
+    --no-zygote \
+    --enable-gpu-rasterization --ignore-gpu-blocklist
 # Use the session bind mount for Chromium's temporary sockets.
 export TMPDIR=/tmp
 export TGCOMPAT_PROC_SELF_EXE="$PRIDROID_STEAM_CLIENT/steamwebhelper"
@@ -371,7 +429,7 @@ fi
 [ -x "$PRIDROID_STEAM_CLIENT/steamwebhelper" ] || exit 1
 : > "$STEAM_TMP/webhelper-started" || exit 1
 exec "$TGCOMPAT_LD_SO" --argv0 "$PRIDROID_STEAM_CLIENT/steamwebhelper" \
-    --library-path "$TGCOMPAT_LIBRARY_PATH" --preload "$TGCOMPAT_EXEC_LD_PRELOAD" \
+    --library-path "$TGCOMPAT_LIBRARY_PATH" --preload "$PABOX_WEB_LAUNCH:$TGCOMPAT_EXEC_LD_PRELOAD" \
     "$PRIDROID_STEAM_CLIENT/steamwebhelper" "$@" --disable-dev-shm-usage \
     >> "$STEAM_TMP/webhelper.log" 2>&1
 STEAM_WEBHELPER
@@ -446,8 +504,9 @@ run_worker() {
     printf '%s\n' "$1" > "$session/game-backend"
     worker_mode=$1
     set -- /system/bin/env $cache_policy \
-        MG_DIR_PATH="$mobileglues_config" MG_ANGLE_DIR= \
-        SFPEW_EGL="$native/libmobileglues.so" PABOX_SFPEW="$native/libSimpleFPEWrapper.so" \
+        MG_DIR_PATH="$renderer_config" MG_ANGLE_DIR= \
+        PABOX_RENDERER="${renderer%-vulkan}" MOBILEGL_BACKEND_TYPE="$mgl_backend" \
+        SFPEW_EGL="$renderer_library" PABOX_SFPEW="$native/libSimpleFPEWrapper.so" \
         SDL_VIDEODRIVER=x11 \
         BOX64_LIBGL="$worker/libpridroid_worker_egl.so" \
         SDL_VIDEO_GL_DRIVER=libGL.so.1 BOX64_EMULATED_LIBS=libSDL2-2.0.so.0 \
@@ -617,63 +676,44 @@ launch_game() {
     if [ "$backend" = steam ]; then steam_game_libs="$steam_game_libs:$steam/steamrt64"; fi
     cd "$game" || return 1
 
-    if [ -x "$runtime/box64-linux" ]; then
-        export BOX64_LD_PRELOAD="$game_preload"
-        export BOX64_DYNAREC=1 BOX64_DYNAREC_CALLRET=0 BOX64_LOG=1 BOX64_LD_LIBRARY_PATH="$steam_game_libs"
-        export SteamAppId=233450 SteamGameId=233450
-        export SDL_AUDIODRIVER="$audio_driver" ALSA_CONFIG_PATH="$session/alsa.conf"
-        worker_host="$native/libpridroid_worker_egl_host.so"
-        # Precompiled GL programs are tied to their GLES driver.
-        mobileglues_config="$home/shader-cache/mobileglues-v1"
-        mkdir -p "$mobileglues_config"
-        if [ -n "$worker" ] && [ -S "$session/gpu.sock" ] && [ -x "$worker_host" ]; then
-            if [ -f "$app_data/cache/steam-gpu-timings" ]; then
-                export PRIDROID_WORKER_TIMINGS=1
-            fi
-            printf '{"enableANGLE":2}\n' > "$mobileglues_config/config.json" || return 1
-            printf 'mobileglues-sfpew\n' > "$session/engine"
-            # Only a supported, verified game overlay has a touch-state file.
-            # The game-specific translator embeds ARM64 addresses in its JIT blocks.
-            for translator in "$native/libpabox_box64.so" "$runtime/box64-linux"; do
-                cache_policy=
-                if [ "$translator" = "$native/libpabox_box64.so" ]; then
-                    [ -s "$session/game-touch-state" ] && [ -x "$translator" ] || continue
-                    cache_policy=BOX64_DYNACACHE=0
-                fi
-                if [ "$backend" = local ] && [ -s "$session/local-game-path" ]; then
-                    direct_status=0
-                    run_worker direct || direct_status=$?
-                    # Never restart a visible game after the user quits or after a gameplay crash.
-                    if [ -f "$session/game-window-shown" ]; then return "$direct_status"; fi
-                    cp "$session/game.log" "$session/direct-game.log" || true
-                    rm -f "$session/local-game-path"
-                fi
-                if run_worker proot; then return 0; fi
-                client_alive || return 24
-                if [ "$translator" = "$native/libpabox_box64.so" ]; then
-                    cp "$session/game.log" "$session/box64-aot.log"
-                fi
-            done
-            cp "$session/game.log" "$session/mobileglues-sfpew.log"
-            client_alive || return 24
-        fi
-        printf 'box64\n' > "$session/engine"
-        if run_game "$runtime/ld-linux-aarch64.so.1" --library-path "$linux_libs" \
-                "$runtime/box64-linux" "$game/PrisonArchitect.x86_64"; then
-            return 0
-        fi
-        cp "$session/game.log" "$session/box64.log"
-        client_alive || return 24
+    export BOX64_LD_PRELOAD="$game_preload"
+    export BOX64_DYNAREC=1 BOX64_DYNAREC_CALLRET=0 BOX64_LOG=1 BOX64_LD_LIBRARY_PATH="$steam_game_libs"
+    export SteamAppId=233450 SteamGameId=233450
+    export SDL_AUDIODRIVER="$audio_driver" ALSA_CONFIG_PATH="$session/alsa.conf"
+    worker_host="$native/libpridroid_worker_egl_host.so"
+    # Run exactly the selected renderer once, including for a reused Steam session.
+    renderer=$(cat "$session/engine") || return 9
+    mgl_backend=DirectGLES
+    case "$renderer" in
+        mobilegl-vulkan) renderer_library="$native/libMobileGL.so"; mgl_backend=DirectVulkan ;;
+        mobilegl) renderer_library="$native/libMobileGL.so" ;;
+        mobileglues) renderer_library="$native/libmobileglues.so" ;;
+        *) return 9 ;;
+    esac
+    if [ -z "$worker" ] || [ ! -S "$session/gpu.sock" ] || [ ! -x "$worker_host" ] ||
+        [ ! -r "$renderer_library" ]; then
+        printf 'Selected renderer unavailable: %s\n' "$renderer" >&2
+        return 9
     fi
+    if [ -f "$app_data/cache/steam-gpu-timings" ]; then export PRIDROID_WORKER_TIMINGS=1; fi
+    renderer_config="$home/shader-cache/$renderer-v1"
+    mkdir -p "$renderer_config" || return 9
+    if [ "$renderer" = mobileglues ]; then
+        printf '{"enableANGLE":2}\n' > "$renderer_config/config.json" || return 9
+    fi
+    translator="$runtime/box64-linux"
+    cache_policy=
+    if [ -s "$session/game-touch-state" ] && [ -x "$native/libpabox_box64.so" ]; then
+        translator="$native/libpabox_box64.so"
+        cache_policy=BOX64_DYNACACHE=0
+    fi
+    path=proot
+    if [ "$backend" = local ] && [ -s "$session/local-game-path" ]; then path=direct; fi
+    printf 'Launching %s + SimpleFPEWrapper\n' "$renderer" >&2
+    run_worker "$path" || return $?
+    # Some drivers return success without producing a frame.
+    grep -Eq 'First (nonblack|Vulkan) GPU frame delivered to Android' "$session/game.log" || return 9
 
-    printf 'qemu\n' > "$session/engine"
-    run_game "$runtime/qemu-x86_64" -L "$guest" \
-        -E LD_PRELOAD="$game_preload" \
-        -E SteamAppId=233450 -E SteamGameId=233450 -E SDL_AUDIODRIVER="$audio_driver" \
-        -E ALSA_CONFIG_PATH="$session/alsa.conf" \
-        -E LIBGL_ALWAYS_SOFTWARE=1 -E __GLX_VENDOR_LIBRARY_NAME=mesa \
-        -E LIBGL_DRIVERS_PATH="$guest/dri" -E LD_LIBRARY_PATH="$steam_game_libs" \
-        "$game/PrisonArchitect.x86_64"
 }
 
 request_workshop() {

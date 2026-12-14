@@ -17,6 +17,10 @@
     <string name="gamepad_mapper_progress">Button %1$d of %2$d</string>
     <color name='pabox_editor_selection'>#FFBC78</color>
     <string name="launcher_settings">Settings</string>
+    <string name="settings_group_account">Account</string>
+    <string name="settings_group_display">Display and frame rate</string>
+    <string name="settings_group_renderer">Renderer</string>
+    <string name="settings_group_controls">Controls</string>
     <string name="launcher_settings_summary">Render quality and frame rate</string>
     <string name="launcher_touch_adaptation">Mobile touch controls</string>
     <string name="launcher_touch_adaptation_summary">Drag to pan, continuous zoom, and item placement previews</string>

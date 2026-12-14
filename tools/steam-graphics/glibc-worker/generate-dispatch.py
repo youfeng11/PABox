@@ -122,6 +122,10 @@ def generate(include, output, desktop_headers=None):
              '            (uintptr_t)__builtin_thread_pointer() != bridge->guest_tp) return false;',
              '    flush_graphics(bridge);',
              '    struct gpu_frame_request frame = {.width = width, .height = height};',
+             '#ifdef PABOX_WEBHELPER',
+             '    extern uint32_t web_drawable;',
+             '    frame.drawable = web_drawable;',
+             '#endif',
              '    bridge->request = PRIDROID_PRESENT_FRAME;',
              '    bridge->arguments = &frame;',
              '    bridge->swap(&bridge->gnu, &bridge->android);',
@@ -138,18 +142,26 @@ def generate(include, output, desktop_headers=None):
             'static void *egl_library;',
             'static void *gl_library;',
             'static bool mobile;',
+            'static bool mobilegl;',
+            'static bool vulkan;',
             'static bool desktop_ready;',
             'static void *(*resolve)(const char *);', '',
             'static void resolve_gl(struct egl_bridge *bridge) {']
+    if desktop_headers is not None:
+        host.insert(1, '#include "vulkan-window.h"')
     bootstrap = ['bool graphics_resolve(struct egl_bridge *bridge) {',
                  '    const char *wrapper = getenv("PABOX_SFPEW");',
                  '    const char *backend = getenv("SFPEW_EGL");',
                  '    mobile = wrapper && *wrapper;',
+                 '    const char *choice = getenv("PABOX_RENDERER");',
+                 '    mobilegl = mobile && choice && strcmp(choice, "mobilegl") == 0;',
+                 '    const char *type = getenv("MOBILEGL_BACKEND_TYPE");',
+                 '    vulkan = mobilegl && type && strcmp(type, "DirectVulkan") == 0;',
                  '    if (mobile && (!backend || !*backend)) return false;',
                  '    egl_library = dlopen(mobile ? backend : "libEGL.so", RTLD_NOW | RTLD_LOCAL);',
                  '    gl_library = dlopen(mobile ? wrapper : "libGLESv2.so", RTLD_NOW | RTLD_LOCAL);',
                  '    if (mobile && (!egl_library || !gl_library)) {',
-                 '        fprintf(stderr, "Could not load MobileGlues/SimpleFPEWrapper: %s\\n", dlerror());',
+                 '        fprintf(stderr, "Could not load the selected renderer and SimpleFPEWrapper: %s\\n", dlerror());',
                  '        return false;',
                  '    }',
                  '    resolve = mobile ? dlsym(gl_library, "eglGetProcAddress") : (void *)eglGetProcAddress;',
@@ -212,7 +224,7 @@ def generate(include, output, desktop_headers=None):
         if args or result != "void":
             cases += [f"        struct arguments_{name} *args = bridge->arguments;"]
         if name == "eglChooseConfig":
-            cases += ["        // GLX's window and pixmap outputs use Android pbuffers.",
+            cases += ["        // DirectVulkan uses a window. GLES uses Android pbuffers.",
                       "        EGLint pbuffer_attrs[129];",
                       "        const EGLint *attrs = args->attrib_list;",
                       "        if (attrs) {",
@@ -220,7 +232,7 @@ def generate(include, output, desktop_headers=None):
                       "            while (i < 128 && attrs[i] != EGL_NONE) {",
                       "                pbuffer_attrs[i] = attrs[i];",
                       "                pbuffer_attrs[i + 1] = attrs[i] == EGL_SURFACE_TYPE",
-                      "                    ? EGL_PBUFFER_BIT : attrs[i + 1];",
+                      "                    ? (vulkan ? EGL_WINDOW_BIT : EGL_PBUFFER_BIT) : attrs[i + 1];",
                       "                i += 2;",
                       "            }",
                       "            if (attrs[i] == EGL_NONE) {",
@@ -243,29 +255,55 @@ def generate(include, output, desktop_headers=None):
             cases += [
                 "        if (eglGetCurrentDisplay() == args->dpy) clear_gpu_buffer_pool();",
             ]
+        if desktop_headers is not None and name == "eglCreatePbufferSurface":
+            cases += [
+                "        if (vulkan) {",
+                "            args->value_out = vulkan_window(args->dpy, args->config, args->attrib_list,",
+                "                    (PFNEGLCREATEWINDOWSURFACEPROC)functions[COMMAND_eglCreateWindowSurface],",
+                "                    (PFNEGLSWAPBUFFERSPROC)functions[COMMAND_eglSwapBuffers]);",
+                "            return true;",
+                "        }",
+            ]
         cases += [f"        {assignment}function({supplied});"]
+        if desktop_headers is not None:
+            lifecycle = {
+                "eglMakeCurrent": "vulkan_current(args->draw)",
+                "eglDestroySurface": "vulkan_destroy(args->dpy, args->surface)",
+                "eglTerminate": "vulkan_destroy(args->dpy, EGL_NO_SURFACE)",
+            }
+            if name in lifecycle:
+                cases += [f"        if (vulkan && args->value_out) {lifecycle[name]};"]
         if name == "eglMakeCurrent":
             cases.extend([
                 "        if (mobile && args->value_out && args->ctx != EGL_NO_CONTEXT && !desktop_ready) {",
-                '            const char *renderer = (const char *)glGetString(GL_RENDERER);',
+                '            const char *renderer = vulkan ? NULL : (const char *)glGetString(GL_RENDERER);',
                 '            int (*angle_in_use)(void) = dlsym(egl_library, "mg_angle_in_use");',
-                '            if (!renderer || !angle_in_use || angle_in_use() || strcasestr(renderer, "ANGLE")) {',
-                '                fprintf(stderr, "MobileGlues requires the native driver with ANGLE disabled\\n");',
+                '            if (!vulkan && (!renderer || (!mobilegl && (!angle_in_use || angle_in_use())) || strcasestr(renderer, "ANGLE"))) {',
+                '                fprintf(stderr, "GPU output requires the native driver with ANGLE disabled\\n");',
                 "                args->value_out = EGL_FALSE;",
                 "                return true;",
                 "            }",
                 "            resolve_gl(bridge);",
                 "            const GLubyte *(*get_version)(GLenum) = functions[COMMAND_glGetString];",
                 "            const char *version = get_version ? (const char *)get_version(GL_VERSION) : NULL;",
-                '            if (!version || !strstr(version, "MobileGlues") ||',
+                '            if (!version || !strstr(version, mobilegl ? "MobileGL " : "MobileGlues") ||',
+                '                    (mobilegl && !vulkan && !strstr(version, "Direct (GLES)")) ||',
                 '                    (!strstr(version, "SFPEW") && !strstr(version, "Simple FPE Wrapper"))) {',
-                '                fprintf(stderr, "MobileGlues compatibility dispatch unavailable: %s\\n",',
+                '                fprintf(stderr, "Desktop GL compatibility dispatch unavailable: %s\\n",',
                 '                        version ? version : "no GL version");',
                 "                args->value_out = EGL_FALSE;",
                 "                return true;",
                 "            }",
+                "            if (vulkan) {",
+                "                renderer = (const char *)get_version(GL_RENDERER);",
+                '                if (!renderer || !strstr(version, "Direct (Vulkan)")) {',
+                '                    fprintf(stderr, "MobileGL Vulkan renderer unavailable\\n");',
+                "                    args->value_out = EGL_FALSE;",
+                "                    return true;",
+                "                }",
+                "            }",
                 "            desktop_ready = true;",
-                '            fprintf(stderr, "MobileGlues + SimpleFPEWrapper active; ANGLE disabled; GPU: %s\\n", renderer);',
+                '            fprintf(stderr, "%s + SimpleFPEWrapper active; ANGLE disabled; GPU: %s\\n", mobilegl ? "MobileGL" : "MobileGlues", renderer);',
                 "        }",
             ])
         cases += ["        return true;", "    }"]

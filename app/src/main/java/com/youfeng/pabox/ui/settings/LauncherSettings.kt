@@ -2,6 +2,7 @@ package com.youfeng.pabox.ui.settings
 
 import android.widget.Toast
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -27,7 +28,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.youfeng.pabox.data.settings.MobileGLBackend
 import com.youfeng.pabox.R
 import com.youfeng.pabox.ui.common.EdgeToEdgePage
 import com.youfeng.pabox.data.settings.FrameRateLimit
@@ -38,7 +42,7 @@ import com.youfeng.pabox.ui.common.OptionDialog
 import com.youfeng.pabox.ui.common.summaryResource
 import com.youfeng.pabox.ui.common.touchTarget
 
-internal enum class DisplayPicker { Quality, FrameRate }
+internal enum class DisplayPicker { Quality, FrameRate, Backend }
 
 @Composable
 internal fun LauncherSettingsScreen(
@@ -50,34 +54,24 @@ internal fun LauncherSettingsScreen(
 ) {
     val (quality, frameRate, showFps, touchAdaptation) = settings
     var picker by rememberSaveable { mutableStateOf<DisplayPicker?>(null) }
-    val colors = MaterialTheme.colorScheme
 
     EdgeToEdgePage(stringResource(R.string.launcher_settings), onBack) {
-        Surface(
-            Modifier.padding(horizontal = 20.dp, vertical = 12.dp).widthIn(max = 516.dp).fillMaxWidth(),
-            shape = MaterialTheme.shapes.large,
-            color = colors.surfaceContainer,
+        Column(
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp).widthIn(max = 516.dp).fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Column {
+            SettingsGroup(stringResource(R.string.settings_group_account)) {
                 DisplaySetting(
                     stringResource(R.string.steam_account_title),
                     stringResource(accountState.summaryResource),
                     onAccount,
                 )
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+            }
+            SettingsGroup(stringResource(R.string.settings_group_display)) {
                 DisplaySetting(
                     stringResource(R.string.steam_render_quality),
                     stringResource(quality.label),
                 ) { picker = DisplayPicker.Quality }
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                DisplaySetting(
-                    stringResource(R.string.steam_max_fps),
-                    stringResource(R.string.steam_fps_value, frameRate.fps),
-                ) { picker = DisplayPicker.FrameRate }
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                SwitchSetting(stringResource(R.string.steam_show_fps), showFps) {
-                    onChange(SettingChange.FpsVisible(it))
-                }
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                 SwitchSetting(
                     stringResource(R.string.steam_fullscreen),
@@ -87,6 +81,30 @@ internal fun LauncherSettingsScreen(
                     onChange(SettingChange.Fullscreen(it))
                 }
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                DisplaySetting(
+                    stringResource(R.string.steam_max_fps),
+                    stringResource(R.string.steam_fps_value, frameRate.fps),
+                ) { picker = DisplayPicker.FrameRate }
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                SwitchSetting(stringResource(R.string.steam_show_fps), showFps) {
+                    onChange(SettingChange.FpsVisible(it))
+                }
+            }
+            SettingsGroup(stringResource(R.string.settings_group_renderer)) {
+                SwitchSetting(
+                    stringResource(R.string.prefer_mobilegl),
+                    settings.preferMobileGL,
+                    stringResource(R.string.prefer_mobilegl_summary),
+                ) { onChange(SettingChange.PreferMobileGL(it)) }
+                if (settings.preferMobileGL) {
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    DisplaySetting(
+                        stringResource(R.string.mobilegl_backend),
+                        stringResource(backendLabel(settings.mobileGLBackend)),
+                    ) { picker = DisplayPicker.Backend }
+                }
+            }
+            SettingsGroup(stringResource(R.string.settings_group_controls)) {
                 SwitchSetting(
                     stringResource(R.string.launcher_touch_adaptation),
                     touchAdaptation,
@@ -99,6 +117,30 @@ internal fun LauncherSettingsScreen(
     }
 
     DisplayPickerDialog(picker, settings, { picker = null }, onChange)
+}
+
+@Composable
+private fun SettingsGroup(title: String, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            title,
+            modifier = Modifier.padding(horizontal = 16.dp).semantics { heading() },
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+        ) {
+            Column { content() }
+        }
+    }
+}
+
+private fun backendLabel(value: MobileGLBackend) = when (value) {
+    MobileGLBackend.GLES -> R.string.mobilegl_gles
+    MobileGLBackend.VULKAN -> R.string.mobilegl_vulkan
 }
 
 @Composable
@@ -118,6 +160,21 @@ internal fun DisplayPickerDialog(
                 if (quality != chosen) {
                     onChange(SettingChange.Quality(chosen))
                     Toast.makeText(context, R.string.steam_render_restart, Toast.LENGTH_SHORT).show()
+                }
+                dismiss()
+            },
+        )
+
+        DisplayPicker.Backend -> OptionDialog(
+            title = stringResource(R.string.mobilegl_backend),
+            options = MobileGLBackend.entries.map { stringResource(backendLabel(it)) },
+            selected = settings.mobileGLBackend.ordinal,
+            onDismiss = dismiss,
+            onSelect = { index ->
+                val backend = MobileGLBackend.entries[index]
+                if (backend != settings.mobileGLBackend) {
+                    onChange(SettingChange.Backend(backend))
+                    Toast.makeText(context, R.string.mobilegl_restart, Toast.LENGTH_SHORT).show()
                 }
                 dismiss()
             },

@@ -1,7 +1,10 @@
 package com.youfeng.pabox.steam
 
+import android.graphics.Rect
+import android.graphics.Region
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
+import android.os.ParcelFileDescriptor
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
@@ -38,8 +41,10 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : X1
     private var cursorHidden = false
     private var lastSteamWindow = 0
     private var lastGameWindow = 0
+    private var webWake: ParcelFileDescriptor? = null
+    private val signal = ByteArray(8)
     private var damageEvent = -1
-    private var frameDamaged = false
+    override val damage = X11Damage()
     private var image: ByteArray? = null
     private var lastFrame: ByteArray? = null
 
@@ -102,7 +107,7 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : X1
     }
 
     @Throws(IOException::class)
-    fun captureFrame(): ByteArray? {
+    fun captureFrame(force: Boolean = false): ByteArray? {
         val bytes = width * height * 4
         val pixels = image ?: ByteArray(bytes).also { image = it }
         val request = request(73, 2, 20)
@@ -111,15 +116,18 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : X1
         output.write(request.array())
         if (readReply() != bytes) throw IOException("Unexpected X11 image format")
         input.readFully(pixels)
-        if (pixels.contentEquals(lastFrame)) return null
+        if (!force && pixels.contentEquals(lastFrame)) return null
         image = lastFrame
         lastFrame = pixels
         return pixels
     }
 
-    private fun rootWindows(): ByteBuffer {
-        output.write(request(15, 0, 8).putInt(root).array()) // QueryTree
-        val bytes = readReply()
+    private fun rootWindows(): ByteBuffer = children(root) ?: throw IOException("X11 root unavailable")
+
+    private fun children(parent: Int): ByteBuffer? {
+        output.write(request(15, 0, 8).putInt(parent).array()) // QueryTree
+        val bytes = readReply(windowMayClose = true)
+        if (bytes < 0) return null
         val count = wrap(reply).getShort(16).toInt() and 0xffff
         if (bytes != count * 4) throw IOException("Invalid X11 window tree")
         val children = ByteArray(bytes)
@@ -255,6 +263,58 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : X1
         return false
     }
 
+    // Walk mapped children from top to bottom. The X server clips XPutImage
+    // against siblings and ancestors. Reproduce that clip for the GPU layers.
+    internal fun webLayers(ids: IntArray, target: X11GpuPresenter.Target, web: WebFrames): List<WebFrames.Layer> {
+        if (ids.isEmpty()) return emptyList()
+        val layout = WebFrames.Layout(width, height, target)
+        val result = ArrayList<WebFrames.Layer>()
+        fun visit(parent: Int, bounds: Rect, visible: Region, depth: Int) {
+            if (depth > 12 || visible.isEmpty) return
+            val tree = children(parent) ?: return
+            val mapped = ArrayList<Int>()
+            // Batch attribute queries so hidden Steam menus cost one round trip.
+            val count = tree.remaining() / 4
+            if (count > 0) {
+                val requests = buffer(count * 8)
+                for (i in count - 1 downTo 0) requests.put(request(3, 0, 8).putInt(tree.getInt(i * 4)).array())
+                output.write(requests.array())
+                for (i in count - 1 downTo 0) {
+                    val bytes = readReply(windowMayClose = true)
+                    if (bytes < 0) continue
+                    input.readFully(ByteArray(bytes))
+                    if ((reply[26].toInt() and 255) == WINDOW_VIEWABLE && wrap(reply).getShort(12).toInt() == 1) {
+                        mapped.add(tree.getInt(i * 4))
+                    }
+                }
+            }
+            for (id in mapped) {
+                if (visible.isEmpty) break
+                val b = windowBounds(id) ?: continue
+                val x = bounds.left + b.x
+                val y = bounds.top + b.y
+                val child = Rect(x, y, x + b.width, y + b.height)
+                val clip = Region(visible)
+                if (clip.op(child, Region.Op.INTERSECT)) {
+                    visit(id, child, clip, depth + 1)
+                    visible.op(child, Region.Op.DIFFERENCE)
+                }
+            }
+            if (parent in ids && !visible.isEmpty) result.add(layout.layer(parent, bounds, visible))
+        }
+        // BadWindow is definitive. Keep unmapped windows for Steam's reusable menus.
+        val attrs = buffer(ids.size * 8)
+        for (id in ids) attrs.put(request(3, 0, 8).putInt(id).array())
+        output.write(attrs.array())
+        for (id in ids) {
+            val bytes = readReply(windowMayClose = true)
+            if (bytes < 0) web.forget(id) else input.readFully(ByteArray(bytes))
+        }
+        val screen = Rect(0, 0, width, height)
+        visit(root, screen, Region(screen), 0)
+        return result
+    }
+
     private data class WindowBounds(val x: Int, val y: Int, val width: Int, val height: Int)
 
     private fun windowBounds(window: Int): WindowBounds? {
@@ -356,6 +416,9 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : X1
         val create = request(opcode, 1, 16)
         create.putInt(resourceId).putInt(root).putInt(0) // ReportRawRectangles
         output.write(create.array())
+        // Mapping, unmapping or restacking an opaque GPU window can change
+        // visibility without changing a single pixel in Xvfb.
+        output.write(request(2, 0, 16).putInt(root).putInt(1 shl 11).putInt(1 shl 19).array())
         output.write(INPUT_FOCUS_REQUEST) // GetInputFocus confirms creation.
         readReply()
         return true
@@ -363,13 +426,22 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : X1
 
     @Throws(IOException::class)
     override fun awaitDamage(timeoutMillis: Int): Boolean {
-        if (!frameDamaged && timeoutMillis > 0) {
+        if (damage.empty && !damage.layoutChanged && timeoutMillis > 0) {
             val descriptor = StructPollfd().apply {
                 fd = socket.fileDescriptor
                 events = OsConstants.POLLIN.toShort()
             }
             try {
-                if (Os.poll(arrayOf(descriptor), timeoutMillis) == 0) return false
+                val wake = webWake?.let {
+                    StructPollfd().apply {
+                        fd = it.fileDescriptor
+                        events = OsConstants.POLLIN.toShort()
+                    }
+                }
+                val fds = if (wake == null) arrayOf(descriptor) else arrayOf(descriptor, wake)
+                if (Os.poll(fds, timeoutMillis) == 0) return false
+                if (wake != null && wake.revents.toInt() != 0) Os.read(wake.fd, signal, 0, signal.size)
+                if (descriptor.revents.toInt() == 0) return false
             } catch (failure: ErrnoException) {
                 if (failure.errno == OsConstants.EINTR) return false
                 throw IOException("Waiting for X11 Damage", failure)
@@ -377,16 +449,15 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : X1
             readDamageEvent()
         }
         while (input.available() >= reply.size) readDamageEvent()
-        val changed = frameDamaged
-        frameDamaged = false
-        return changed
+        return !damage.empty
     }
 
     private fun readDamageEvent() {
         input.readFully(reply)
         val type = reply[0].toInt() and 127
         if (type == 0) throw IOException("X11 Damage monitor failed")
-        if (type == damageEvent) frameDamaged = true
+        if (type in 16..27) damage.layoutChanged = true
+        if (type == damageEvent) damage.add(reply, width, height)
     }
 
     @Throws(IOException::class)
@@ -468,10 +539,10 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : X1
                 // A client can destroy its window between inspection and a window operation.
                 if (opcode == 10 && code == 3) continue
                 if ((opcode == 12 || opcode == 42) && (code == 3 || code == 8)) continue
-                if (windowMayClose && code == 3) return -1
+                if (windowMayClose && (code == 3 || (opcode == 14 && code == 9))) return -1
                 throw IOException("X11 request $opcode failed: $code")
             }
-            if (type == damageEvent) frameDamaged = true
+            if (type == damageEvent) damage.add(reply, width, height)
             if (type != 1 && type != 35) continue // Core events use 32 bytes.
             val words = wrap(reply).getInt(4).toLong() and 0xffffffffL
             if (words > MAX_FRAME_WIDTH.toLong() * MAX_FRAME_HEIGHT) throw IOException("X11 reply too large")
@@ -491,7 +562,10 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : X1
     }
 
     @Throws(IOException::class)
-    override fun close() = socket.close()
+    override fun close() {
+        webWake?.close()
+        socket.close()
+    }
 
     companion object {
         const val MAX_FRAME_WIDTH = 3840
@@ -505,11 +579,12 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : X1
 
         @JvmStatic
         @Throws(IOException::class)
-        fun watchFrames(path: String): SteamX11Display? {
+        internal fun watchFrames(path: String, web: WebFrames? = null): SteamX11Display? {
             val monitor = SteamX11Display(path)
             var enabled = false
             try {
                 enabled = monitor.enableDamageEvents()
+                if (enabled) monitor.webWake = web?.wakeDescriptor()
                 return if (enabled) monitor else null
             } finally {
                 if (!enabled) monitor.close()

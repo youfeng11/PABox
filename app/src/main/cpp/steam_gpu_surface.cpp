@@ -3,6 +3,8 @@
 #include <android/hardware_buffer.h>
 #include <android/native_window_jni.h>
 #include <android/surface_control.h>
+#include <chrono>
+#include <condition_variable>
 #include <deque>
 #include <jni.h>
 #include <memory>
@@ -27,10 +29,12 @@ public:
     void add(ReleasedBuffer buffer) {
         std::lock_guard<std::mutex> lock(mutex_);
         ready_.push_back(buffer);
+        changed_.notify_one();
     }
 
-    ReleasedBuffer take() {
-        std::lock_guard<std::mutex> lock(mutex_);
+    ReleasedBuffer take(bool wait) {
+        std::unique_lock<std::mutex> lock(mutex_);
+        if (wait) changed_.wait_for(lock, std::chrono::seconds(2), [this] { return !ready_.empty(); });
         if (ready_.empty()) return {};
         const auto buffer = ready_.front();
         ready_.pop_front();
@@ -38,6 +42,7 @@ public:
     }
 
 private:
+    std::condition_variable changed_;
     std::mutex mutex_;
     std::deque<ReleasedBuffer> ready_;
 };
@@ -51,6 +56,7 @@ struct FrameClient {
 
     const int socket;
     gpu_frame_cache buffers{};
+    unsigned held_images = 0;
     const std::shared_ptr<BufferReleases> releases = std::make_shared<BufferReleases>();
 };
 
@@ -60,6 +66,7 @@ struct FrameLayer {
     ASurfaceControl *const control;
     std::shared_ptr<BufferReleases> previous_releases;
     gpu_buffer_key previous_buffer{};
+    bool upright = false;
     uint32_t source_width = 0;
     uint32_t source_height = 0;
     int32_t width = 0;
@@ -174,14 +181,15 @@ Java_com_youfeng_pabox_SteamGpuOutput_receive(JNIEnv *, jclass, jlong client_han
         AHardwareBuffer_Desc description;
         AHardwareBuffer_describe(buffer, &description);
         ASurfaceTransaction *transaction = ASurfaceTransaction_create();
-        if (layer->source_width != description.width || layer->source_height != description.height ||
+        if (layer->upright != key.upright || layer->source_width != description.width || layer->source_height != description.height ||
                 layer->width != width || layer->height != height) {
             const ARect source{.left = 0, .top = 0, .right = static_cast<int32_t>(description.width),
                                .bottom = static_cast<int32_t>(description.height)};
             const ARect destination{.left = 0, .top = 0, .right = width, .bottom = height};
             ASurfaceTransaction_setVisibility(transaction, layer->control, ASURFACE_TRANSACTION_VISIBILITY_SHOW);
             ASurfaceTransaction_setGeometry(transaction, layer->control, source, destination,
-                                            ANATIVEWINDOW_TRANSFORM_MIRROR_VERTICAL);
+                                            key.upright ? 0 : ANATIVEWINDOW_TRANSFORM_MIRROR_VERTICAL);
+            layer->upright = key.upright;
             ASurfaceTransaction_setBufferTransparency(transaction, layer->control, ASURFACE_TRANSACTION_TRANSPARENCY_OPAQUE);
             layer->source_width = description.width;
             layer->source_height = description.height;
@@ -199,11 +207,15 @@ Java_com_youfeng_pabox_SteamGpuOutput_receive(JNIEnv *, jclass, jlong client_han
     } else if (key.slot) {
         // No consumer read this frame. Its acquire fence still protects the producer's blit.
         client.releases->add({key, fence});
-    } else {
+    } else if (fence >= 0) {
         close(fence);
     }
     AHardwareBuffer_release(buffer);
-    const auto released = client.releases->take();
+    // Vulkan presents ImageReader-owned buffers. Backpressure on the last
+    // slot prevents a blocked dequeue before the worker sees a release fence.
+    if (key.upright) ++client.held_images;
+    const auto released = client.releases->take(client.held_images >= GPU_BUFFER_POOL_SIZE);
+    if (released.key.upright && client.held_images > 0) --client.held_images;
     const bool replied = send_gpu_reply(client.socket, released.key, released.fence, surface);
     if (released.fence >= 0) close(released.fence);
     if (!replied) return -1;

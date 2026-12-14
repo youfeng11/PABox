@@ -15,6 +15,7 @@ enum gpu_surface_state { GPU_SURFACE_HIDDEN, GPU_SURFACE_VISIBLE, GPU_SURFACE_AT
 
 struct gpu_buffer_key {
     uint8_t slot;
+    bool upright; // Vulkan swapchain images already have top-left origin.
     uint64_t generation;
 };
 

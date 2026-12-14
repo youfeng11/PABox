@@ -3,6 +3,7 @@
 #include "loader_image.h"
 #include "graphics-arguments.h"
 #include "gpu-buffer.h"
+#include "vulkan-window.h"
 
 #include <sched.h>
 #include <stdio.h>
@@ -230,11 +231,13 @@ int main(int argc, char **argv) {
         if (bridge.request == PRIDROID_PRESENT_FRAME && buffer_socket >= 0) {
             struct gpu_frame_request *frame = bridge.arguments;
             enum gpu_surface_state surface = GPU_SURFACE_HIDDEN;
-            enum gpu_frame_status status = present_gpu_buffer(buffer_socket, frame->width, frame->height,
-                                                              !bridge.gpu_presented, &surface);
+            enum gpu_frame_status status = vulkan_active()
+                    ? vulkan_present(buffer_socket, frame->width, frame->height, &surface)
+                    : present_gpu_buffer(buffer_socket, frame->width, frame->height, !bridge.gpu_presented, &surface);
             bool presented = status == GPU_FRAME_PRESENTED;
             if (presented && !bridge.gpu_presented) {
-                fprintf(stderr, "First nonblack GPU frame delivered to Android\n");
+                fprintf(stderr, vulkan_active() ? "First Vulkan GPU frame delivered to Android\n" :
+                                "First nonblack GPU frame delivered to Android\n");
             }
             if (presented && surface == GPU_SURFACE_ATTACHED) {
                 if (prefer_faster_game_cpus()) fast_cpu_selected = true;
@@ -251,8 +254,7 @@ int main(int argc, char **argv) {
             else pending_frames = 0;
             if (status == GPU_FRAME_FAILED || pending_frames >= 90) {
                 if (!bridge.gpu_presented) {
-                    fprintf(stderr, "GPU output startup failed after %u GLES draw calls; "
-                                    "restarting with the regular renderer\n", executed_draws);
+                    fprintf(stderr, "GPU output startup failed after %u draw calls\n", executed_draws);
                     return 9;
                 }
                 fprintf(stderr, "GPU frame delivery failed; closing direct output\n");

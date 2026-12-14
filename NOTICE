@@ -41,7 +41,15 @@ Source: https://sources.debian.org/src/nss/2%3A3.110-1%2Bdeb13u5/
 
 --- Native components ---
 
-The direct game renderer uses two separately linked Android libraries from MobileGL-Dev:
+MobileGL (LGPL-3.0), Copyright (c) 2025-2026 MobileGL-Dev.
+The Steam graphics server and the optional game renderer share the Android
+library. Steam also uses a separate GNU/Linux frontend. Both builds are
+based on 5bfe17d79bcac463296bdcf1427933279d785e5e with local page-size
+support. See tools/steam-graphics/desktop and
+app/src/main/assets/licenses/mobile-renderer/MobileGL-*.txt.
+https://github.com/MobileGL-Dev/MobileGL
+
+The direct game renderer also uses these Android libraries from MobileGL-Dev:
 MobileGlues (LGPL-2.1), revision e341beb88fea57e9e4153d36efa0ba1333f77dc0
 https://github.com/MobileGL-Dev/MobileGlues/tree/e341beb88fea57e9e4153d36efa0ba1333f77dc0
 SimpleFPEWrapper (LGPL-3.0), revision 566fb5f1eafea84af5ede4938de87b886862b076
@@ -54,6 +62,8 @@ https://github.com/Eurya0x13/glibc-worker/tree/5698602be78f306dd38bc6abe6dfd5866
 Its source tree provides the GNU runtime build recipes and patches. License
 texts are included in app/src/main/assets/licenses/steam-linux-runtime.
 The PABox-side bridge and its build are in tools/steam-graphics/glibc-worker.
+The WebHelper GPU process also uses glibc-worker for native EGL/GLES.
+See tools/steam-graphics/desktop/build-webhelper.py.
 
 PRoot, talloc and libandroid-shmem bundled for the Steam Linux runtime
 are listed with their source and license files under

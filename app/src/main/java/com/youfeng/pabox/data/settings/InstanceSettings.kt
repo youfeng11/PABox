@@ -20,6 +20,18 @@ class InstanceSettings(instanceName: String) {
         preferences.edit().putBoolean(prefix + "drag_pan", enabled).apply()
     }
 
+    internal fun mobileGLBackend() = MobileGLBackend.from(preferences.getString(prefix + "mobilegl_backend", null))
+
+    internal fun setMobileGLBackend(backend: MobileGLBackend) {
+        preferences.edit().putString(prefix + "mobilegl_backend", backend.value).apply()
+    }
+
+    fun prefersMobileGL(): Boolean = preferences.getBoolean(prefix + "prefer_mobilegl", false)
+
+    fun setPreferMobileGL(enabled: Boolean) {
+        preferences.edit().putBoolean(prefix + "prefer_mobilegl", enabled).apply()
+    }
+
     fun isFullscreen(): Boolean = preferences.getBoolean(prefix + "fullscreen", true)
 
     fun setFullscreen(enabled: Boolean) {
