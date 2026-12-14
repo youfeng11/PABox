@@ -234,6 +234,9 @@ internal class SteamDesktopHost(
                 override fun cancelPlacement() {
                     if (touchAdaptation) requestPlacement(PLACE_CANCEL, PLACE_PREVIEW)
                 }
+                override fun pickUpFloorItem() {
+                    if (touchAdaptation && controlOverlay.inEscapeMode) runtimeSession?.escapeState()?.pickUpFloorItem()
+                }
                 override fun cycleEscapeTarget() {
                     if (touchAdaptation && controlOverlay.inEscapeMode) runtimeSession?.escapeState()?.cycleEscapeTarget()
                 }

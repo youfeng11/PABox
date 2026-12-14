@@ -34,7 +34,8 @@ internal class ControlLayoutRepository(private val assets: AssetManager, instanc
             val additions = if (saved != null) escapeLayout.filter { description ->
                 val binding = description?.bindings?.firstOrNull()
                 val required = (version < 2 && binding == Binding.CYCLE_ESCAPE_TARGET.name) ||
-                    (version < 3 && binding == Binding.END_ESCAPE_FIGHT.name)
+                    (version < 3 && binding == Binding.END_ESCAPE_FIGHT.name) ||
+                    (version < 4 && binding == Binding.PICK_UP_FLOOR_ITEM.name)
                 required && saved.none { it?.bindings?.firstOrNull() == binding }
             } else emptyList()
             if (saved != null && version < 3) {
@@ -43,7 +44,7 @@ internal class ControlLayoutRepository(private val assets: AssetManager, instanc
                     .forEach { it.sprint = true }
             }
             val layout = if (saved != null) saved + additions else escapeLayout
-            if (saved != null && version < 3) save(true, true, GSON.toJson(layout))
+            if (saved != null && version < 4) save(true, true, GSON.toJson(layout))
             return layout
         }
         if (!touchAdaptation) {

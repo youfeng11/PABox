@@ -62,5 +62,15 @@
     "bindings": [
       "END_ESCAPE_FIGHT"
     ]
+  },
+  {
+    "type": "BUTTON",
+    "shape": "CIRCLE",
+    "text": "@escape_floor",
+    "centerXRelative": 0.65,
+    "centerYRelative": 0.44,
+    "scale": 0.65,
+    "alpha": 120,
+    "bindings": ["PICK_UP_FLOOR_ITEM"]
   }
 ]

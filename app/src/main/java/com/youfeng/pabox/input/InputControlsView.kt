@@ -33,6 +33,7 @@ class InputControlsView @JvmOverloads constructor(
         fun toggleKeyboard()
         fun confirmPlacement()
         fun cancelPlacement() = Unit
+        fun pickUpFloorItem() = Unit
         fun cycleEscapeTarget() = Unit
         fun endEscapeFight() = Unit
     }
@@ -162,6 +163,9 @@ class InputControlsView @JvmOverloads constructor(
 
     private fun isVisible(element: ControlElement): Boolean {
         if (controlsHidden && !isControlsToggle(element)) return false
+        if (element is ButtonElement && element.binding == Binding.PICK_UP_FLOOR_ITEM) {
+            return touchAdaptation && inEscapeMode && escapeContext?.canPickUpFloorItem == true
+        }
         if (element is ButtonElement && element.binding == Binding.END_ESCAPE_FIGHT) {
             return touchAdaptation && inEscapeMode && escapeContext?.canEndFight == true
         }
@@ -174,7 +178,6 @@ class InputControlsView @JvmOverloads constructor(
         if (touchAdaptation && inEscapeMode && element is ButtonElement) {
             escapeContext?.let { state ->
                 if (element.isEscapeInteraction() && state.action == 0) return false
-                if (element.isEscapeAttack() && !state.canAttack) return false
             }
         }
         return !touchAdaptation || ((inCharacterMode || !isStick(element)) &&
@@ -202,7 +205,13 @@ class InputControlsView @JvmOverloads constructor(
         if (escapeContext?.action != next?.action && next?.action == 0) {
             elements.filterIsInstance<ButtonElement>().filter { it.isEscapeInteraction() }.forEach(ControlElement::reset)
         }
-        if (escapeContext?.canAttack != next?.canAttack && next?.canAttack == false) {
+        if (escapeContext?.canPickUpFloorItem == true && next?.canPickUpFloorItem != true) {
+            elements.filterIsInstance<ButtonElement>().filter { it.binding == Binding.PICK_UP_FLOOR_ITEM }
+                .forEach(ControlElement::reset)
+        }
+        // A cooldown is temporary. Only loss of the last target or the escape session ends a hold.
+        if ((next?.targetsExhausted == true && escapeContext?.targetsExhausted != true) ||
+            (escapeContext != null && next == null)) {
             elements.filterIsInstance<ButtonElement>().filter { it.isEscapeAttack() }.forEach(ControlElement::reset)
         }
         if ((next?.canEndFight != true && escapeContext?.canEndFight == true) ||
@@ -213,6 +222,8 @@ class InputControlsView @JvmOverloads constructor(
         escapeContext = next
         invalidate()
     }
+
+    internal fun escapeAttackReady() = escapeContext?.canAttack != false
 
     internal fun escapeEndFightLabel(): String =
         context.getString(if (escapeContext?.willSurrender == true) R.string.escape_surrender else R.string.escape_end_fight)
@@ -379,6 +390,9 @@ class InputControlsView @JvmOverloads constructor(
                     Binding.TOGGLE_CONTROLS -> toggleControlsHidden()
                     Binding.TOGGLE_KEYBOARD -> inputSink?.toggleKeyboard()
                     Binding.CONFIRM_PLACEMENT -> inputSink?.confirmPlacement()
+                    Binding.PICK_UP_FLOOR_ITEM -> if (inEscapeMode && escapeContext?.canPickUpFloorItem == true) {
+                        inputSink?.pickUpFloorItem()
+                    }
                     Binding.CYCLE_ESCAPE_TARGET -> inputSink?.cycleEscapeTarget()
                     Binding.END_ESCAPE_FIGHT -> {
                         resetAll()

@@ -107,3 +107,10 @@ Java_com_youfeng_pabox_gamepatch_GameTouchState_cycleEscapeTarget(JNIEnv *env, j
     GameTouchState *state = (*env)->GetDirectBufferAddress(env, buffer);
     __atomic_store_n(&state->pending_escape, (uint64_t)3 << 56, __ATOMIC_RELEASE);
 }
+
+JNIEXPORT void JNICALL
+Java_com_youfeng_pabox_gamepatch_GameTouchState_pickUpFloorItem(JNIEnv *env, jclass type, jobject buffer) {
+    (void)type;
+    GameTouchState *state = (*env)->GetDirectBufferAddress(env, buffer);
+    __atomic_store_n(&state->pending_escape, (uint64_t)4 << 56, __ATOMIC_RELEASE);
+}

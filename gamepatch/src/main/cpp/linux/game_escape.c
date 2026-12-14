@@ -42,8 +42,39 @@ static uint8_t control_flags;
 static uint32_t controls_checked_at;
 static _Bool selected_entity, selected_terminal, targets_exhausted;
 
+typedef struct { void *data; int capacity, count; } GameList;
+typedef unsigned char *(*Lookup)(void *);
+typedef _Bool (*CanMove)(void *, _Bool);
+typedef void (*Nearby)(void *, int, int, float, GameList *, int, _Bool);
+typedef void (*FreeList)(void *);
+typedef _Bool (*FloorPickup)(void *, const Position *);
+typedef _Bool (*KnownItem)(void *, const Position *, int *, int *);
+typedef void (*StashPositions)(void *, void *, GameList *);
+static Lookup active_member, prisoner, inventory;
+static CanMove can_move;
+static Nearby nearby;
+static FreeList release_list;
+static FloorPickup pickup;
+static KnownItem known_item;
+static StashPositions stash_positions;
+static int (*equipped_item)(const void *);
+static uint32_t floor_checked_at;
+static _Bool floor_available;
+enum { FLOOR_ITEM = 0xee, KNOWN_ITEMS = 0x38, STASH_OBJECT_LABEL = 11 };
+
+
 void initialize_escape(GameTouchState *shared, ScreenToWorld transform) {
     state = shared; to_world = transform;
+    active_member = (Lookup)dlsym(NULL, "_ZN10EscapeMode20GetActiveSquadMemberEv");
+    prisoner = (Lookup)dlsym(NULL, "_ZN11SquadMember11GetPrisonerEv");
+    inventory = (Lookup)dlsym(NULL, "_ZN10EscapeMode23GetSquadMemberInventoryEv");
+    can_move = (CanMove)dlsym(NULL, "_ZN11SquadMember15CanPrisonerMoveEb");
+    nearby = (Nearby)dlsym(NULL, "_ZN5World16GetNearbyObjectsEiifR8FastListI8ObjectIdEib");
+    release_list = (FreeList)dlsym(NULL, "_ZdaPv");
+    pickup = (FloorPickup)dlsym(NULL, "_ZN9Inventory14PickupOffFloorERK7Vector2");
+    known_item = (KnownItem)dlsym(NULL, "_ZN15KnownContraband23CanPickupItemAtPositionERK7Vector2RiS3_");
+    stash_positions = (StashPositions)dlsym(NULL, "_ZN15KnownContraband32FindAvailableContrabandPositionsEP11WorldObjectR8FastListI13WorldPositionE");
+    equipped_item = (int (*)(const void *))dlsym(NULL, "_ZN9Inventory15GetEquippedItemEv");
     find_target = (FindTarget)dlsym(NULL, "_ZN17AvatarControlMode10FindTargetERK7Vector2RP11WorldObjectS5_");
     get_object = (GetObject)dlsym(NULL, "_ZN5World9GetObjectERK8ObjectId");
     right_action = (RightAction)dlsym(NULL, "_ZN10EscapeMode10GetRMBModeEv");
@@ -66,6 +97,55 @@ static _Bool ready(unsigned char *world) {
         to_world && find_target && get_object && right_action && right_click && can_attack &&
         is_entity && is_dead && is_broken && ticks && input && *input && window && *window;
 }
+// Inventory::PickupOffFloor searches around the active prisoner, independently of the
+// attack cursor. Use the same object type, search radius and squared distance limit.
+static _Bool floor_item(unsigned char *world, _Bool take) {
+    if (!active_member || !prisoner || !inventory || !can_move || !pickup || !nearby || !release_list) return 0;
+    void *mode = world + ESCAPE_MODE;
+    void *member = active_member(mode);
+    if (!member) return 0;
+    unsigned char *actor = prisoner(member);
+    if (!actor) return 0;
+    const Position p = *(Position *)(actor + OBJECT_POSITION);
+    if (take) {
+        if (!can_move(member, 1)) return 0;
+        void *bag = inventory(mode);
+        return bag && pickup(bag, &p);
+    }
+    GameList items = {0};
+    nearby(world, (int)p.x, (int)p.y, 1.0f, &items, FLOOR_ITEM, 1);
+    _Bool found = 0;
+    for (int i = 0; i < items.count && !found; i++) {
+        const unsigned char *item = get_object(world, (uint64_t *)items.data + i);
+        if (!item) continue;
+        const Position at = *(const Position *)(item + OBJECT_POSITION);
+        const float x = p.x - at.x, y = p.y - at.y;
+        found = x * x + y * y < 2.0f;
+    }
+    if (items.data) release_list(items.data);
+    return found && can_move(member, 1);
+}
+
+// The same right-click mode retrieves an existing item before trying to stash one.
+// The displayed action is only a hint; the original game performs all inventory changes.
+static int interaction_label(unsigned char *world, int mode) {
+    if ((mode != 1 && mode != 4) || !aimed || !inventory || !known_item) return mode;
+    unsigned char *bag = inventory(world + ESCAPE_MODE);
+    if (!bag) return mode;
+    void *known = *(void **)(bag + KNOWN_ITEMS);
+    if (!known) return mode;
+    int type = 0, ammo = 0;
+    if (known_item(known, &selected_point, &type, &ammo)) return 2;
+    if (mode != 1 || selected_entity || selected_id == UINT64_MAX || !equipped_item || equipped_item(bag) <= 0 ||
+        !stash_positions || !release_list) return mode;
+    void *object = get_object(world, &selected_id);
+    if (!object) return mode;
+    GameList slots = {0};
+    stash_positions(known, object, &slots);
+    if (slots.data) release_list(slots.data);
+    return slots.count > 0 ? STASH_OBJECT_LABEL : mode;
+}
+
 static void reset_target(void) {
     pending_right_click = 0;
     candidate_count = 0; selected_index = -1;
@@ -248,6 +328,16 @@ void observe_escape_input(void *event, unsigned char *interface, unsigned char *
     }
     if (type == 0x401 && bytes[16] == 3 && aimed) pending_right_click = 1;
 }
+static int emit_motion(void *event, int x, int y) {
+    const float sx = *(float *)(*window + WINDOW_SCALE_X), sy = *(float *)(*window + WINDOW_SCALE_Y);
+    struct Motion { uint32_t type, timestamp, window, device, buttons; int32_t x, y, dx, dy; };
+    set_mouse(x, y);
+    *(struct Motion *)event = (struct Motion){ .type = 0x400,
+        .buttons = ((*input)[0x14a] ? 1u : 0) | ((*input)[0x14b] ? 2u : 0) | ((*input)[0x14c] ? 4u : 0),
+        .x = sx > 0 ? (int)(x / sx + 0.5f) : x,
+        .y = sy > 0 ? (int)(y / sy + 0.5f) : y };
+    return 1;
+}
 static int emit_button(void *event, _Bool down) {
     const float sx = *(float *)(*window + WINDOW_SCALE_X), sy = *(float *)(*window + WINDOW_SCALE_Y);
     struct MouseEvent { uint32_t type, timestamp, window, device; uint8_t button, down, clicks, pad; int32_t x, y; };
@@ -263,37 +353,62 @@ int poll_escape(void *event, unsigned char *interface, unsigned char *world) {
     if (click_phase == 3 && input && *input && window && *window) return emit_button(event, 0);
     if (!ready(world) || !interface) {
         reset_target();
+        click_phase = 0;
         if (state) {
             __atomic_store_n(&state->pending_escape, 0, __ATOMIC_RELAXED);
             __atomic_store_n(&state->escape_enabled, 0, __ATOMIC_RELAXED);
         }
         return 0;
     }
-    if (selected_world != world) { reset_target(); selected_world = world; controls_checked_at = 0; }
+    if (selected_world != world) {
+        reset_target();
+        selected_world = world;
+        controls_checked_at = floor_checked_at = 0;
+        floor_available = 0;
+        click_phase = 0;
+    }
+    if (click_phase == 1) {
+        if (is_game_menu_at(click_x, click_y)) return emit_button(event, 1);
+        click_phase = 0; // The dialog closed before the press. Do not click the world behind it.
+    }
     if (aimed && __atomic_load_n(&state->escape_enabled, __ATOMIC_RELAXED)) update_target(interface, world);
     if (pending_right_click && aimed && __atomic_load_n(&state->escape_enabled, __ATOMIC_RELAXED)) {
         pending_right_click = 0;
         // Preserve the held-right state for stealing/searching; consume only the click edge.
         (*input)[0x14f] = 0;
-        action = selected_action(interface, world, 1);
-        checked_at = ticks();
+        selected_action(interface, world, 1);
+        checked_at = floor_checked_at = 0;
     }
     if (click_phase) return 0;
     const uint64_t command = __atomic_exchange_n(&state->pending_escape, 0, __ATOMIC_ACQUIRE);
-    if ((command >> 56) == 3) {
+    if ((command >> 56) == 4) {
+        // Resolve the player again at execution time. Do not release or retarget a held attack.
+        if (floor_available) floor_item(world, 1);
+        floor_available = 0;
+        floor_checked_at = checked_at = 0;
+    } else if ((command >> 56) == 3) {
         if (__atomic_load_n(&state->escape_enabled, __ATOMIC_RELAXED)) cycle_target(world);
     } else if (command) {
         const int kind = command >> 56, radius = (command >> 32) & 65535;
         const int x = (command >> 16) & 65535, y = command & 65535;
         if (is_game_menu_at(x, y)) {
             reset_target(); click_x = x; click_y = y; click_button = kind == 2 ? 3 : 1;
-            return emit_button(event, 1);
+            // Give the toolbar a frame to update its hovered slot after leaving a locked target.
+            floor_checked_at = 0;
+            click_phase = 5;
+            return emit_motion(event, x, y);
         }
         aim_at(interface, world, x, y, radius);
-        if (kind == 2) {
-            click_x = x; click_y = y;
-            screen_point(interface, &click_x, &click_y);
-            click_button = 3; return emit_button(event, 1);
+        // A long press outside the inventory is still a selection, not an interaction.
+        // Prefer a nearby container over a person on the same spot.
+        if (kind == 2 && selected_entity) {
+            for (int i = 1; i < candidate_count; i++) {
+                const unsigned char *item = get_object(world, &candidates[i].id);
+                if (item && !is_entity(*(const int *)(item + 0x40))) {
+                    select_candidate(world, i);
+                    break;
+                }
+            }
         }
     }
     if (!__atomic_load_n(&state->escape_enabled, __ATOMIC_RELAXED)) { reset_target(); return 0; }
@@ -303,13 +418,8 @@ int poll_escape(void *event, unsigned char *interface, unsigned char *world) {
             const _Bool moved = motion_x != x || motion_y != y;
             set_mouse(x, y);
             if (needs_motion || moved) {
-                const float sx = *(float *)(*window + WINDOW_SCALE_X), sy = *(float *)(*window + WINDOW_SCALE_Y);
-                struct Motion { uint32_t type, timestamp, window, device, buttons; int32_t x, y, dx, dy; };
-                *(struct Motion *)event = (struct Motion){ .type = 0x400,
-                    .buttons = ((*input)[0x14a] ? 1u : 0) | ((*input)[0x14b] ? 2u : 0) | ((*input)[0x14c] ? 4u : 0),
-                    .x = sx > 0 ? (int)(x / sx + 0.5f) : x,
-                    .y = sy > 0 ? (int)(y / sy + 0.5f) : y };
-                needs_motion = 0; motion_x = x; motion_y = y; return 1;
+                needs_motion = 0; motion_x = x; motion_y = y;
+                return emit_motion(event, x, y);
             }
         }
     }
@@ -317,14 +427,22 @@ int poll_escape(void *event, unsigned char *interface, unsigned char *world) {
 }
 void finish_escape_frame(unsigned char *interface, unsigned char *world) {
     if (!state) return;
-    if (click_phase == 2) click_phase = 3;
+    if (click_phase == 5) click_phase = 1;
+    else if (click_phase == 2) click_phase = 3;
     else if (click_phase == 4) click_phase = 0;
     const _Bool supported = ready(world);
     __atomic_store_n(&state->escape_ready, supported, __ATOMIC_RELAXED);
     uint64_t feedback = 0;
-    if (!supported) controls_checked_at = 0;
+    if (!supported) {
+        controls_checked_at = floor_checked_at = 0;
+        floor_available = 0;
+    }
     if (supported && interface) {
         const uint32_t now = ticks();
+        if (!floor_checked_at || now - floor_checked_at >= 200) {
+            floor_available = floor_item(world, 0);
+            floor_checked_at = now;
+        }
         if (!controls_checked_at || now - controls_checked_at >= 100) {
             control_flags = (can_attack(world + ESCAPE_MODE) ? 8 : 0) |
                 (can_end_fight && can_end_fight(world + ESCAPE_MODE) ? 32 : 0) |
@@ -339,11 +457,12 @@ void finish_escape_frame(unsigned char *interface, unsigned char *world) {
             else { reset_target(); selected_world = world; }
         }
         if (enabled && (!checked_at || now - checked_at >= 100)) {
-            action = selected_action(interface, world, 0);
+            action = interaction_label(world, selected_action(interface, world, 0));
             checked_at = now;
         } else if (!enabled) action = 0;
         int x = 0, y = 0;
-        uint8_t flags = 1 | (targets_exhausted ? control_flags & (uint8_t)~8 : control_flags) |
+        uint16_t flags = 1 | (targets_exhausted ? (control_flags & ~8) | 128 : control_flags) |
+            (floor_available ? 256 : 0) |
             (enabled && aimed && candidate_count > 1 ? 16 : 0);
         if (enabled && aimed && screen_point(interface, &x, &y)) flags |= 4 | (selected_id != UINT64_MAX ? 2 : 0);
         feedback = ((uint64_t)flags << 40) | ((uint64_t)(uint8_t)action << 32) |

@@ -29,6 +29,7 @@
     </string-array>
     <string name="escape_attack">Attack</string>
     <string name="escape_interact">Interact</string>
+    <string name="escape_floor_pickup">Floor</string>
     <string name="escape_pick_up">Pick up</string>
     <string name="escape_recruit">Recruit</string>
     <string name="escape_stash">Stash</string>

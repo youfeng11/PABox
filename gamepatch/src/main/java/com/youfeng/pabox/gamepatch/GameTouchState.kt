@@ -23,6 +23,7 @@ class GameTouchState private constructor(private val buffer: ByteBuffer) {
     fun queueEscapeTarget(x: Int, y: Int, radius: Int, context: Boolean) =
         queueEscapeTarget(buffer, x, y, radius, context)
     fun clearEscapeTarget() = clearEscapeTarget(buffer)
+    fun pickUpFloorItem() = pickUpFloorItem(buffer)
     fun cycleEscapeTarget() = cycleEscapeTarget(buffer)
 
     val supportsZoom: Boolean get() = buffer.get(1) == 1.toByte()
@@ -78,6 +79,8 @@ class GameTouchState private constructor(private val buffer: ByteBuffer) {
         private external fun readEscapeFeedback(buffer: ByteBuffer): Long
         @JvmStatic
         private external fun clearEscapeTarget(buffer: ByteBuffer)
+        @JvmStatic
+        private external fun pickUpFloorItem(buffer: ByteBuffer)
         @JvmStatic
         private external fun cycleEscapeTarget(buffer: ByteBuffer)
 

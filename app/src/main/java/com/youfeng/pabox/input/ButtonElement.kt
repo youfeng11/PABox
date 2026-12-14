@@ -5,6 +5,8 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.view.MotionEvent
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import com.youfeng.pabox.R
 import kotlin.math.abs
@@ -46,8 +48,12 @@ class ButtonElement(view: InputControlsView, description: ControlElementDescript
     private val repeatPress = object : Runnable {
         override fun run() {
             if (pointerId < 0 || !repeating) return
+            if (view.inEscapeMode && isEscapeAttack() && !view.escapeAttackReady()) {
+                repeats.postDelayed(this, 50)
+                return
+            }
             view.tapCursor(binding)
-            view.postDelayed(this, 180)
+            repeats.postDelayed(this, 180)
         }
     }
     private var toggledOn = false
@@ -140,7 +146,7 @@ class ButtonElement(view: InputControlsView, description: ControlElementDescript
 
     /** Release a stale hold and keep an intentional toggle latch across gestures. */
     override fun clearStalePointer() {
-        view.removeCallbacks(repeatPress)
+        repeats.removeCallbacks(repeatPress)
         if (pointerId >= 0 && !isToggle && !repeating) view.inject(binding, false)
         pointerId = -1
         holdEventTime = -1L
@@ -234,6 +240,7 @@ class ButtonElement(view: InputControlsView, description: ControlElementDescript
 
     private fun displayLabel(): String = when (label) {
         "@escape_attack" -> view.context.getString(R.string.escape_attack)
+        "@escape_floor" -> view.context.getString(R.string.escape_floor_pickup)
         "@escape_interact" -> view.escapeInteractionLabel()
         "@escape_cycle_target" -> view.context.getString(R.string.escape_cycle_target)
         "@escape_end_fight" -> view.context.getString(R.string.escape_hold_action, view.escapeEndFightLabel())
@@ -243,6 +250,7 @@ class ButtonElement(view: InputControlsView, description: ControlElementDescript
     override fun editorLabel(): String = "Button: " + displayLabel().ifEmpty { binding.label }
 
     companion object {
+        private val repeats = Handler(Looper.getMainLooper())
         private const val WHITE = 0x00FFFFFF
         private const val HOLD_CONFIRM_MILLIS = 500L
         private val checkMark = Path().apply {

@@ -135,7 +135,7 @@ class EscapeTouchControlsTest {
         instrumentation.runOnMainSync {
             assertTrue("Holding attack should repeat", taps >= 2)
             assertTrue("Attack must not release movement", Binding.KEY_D in held)
-            overlay.setEscapeFeedback(1L shl 40)
+            overlay.setEscapeFeedback(129L shl 40)
             afterExhaustion = taps
         }
         SystemClock.sleep(220)
@@ -202,7 +202,7 @@ class EscapeTouchControlsTest {
         event(MotionEvent.ACTION_DOWN, 500f, 1000)
         event(MotionEvent.ACTION_UP, 500f, 1600)
         assertEquals(2, selections)
-        assertEquals(0, contextSelections)
+        assertEquals(1, contextSelections)
         assertEquals(0, mousePresses)
         // IsIntro disables the guest's escape_ready flag, leaving Skip as an ordinary click.
         targetAvailable = false
@@ -210,6 +210,43 @@ class EscapeTouchControlsTest {
         event(MotionEvent.ACTION_UP, 900f, 1100)
         assertEquals(1, mousePresses)
         assertEquals(2, selections)
+    }
+
+    @Test
+    fun cooldownPausesTheHeldAttackWithoutHidingOrReleasingIt() {
+        lateinit var overlay: InputControlsView
+        lateinit var attack: ButtonElement
+        var taps = 0
+        instrumentation.runOnMainSync {
+            overlay = InputControlsView(instrumentation.targetContext, 1f).apply {
+                layout(0, 0, 2400, 1080)
+                setAvatarMode(AVATAR_ESCAPE)
+                setInputSink(object : InputControlsView.InputSink {
+                    override fun move(x: Int, y: Int) = Unit
+                    override fun binding(binding: Binding, pressed: Boolean, x: Int, y: Int) = Unit
+                    override fun tap(binding: Binding, x: Int, y: Int) { taps++ }
+                    override fun toggleKeyboard() = Unit
+                    override fun confirmPlacement() = Unit
+                })
+                setEscapeFeedback(15L shl 40)
+            }
+            attack = overlay.elements.filterIsInstance<ButtonElement>().single { it.binding == Binding.MOUSE_LEFT }
+            val down = MotionEvent.obtain(10, 10, MotionEvent.ACTION_DOWN, attack.centerX(), attack.centerY(), 0)
+            try { assertTrue(overlay.onTouchEvent(down)) } finally { down.recycle() }
+            assertEquals(1, taps)
+            overlay.setEscapeFeedback(7L shl 40)
+            assertTrue(overlay.isControlAt(attack.centerX(), attack.centerY()))
+        }
+        SystemClock.sleep(250)
+        instrumentation.runOnMainSync {
+            assertEquals(1, taps)
+            overlay.setEscapeFeedback(15L shl 40)
+        }
+        SystemClock.sleep(200)
+        instrumentation.runOnMainSync {
+            overlay.resetAll()
+            assertTrue("Attack resumes while finger stays down", taps > 1)
+        }
     }
 
     @Test
@@ -222,7 +259,26 @@ class EscapeTouchControlsTest {
         overlay.setEscapeFeedback((13L shl 40) or (3L shl 32) or (1300L shl 16) or 600)
         assertEquals(instrumentation.targetContext.getString(R.string.escape_recruit), interact.text)
         assertTrue(overlay.isControlAt(interact.centerX(), interact.centerY()))
+        val floor = overlay.elements.filterIsInstance<ButtonElement>().single { it.binding == Binding.PICK_UP_FLOOR_ITEM }
+        overlay.setEscapeFeedback((265L shl 40) or (11L shl 32))
+        assertEquals(instrumentation.targetContext.getString(R.string.escape_stash), interact.text)
+        assertTrue(overlay.isControlAt(floor.centerX(), floor.centerY()))
+        var pickups = 0
+        overlay.setInputSink(object : InputControlsView.InputSink {
+            override fun move(x: Int, y: Int) = Unit
+            override fun binding(binding: Binding, pressed: Boolean, x: Int, y: Int) = fail("Unexpected pointer event")
+            override fun tap(binding: Binding, x: Int, y: Int) = fail("Unexpected attack")
+            override fun toggleKeyboard() = Unit
+            override fun confirmPlacement() = Unit
+            override fun pickUpFloorItem() { pickups++ }
+        })
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val e = MotionEvent.obtain(10, 10, action, floor.centerX(), floor.centerY(), 0)
+            try { overlay.onTouchEvent(e) } finally { e.recycle() }
+        }
+        assertEquals(1, pickups)
         overlay.setEscapeFeedback(9L shl 40)
+        assertFalse(overlay.isControlAt(floor.centerX(), floor.centerY()))
         assertFalse(overlay.isControlAt(interact.centerX(), interact.centerY()))
         overlay.setEscapeFeedback(0L)
         assertTrue(overlay.isControlAt(interact.centerX(), interact.centerY()))

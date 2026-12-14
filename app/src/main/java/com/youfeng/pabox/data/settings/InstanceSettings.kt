@@ -104,7 +104,7 @@ class InstanceSettings(instanceName: String) {
 
     internal fun setEscapeControlsJson(json: String) {
         preferences.edit().putString(prefix + "escape_controls", json)
-            .putInt(prefix + "escape_controls_version", 3).apply()
+            .putInt(prefix + "escape_controls_version", 4).apply()
     }
 
     fun setControlsJson(json: String) {

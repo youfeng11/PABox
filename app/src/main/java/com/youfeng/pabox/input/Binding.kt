@@ -19,6 +19,7 @@ enum class Binding(
     // colonist, name a save). Handled by the controls overlay.
     TOGGLE_KEYBOARD(Kind.SPECIAL, 0, 0, null, "Show/hide keyboard"),
     CONFIRM_PLACEMENT(Kind.SPECIAL, 0, 0, null, "Place"),
+    PICK_UP_FLOOR_ITEM(Kind.SPECIAL, 0, 0, null, "Pick up from floor"),
     CYCLE_ESCAPE_TARGET(Kind.SPECIAL, 0, 0, null, "Next target"),
     END_ESCAPE_FIGHT(Kind.SPECIAL, 0, 0, null, "Surrender / end fight"),
 

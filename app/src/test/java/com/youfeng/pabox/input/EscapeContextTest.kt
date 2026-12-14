@@ -5,6 +5,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class EscapeContextTest {
+    @Test fun cooldownAndExhaustionAreIndependentOfFloorItems() {
+        val stored = EscapeContext.decode((263L shl 40) or (11L shl 32))!!
+        assertTrue(stored.canPickUpFloorItem)
+        assertFalse(stored.canAttack)
+        assertFalse(stored.targetsExhausted)
+        assertEquals(R.string.escape_stash, stored.actionLabel)
+        assertTrue(EscapeContext.decode(129L shl 40)!!.targetsExhausted)
+        assertFalse(EscapeContext.decode(9L shl 40)!!.canPickUpFloorItem)
+    }
     @Test fun ignoresSnapshotsWithoutGuestReadiness() {
         assertNull(EscapeContext.decode(0))
         assertNull(EscapeContext.decode((3L shl 32) or (200L shl 16) or 300))

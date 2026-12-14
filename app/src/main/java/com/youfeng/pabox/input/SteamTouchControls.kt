@@ -121,7 +121,7 @@ class SteamTouchControls(private val view: View, private val actions: Actions) {
                 } else if (gesture == Gesture.PENDING && stroke != null) {
                     actions.tap(stroke, x, y)
                 } else if (gesture == Gesture.PENDING) {
-                    val context = held && !actions.canSelectTargets()
+                    val context = held
                     if (actions.selectTarget(if (held) downX else x, if (held) downY else y, context)) {
                         if (context) actions.confirmRightClick()
                         view.performClick()
