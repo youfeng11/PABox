@@ -1,5 +1,7 @@
 package com.youfeng.pabox.steam
 
+import com.youfeng.pabox.diagnostics.SessionLogs
+import java.io.File
 import java.io.IOException
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.FileVisitResult
@@ -36,7 +38,7 @@ internal object SessionCache {
     }
 
     // Called only after the previous session (including prelaunch) has been released.
-    fun reap(cache: Path) {
+    fun reap(cache: Path, history: File? = null) {
         try {
             Files.newDirectoryStream(cache, "pa*").use { entries ->
                 for (path in entries) {
@@ -45,7 +47,7 @@ internal object SessionCache {
                     val legacy = Files.isRegularFile(path.resolve("start.sh"), NOFOLLOW_LINKS) &&
                         Files.isDirectory(path.resolve(".X11-unix"), NOFOLLOW_LINKS) &&
                         Files.isDirectory(path.resolve("framebuffer"), NOFOLLOW_LINKS)
-                    if (owned || legacy) release(path)
+                    if (owned || legacy) release(path, history)
                 }
             }
         } catch (_: IOException) {
@@ -53,8 +55,9 @@ internal object SessionCache {
         }
     }
 
-    fun release(path: Path) {
+    fun release(path: Path, history: File? = null) {
         if (!name.matches(path.fileName.toString()) || !Files.isDirectory(path, NOFOLLOW_LINKS)) return
+        if (history != null) SessionLogs.preserve(path.toFile(), history)
         try {
             Files.walkFileTree(path, object : SimpleFileVisitor<Path>() {
                 override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {

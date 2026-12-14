@@ -153,6 +153,7 @@ internal class SteamDesktopHost(
     @Volatile private var samplingFps = false
     private val gameFrames = AtomicInteger()
     private var lastFpsSample = 0L
+    private var lastFpsLog = 0L
     private val refreshFps = Runnable(::sampleFps)
     private val refreshEscapeFeedback = object : Runnable {
         override fun run() {
@@ -525,6 +526,11 @@ internal class SteamDesktopHost(
         val fps = Math.round(gameFrames.getAndSet(0) * 1000f / (now - lastFpsSample))
         lastFpsSample = now
         model.setFps(fps)
+        // Reuse the visible FPS counter. No additional sampling when it is off.
+        if (now - lastFpsLog >= 10_000L) {
+            Log.i(TAG, "FPS=$fps limit=" + frameRateLimit.fps)
+            lastFpsLog = now
+        }
         controlOverlay.postDelayed(refreshFps, FPS_SAMPLE_MILLIS)
     }
 
@@ -691,7 +697,7 @@ internal class SteamDesktopHost(
                         val offline = command.account == SteamAccountState.OFFLINE
                         val display = settings.state.value
                         val installed = session.prepareGameRequest(
-                            screenWidth, screenHeight, command.account, display.preferMobileGL, display.mobileGLBackend,
+                            screenWidth, screenHeight, command.account, display,
                         )
                         // Login can finish after Play was tapped. Never infer consent from that earlier tap.
                         if (!installed && (offline || !installConsent.get())) {

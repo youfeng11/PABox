@@ -7,7 +7,8 @@ import android.system.Os
 import android.system.OsConstants
 import android.util.AtomicFile
 import android.util.Log
-import com.youfeng.pabox.data.settings.MobileGLBackend
+import com.youfeng.pabox.data.settings.GameSettings
+import com.youfeng.pabox.diagnostics.SessionLogs
 import com.youfeng.pabox.game.GameLanguage
 import com.youfeng.pabox.gamepatch.GamePatches
 import com.youfeng.pabox.gamepatch.GameTouchState
@@ -103,6 +104,7 @@ class SteamDesktopSession private constructor(
         }
         if (isCancelled()) return
         val overlays = archives + patches?.overlays.orEmpty()
+        recordRuntime("touchPatch=${patches?.touchState != null} overlays=${overlays.size}")
         if (overlays.isNotEmpty()) {
             val bindings = overlays.map { (name, overlay) ->
                 "${overlay.toFile().canonicalPath}:${gameDirectory.resolve(name)}"
@@ -138,6 +140,7 @@ class SteamDesktopSession private constructor(
     @Throws(IOException::class, InterruptedException::class)
     internal fun start(config: SteamDesktopConfig, worker: String, starting: Runnable): Process {
         val (width, height, gameUiScale, steamUiScale, deviceLocale) = config
+        recordRuntime("desktop=${width}x$height scale=$steamUiScale mode=$mode steam=$usesSteam")
         val script = directory.resolve("start.sh")
         context.assets.open("steam-desktop.sh").use { Files.copy(it, script, REPLACE_EXISTING) }
         if (usesSteam) {
@@ -250,8 +253,7 @@ class SteamDesktopSession private constructor(
 
     /** Prepare the existing session for a Play request from the launcher. */
     internal fun prepareGameRequest(
-        width: Int, height: Int, account: SteamAccountState, preferMobileGL: Boolean,
-        mobileGLBackend: MobileGLBackend,
+        width: Int, height: Int, account: SteamAccountState, settings: GameSettings,
     ): Boolean {
         require(account.hasAcceptedAccount || account == SteamAccountState.SIGNED_OUT)
         // A reused session may have prepared a different account or a local game earlier.
@@ -259,7 +261,13 @@ class SteamDesktopSession private constructor(
         launchGrant = if (steamLaunch) directory.resolve("license-check-granted").toFile()
             .takeIf { it.isFile }?.readText()?.trim().orEmpty() else ""
         // A prelaunched Steam session must pick up the current selection on every play request.
-        val engine = GameOutput.engine(preferMobileGL, mobileGLBackend)
+        if (Files.isRegularFile(directory.resolve("game.log"))) {
+            SessionLogs.preserve(directory.toFile(), context.noBackupFilesDir.resolve("reports"))
+        }
+        val engine = GameOutput.engine(settings.preferMobileGL, settings.mobileGLBackend)
+        recordRuntime("game=${width}x$height engine=$engine fpsLimit=${settings.frameRate.fps} " +
+            "quality=${settings.quality} touch=${settings.touchAdaptation} fullscreen=${settings.fullscreen} " +
+            "steam=$steamLaunch")
         Files.write(directory.resolve("engine"), engine.toByteArray(Charsets.US_ASCII))
         Files.deleteIfExists(directory.resolve("game-ready"))
         Files.deleteIfExists(directory.resolve("game-bindings"))
@@ -393,10 +401,18 @@ class SteamDesktopSession private constructor(
         }
     }
 
+    private fun recordRuntime(message: String) {
+        try {
+            directory.resolve("runtime.log").toFile().appendText("$message\n")
+        } catch (failure: IOException) {
+            Log.w(TAG, "Cannot record runtime configuration", failure)
+        }
+    }
+
     fun awaitShutdown() {
         val launched = synchronized(this) { process }
-        launched?.waitFor()
-        SessionCache.release(directory)
+        launched?.waitFor()?.let { recordRuntime("exitCode=$it") }
+        SessionCache.release(directory, context.noBackupFilesDir.resolve("reports"))
     }
 
     @Throws(IOException::class)
@@ -435,7 +451,7 @@ class SteamDesktopSession private constructor(
             val app = context.applicationContext
             val appData = app.dataDir.canonicalFile.toPath()
             val cache = app.cacheDir.canonicalFile.toPath()
-            SessionCache.reap(cache)
+            SessionCache.reap(cache, app.noBackupFilesDir.resolve("reports"))
             val root = SteamRuntimeProvisioner.prepare(app, cancelled, runtimeProgress, usesSteam)
                 .toFile().canonicalFile.toPath()
             if (cancelled.asBoolean) throw InterruptedException("Steam preparation was cancelled")
