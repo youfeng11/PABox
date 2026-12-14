@@ -1,0 +1,21 @@
+<resources>
+    <string name="report_group">Diagnostics</string>
+    <string name="report_title">Upload logs</string>
+    <string name="report_summary">Help the developer troubleshoot issues</string>
+    <string name="report_preparing">Preparing…</string>
+    <string name="report_empty">No logs available.</string>
+    <string name="report_confirm">Device details and recent logs will be uploaded and deleted after 7 days.</string>
+    <string name="report_preview">View logs</string>
+    <string name="report_hide">Hide logs</string>
+    <string name="report_uploading">Uploading…</string>
+    <string name="report_daily_limit">Daily upload limit reached. Try again tomorrow.</string>
+    <string name="report_minute_limit">Too many uploads. Try again later.</string>
+    <string name="report_failed">Upload failed. Try again later.</string>
+    <string name="report_success">Uploaded. Report ID: %1$s</string>
+    <string name="report_copy">Copy ID</string>
+    <string name="report_send">Upload</string>
+    <string name="report_crash">PABox closed unexpectedly</string>
+    <string name="report_game_failure">Game error</string>
+    <string name="report_runtime_failure">Runtime error</string>
+    <string name="report_offer">Upload logs to help diagnose the problem? Device details and recent logs are deleted after 7 days.</string>
+</resources>

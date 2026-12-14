@@ -67,6 +67,7 @@ import com.youfeng.pabox.steam.SteamSessionRepository
 import com.youfeng.pabox.steam.SteamX11Display
 import com.youfeng.pabox.steam.X11FrameCapture
 import com.youfeng.pabox.steam.X11GpuPresenter
+import com.youfeng.pabox.diagnostics.DiagnosticAlerts
 import com.youfeng.pabox.steam.account.SteamAccountState
 import com.youfeng.pabox.steam.install.SteamGameInstallation
 import com.youfeng.pabox.steam.install.SteamCloudSync
@@ -591,7 +592,11 @@ internal class SteamDesktopHost(
                 runOnUiThread {
                     runtimeFailed = true
                     showDesktop(false, false, "")
-                    model.failed(clientDownload = failure is SteamRuntimeProvisioner.ClientDownloadFailure)
+                    val download = failure is SteamRuntimeProvisioner.ClientDownloadFailure
+                    model.failed(clientDownload = download)
+                    if (!download && DiagnosticAlerts.seriousFailure(failure)) {
+                        DiagnosticAlerts.show(DiagnosticAlerts.Reason.RUNTIME)
+                    }
                 }
             }
         } finally {
@@ -784,6 +789,9 @@ internal class SteamDesktopHost(
                             }
                         }
                     }
+                }
+                if (DiagnosticAlerts.terminalGameFailure(phase, lastPhase, model.requests.awaitingLaunch)) {
+                    runOnUiThread { DiagnosticAlerts.show(DiagnosticAlerts.Reason.GAME) }
                 }
                 if (phase == "game") installConsent.set(false)
                 if (phase != lastPhase && (phase == "account-required" || phase == "game-failed" ||

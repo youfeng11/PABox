@@ -192,7 +192,7 @@ class SteamDesktopSession private constructor(
             close()
             throw failure
         }
-        account?.observe(launched)
+        account?.observe(launched) { SteamPrelaunch.onUnexpectedExit(this) }
         synchronized(this) {
             process = launched
             if (stopped || cancelled.asBoolean) {

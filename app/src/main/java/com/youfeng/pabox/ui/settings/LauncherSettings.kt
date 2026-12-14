@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.youfeng.pabox.data.settings.MobileGLBackend
 import com.youfeng.pabox.R
+import com.youfeng.pabox.diagnostics.DiagnosticAlerts
 import com.youfeng.pabox.ui.common.EdgeToEdgePage
 import com.youfeng.pabox.data.settings.FrameRateLimit
 import com.youfeng.pabox.data.settings.GameSettings
@@ -112,6 +113,12 @@ internal fun LauncherSettingsScreen(
                 ) {
                     onChange(SettingChange.TouchAdaptation(it))
                 }
+            }
+            SettingsGroup(stringResource(R.string.report_group)) {
+                DisplaySetting(
+                    stringResource(R.string.report_title),
+                    stringResource(R.string.report_summary),
+                ) { DiagnosticAlerts.show(DiagnosticAlerts.Reason.MANUAL) }
             }
         }
     }

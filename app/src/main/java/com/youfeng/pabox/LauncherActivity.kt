@@ -33,6 +33,8 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.youfeng.pabox.data.settings.FrameRateLimit
+import com.youfeng.pabox.diagnostics.DiagnosticAlerts
+import com.youfeng.pabox.ui.settings.LogUploadDialog
 import com.youfeng.pabox.ui.common.PABoxTheme
 import com.youfeng.pabox.ui.common.SteamWindowInsets
 import com.youfeng.pabox.ui.controls.ControlsEditorViewModel
@@ -81,6 +83,7 @@ class LauncherActivity : AppCompatActivity() {
             PABoxTheme {
                 val ui by launcher.state.collectAsStateWithLifecycle()
                 val preferences by settings.state.collectAsStateWithLifecycle()
+                val diagnostic by DiagnosticAlerts.current.collectAsStateWithLifecycle()
                 LaunchedEffect(ui.desktop) { showDestination(ui.desktop) }
                 LaunchedEffect(ui.desktop != null) {
                     SteamWindowInsets.update(window, ui.desktop != null)
@@ -95,6 +98,9 @@ class LauncherActivity : AppCompatActivity() {
                     ) {
                         if (maxWidth >= maxHeight || isInMultiWindowMode) host?.Content()
                     }
+                }
+                if (!ui.closing) diagnostic?.let { reason ->
+                    LogUploadDialog(reason) { DiagnosticAlerts.dismiss(reason) }
                 }
             }
         }

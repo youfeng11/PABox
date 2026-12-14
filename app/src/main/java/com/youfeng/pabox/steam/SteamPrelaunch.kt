@@ -2,6 +2,7 @@ package com.youfeng.pabox.steam
 
 import android.content.Context
 import android.util.Log
+import com.youfeng.pabox.diagnostics.DiagnosticAlerts
 import com.youfeng.pabox.steam.runtime.SteamRuntimeProvisioner
 import java.io.IOException
 import java.util.concurrent.locks.ReentrantLock
@@ -54,7 +55,13 @@ internal object SteamPrelaunch {
                     if (launcherStopped && !attempt.cancelled) session.prepareForShutdown()
                     Log.i(TAG, "Steam prelaunch started at ${config.screenWidth}x${config.screenHeight}")
                 } catch (failure: IOException) {
-                    if (!attempt.cancelled) Log.w(TAG, "Steam prelaunch failed", failure)
+                    if (!attempt.cancelled) {
+                        Log.w(TAG, "Steam prelaunch failed", failure)
+                        if (failure !is SteamRuntimeProvisioner.ClientDownloadFailure &&
+                            DiagnosticAlerts.seriousFailure(failure)) {
+                            DiagnosticAlerts.show(DiagnosticAlerts.Reason.RUNTIME)
+                        }
+                    }
                     attempt.cancel()
                     drainCancelled()
                 } catch (_: InterruptedException) {
@@ -63,6 +70,15 @@ internal object SteamPrelaunch {
                 }
             }
         }, "steam-prelaunch").start()
+    }
+
+    // After handoff the desktop host handles the failure instead.
+    @Synchronized
+    fun onUnexpectedExit(session: SteamDesktopSession) {
+        val attempt = pending ?: return
+        if (!attempt.cancelled && attempt.session === session) {
+            DiagnosticAlerts.show(DiagnosticAlerts.Reason.RUNTIME)
+        }
     }
 
     @Synchronized

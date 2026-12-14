@@ -45,7 +45,7 @@ internal object SteamAccountSession {
         private var observedRetry = retries.get()
         fun failed() { publish(SteamAccountState.FAILED) }
 
-        fun observe(process: Process) {
+        fun observe(process: Process, onUnexpectedExit: () -> Unit = {}) {
             Thread({
                 try {
                     while (generation.get() == id && process.isAlive) {
@@ -60,7 +60,9 @@ internal object SteamAccountSession {
                     }
                     if (!process.isAlive) {
                         runCatching { Files.deleteIfExists(directory.resolve("license-check-granted")) }
-                        publish(if (process.exitValue() == 0) SteamAccountState.STOPPED else SteamAccountState.FAILED)
+                        val failed = process.exitValue() != 0
+                        publish(if (failed) SteamAccountState.FAILED else SteamAccountState.STOPPED)
+                        if (failed && !closing() && generation.get() == id) onUnexpectedExit()
                     }
                 } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
             }, "steam-account").apply { isDaemon = true }.start()

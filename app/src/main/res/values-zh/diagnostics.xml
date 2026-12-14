@@ -1,0 +1,21 @@
+<resources>
+    <string name="report_group">诊断与反馈</string>
+    <string name="report_title">上传日志</string>
+    <string name="report_summary">帮助开发者排查问题</string>
+    <string name="report_preparing">正在准备…</string>
+    <string name="report_empty">暂无日志。</string>
+    <string name="report_confirm">将上传设备信息和近期运行日志，7 天后自动删除。</string>
+    <string name="report_preview">查看日志</string>
+    <string name="report_hide">收起日志</string>
+    <string name="report_uploading">正在上传…</string>
+    <string name="report_daily_limit">今日上传次数已用完，请明天再试。</string>
+    <string name="report_minute_limit">操作频繁，请稍后再试。</string>
+    <string name="report_failed">上传失败，请稍后重试。</string>
+    <string name="report_success">上传成功，反馈编号为 %1$s</string>
+    <string name="report_copy">复制编号</string>
+    <string name="report_send">上传</string>
+    <string name="report_crash">上次运行异常退出</string>
+    <string name="report_game_failure">游戏运行异常</string>
+    <string name="report_runtime_failure">运行环境异常</string>
+    <string name="report_offer">上传日志帮助排查问题？日志包含设备信息和近期运行记录，7 天后自动删除。</string>
+</resources>
