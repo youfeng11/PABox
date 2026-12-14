@@ -535,7 +535,7 @@ int poll_placement(void *event, unsigned char *interface, unsigned char *world, 
     const BuildTool tool = build_tool();
     const uint64_t command = __atomic_exchange_n(&touch_state->pending_placement, 0, __ATOMIC_ACQUIRE);
     const unsigned action = command >> 32;
-    // A queued second tap on the checkmark must not hire or order twice.
+    // A completed build order must not be repeated at the same anchor.
     if (action == PABOX_PLACE_CONFIRM && submitted) return 0;
     if ((action == PABOX_SELECT_UNITS || action == PABOX_CANCEL_JOBS || action == PABOX_CLEAR_UNITS) &&
         interface && world && select_mode && clear_selection) {
@@ -671,9 +671,9 @@ void finish_placement_frame(unsigned char *interface, unsigned char *world, cons
                 clear_preview();
                 map_tool = 0;
             } else {
-                // Keep the world-space anchor and the action row until the user retargets.
+                // Staff can share a tile. Re-arm only after the full press/release cycle.
                 drag_live = 0;
-                submitted = 1;
+                submitted = selected.mode != MODE_STAFF;
             }
         }
         click = (Click){0};
