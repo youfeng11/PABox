@@ -55,17 +55,12 @@ internal class ControlLayoutRepository(private val assets: AssetManager, instanc
         val saved = (instance?.getControlsJson() ?: launcher?.getControlsJson())?.let(::parse)
         if (saved == null) return defaultLayout
 
-        addDefaultIcons(saved)
         val version = instance?.getControlsLayoutVersion() ?: launcher?.getControlsLayoutVersion() ?: 1
         return if (version >= LauncherPreferences.CONTROLS_LAYOUT_VERSION) {
-            saved
-        } else if (GSON.toJson(saved) == GSON.toJson(classicLayout)) {
-            defaultLayout
+            withoutBuildButtons(saved)
         } else {
-            val place = Binding.CONFIRM_PLACEMENT.name
-            val defaultPlacement = defaultLayout.find { it?.bindings?.firstOrNull() == place }
-            val needsPlacement = saved.none { it?.bindings?.firstOrNull() == place }
-            if (needsPlacement && defaultPlacement != null) saved + defaultPlacement else saved
+            addDefaultIcons(saved)
+            migrateLegacyTouchLayout(saved, classicLayout, defaultLayout)
         }
     }
 
@@ -122,6 +117,30 @@ internal class ControlLayoutRepository(private val assets: AssetManager, instanc
     }
 
     companion object {
+        // Older touch layouts stored the preview actions as editable buttons.
+        // A user-defined R key has no stock rotation icon and remains a shortcut.
+        internal fun withoutBuildButtons(layout: List<ControlElementDescription?>) = layout.filterNotNull().filterNot {
+            it.type == "BUTTON" && when (it.bindings?.firstOrNull()) {
+                "CONFIRM_PLACEMENT" -> true
+                Binding.KEY_R.name -> it.icon == "rotate_right"
+                else -> false
+            }
+        }
+
+        // Remove only unchanged stock controls from the old shared layout. The
+        // classic copy and any extra, renamed, moved or remapped controls survive.
+        internal fun migrateLegacyTouchLayout(
+            saved: List<ControlElementDescription?>,
+            classic: List<ControlElementDescription?>,
+            touch: List<ControlElementDescription?>,
+        ): List<ControlElementDescription?> {
+            val replacements = touch.filterNotNull().associateBy { it.type to it.bindings?.firstOrNull() }
+            val stock = classic.filterNotNull().mapTo(mutableSetOf()) { GSON.toJson(it) }
+            return withoutBuildButtons(saved).mapNotNull {
+                if (GSON.toJson(it) in stock) replacements[it.type to it.bindings?.firstOrNull()] else it
+            }
+        }
+
         private const val DEFAULT_ASSET = "default_controls.json"
         private const val ESCAPE_ASSET = "escape_controls.json"
         private const val CLASSIC_ASSET = "classic_controls.json"

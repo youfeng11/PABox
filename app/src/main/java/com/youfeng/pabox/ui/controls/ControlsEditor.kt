@@ -388,7 +388,7 @@ private fun EditControlPanel(
                 HorizontalDivider(color = colors.outlineVariant)
                 when (element) {
                     is ButtonElement -> {
-                        BindingPicker(stringResource(R.string.editor_action), element.binding) { element.binding = it }
+                        BindingPicker(element, stringResource(R.string.editor_action), element.binding) { element.binding = it }
                         var label by remember { mutableStateOf(element.text.orEmpty()) }
                         OutlinedTextField(
                             label, { label = it; element.text = it; invalidate() }, Modifier.fillMaxWidth(),
@@ -407,7 +407,7 @@ private fun EditControlPanel(
                     is WasdStickElement -> {
                         val names = listOf(R.string.editor_up, R.string.editor_right, R.string.editor_down, R.string.editor_left)
                         names.forEachIndexed { index, name ->
-                            BindingPicker(stringResource(name), element.getDir(index)) { element.setDir(index, it) }
+                            BindingPicker(element, stringResource(name), element.getDir(index)) { element.setDir(index, it) }
                         }
                     }
                 }
@@ -460,25 +460,25 @@ private fun EditorSwitch(label: String, initial: Boolean, onChange: (Boolean) ->
 }
 
 @Composable
-private fun BindingPicker(label: String, initial: Binding, onChange: (Binding) -> Unit) {
-    var binding by remember { mutableStateOf(initial) }
+private fun BindingPicker(
+    element: ControlElement, label: String, initial: Binding, onChange: (Binding) -> Unit,
+) {
+    var binding by remember(element, initial) { mutableStateOf(initial) }
     var expanded by rememberSaveable { mutableStateOf(false) }
-    val placementLabel = stringResource(R.string.steam_place_object)
-    fun bindingLabel(value: Binding) = if (value == Binding.CONFIRM_PLACEMENT) placementLabel else value.label
     Column {
         Text(label, style = MaterialTheme.typography.labelLarge)
-        OutlinedButton({ expanded = true }, Modifier.fillMaxWidth().touchTarget()) { Text(bindingLabel(binding)) }
+        OutlinedButton({ expanded = true }, Modifier.fillMaxWidth().touchTarget()) { Text(binding.label) }
     }
     if (expanded) {
-        val bindings = Binding.entries
+        val bindings = element.availableBindings()
         OptionDialog(
-            label, bindings.map(::bindingLabel), { expanded = false },
+            label, bindings.map { it.label }, { expanded = false },
             onSelect = {
                 binding = bindings[it]
                 onChange(binding)
                 expanded = false
             },
-            selected = binding.ordinal,
+            selected = bindings.indexOf(binding),
         )
     }
 }

@@ -347,7 +347,7 @@ internal class SteamDesktopHost(
     private fun reloadControlLayout() {
         if (closed || activity.isDestroyed) return
         controlOverlay.loadFromPrefsOrDefault()
-        if (!controlOverlay.hasPlacementButton()) requestPlacement(HIDE_PREVIEW, PLACE_PREVIEW)
+        if (!touchAdaptation) requestPlacement(HIDE_PREVIEW, PLACE_PREVIEW)
     }
 
     private fun openToolPage(page: SteamPage) {
@@ -654,8 +654,6 @@ internal class SteamDesktopHost(
         var lastAdmissionPhase: String? = null
         var lastClient = false
         var lastCharacterMode = 0
-        var lastCanConfirmPlacement = false
-        var lastCanRotate = false
         var waitingForInstall = mode.runsGame() && !session.launchFilesReady
         var registrationComplete = false
         var lastInstallStatus: SteamInstallProgress.Status? = null
@@ -719,16 +717,6 @@ internal class SteamDesktopHost(
 
                 val game = !workshop && phase == "game"
                 val adaptedGame = game && touchAdaptation
-                val canConfirmPlacement = adaptedGame && session.placementState(PLACE_CAN_CONFIRM) != null
-                if (canConfirmPlacement != lastCanConfirmPlacement) {
-                    lastCanConfirmPlacement = canConfirmPlacement
-                    runOnUiThread { controlOverlay.setPlacementConfirmVisible(canConfirmPlacement) }
-                }
-                val canRotate = adaptedGame && session.showsRotationButton()
-                if (canRotate != lastCanRotate) {
-                    lastCanRotate = canRotate
-                    runOnUiThread { controlOverlay.setRotationVisible(canRotate) }
-                }
                 val inCharacterMode = if (adaptedGame) session.avatarMode() else 0
                 if (inCharacterMode != lastCharacterMode) {
                     lastCharacterMode = inCharacterMode
@@ -943,13 +931,6 @@ internal class SteamDesktopHost(
     private fun requestPlacement(command: Int, requiredState: Int, x: Int = 0, y: Int = 0): Boolean {
         val state = runtimeSession?.placementState(requiredState) ?: return false
         state.queuePlacement(command, x, y)
-        desktop.postDelayed({
-            if (!closed) {
-                controlOverlay.setPlacementConfirmVisible(
-                    gameVisible && runtimeSession?.placementState(PLACE_CAN_CONFIRM) != null
-                )
-            }
-        }, 40)
         return true
     }
 
@@ -1059,11 +1040,10 @@ internal class SteamDesktopHost(
             override fun inCharacterMode(): Boolean = controlOverlay.inCharacterMode
             override fun canPanDirectly(): Boolean = runtimeSession?.panState() != null
             override fun placementActive(): Boolean =
-                controlOverlay.hasPlacementButton() && runtimeSession?.placementState(PLACE_ARMED) != null
+                runtimeSession?.placementState(PLACE_ARMED) != null
 
             override fun drag(gesture: Int, x: Float, y: Float, endX: Float, endY: Float, dx: Float, dy: Float, held: Boolean) {
                 val flags = when {
-                    !controlOverlay.hasPlacementButton() -> 0
                     held || runtimeSession?.panState()?.selectingArea == true &&
                         runtimeSession?.placementState(PLACE_PREVIEW) == null -> DRAG_BUILD or DRAG_HELD
                     else -> DRAG_BUILD
@@ -1081,7 +1061,6 @@ internal class SteamDesktopHost(
                 val tapX = gameX(x)
                 val tapY = gameY(y)
                 if (strokeButton() != null || !touchAdaptation || binding != Binding.MOUSE_LEFT ||
-                    (!controlOverlay.hasPlacementButton() && runtimeSession?.panState()?.movableSelection != true) ||
                     !requestPlacement(PLACE_TAP, PLACE_TOOLBAR, tapX, tapY)
                 ) {
                     tapBinding(binding, tapX, tapY)

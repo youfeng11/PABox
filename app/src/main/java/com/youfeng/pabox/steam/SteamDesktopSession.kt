@@ -133,8 +133,6 @@ class SteamDesktopSession private constructor(
 
     internal fun placementState(flag: Int): GameTouchState? = touchState?.takeIf { it.hasPlacement(flag) }
 
-    internal fun showsRotationButton(): Boolean = touchState?.showsRotationButton() ?: true
-
     @Throws(IOException::class, InterruptedException::class)
     internal fun start(config: SteamDesktopConfig, worker: String, starting: Runnable): Process {
         val (width, height, gameUiScale, steamUiScale, deviceLocale) = config

@@ -12,7 +12,7 @@ import org.junit.Test
 class BuildTouchControlsTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
 
-    @Test fun floatingActionsFollowPreviewAndRespectCustomizedControls() = instrumentation.runOnMainSync {
+    @Test fun floatingActionsFollowPreviewWithAnEmptyLayout() = instrumentation.runOnMainSync {
         val overlay = InputControlsView(instrumentation.targetContext, 1f)
         val d = overlay.density()
         val w = (800 * d).toInt()
@@ -20,6 +20,8 @@ class BuildTouchControlsTest {
         overlay.layout(0, 0, w, h)
         overlay.setGameRect(0, 0, w, h, 800, 400)
         overlay.loadDefault()
+        assertTrue(overlay.elements.none { it is com.youfeng.pabox.input.ButtonElement })
+        overlay.elements.clear()
         val layout = overlay.toJson()
         val calls = mutableListOf<String>()
         overlay.setInputSink(object : InputControlsView.InputSink {
@@ -40,8 +42,6 @@ class BuildTouchControlsTest {
             val point = (x shl 16) or 200L
             overlay.setBuildPreview((point shl 32) or point, confirm = enabled, rotate = true)
         }
-        overlay.setPlacementConfirmVisible(true)
-        overlay.setRotationVisible(true)
         preview(400)
         tap(348f, 136f)
         tap(400f, 136f)
@@ -55,14 +55,18 @@ class BuildTouchControlsTest {
         assertEquals(listOf("cancel", "KEY_R", "confirm", "cancel"), calls)
         assertEquals(layout, overlay.toJson())
         overlay.setEditMode(true, null)
-        overlay.elements.last().setCenterPx(175 * d, 100 * d)
+        assertFalse(overlay.isControlAt(652f * d, 136f * d))
         overlay.setEditMode(false, null)
-        tap(175f, 100f)
-        assertEquals(5, calls.size)
+        tap(652f, 136f)
+        assertEquals("confirm", calls.last())
+        val point = (400L shl 16) or 200L
+        overlay.setBuildPreview((point shl 32) or point, confirm = true, rotate = false)
+        tap(374f, 136f)
+        tap(426f, 136f)
+        assertEquals(listOf("cancel", "confirm"), calls.takeLast(2))
         overlay.setBuildPreview(0L, false, false)
-        overlay.setPlacementConfirmVisible(false)
-        tap(175f, 100f)
-        assertEquals(5, calls.size)
+        tap(426f, 136f)
+        assertEquals(7, calls.size)
     }
 
     @Test fun pinchInterruptsPlacementAndDoesNotSubmitATap() = instrumentation.runOnMainSync {

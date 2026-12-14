@@ -14,33 +14,5 @@
     ],
     "sensitivity": 2.0,
     "isToggle": false
-  },
-  {
-    "type": "BUTTON",
-    "shape": "CIRCLE",
-    "text": "R",
-    "icon": "rotate_right",
-    "centerXRelative": 0.87,
-    "centerYRelative": 0.75,
-    "scale": 0.5,
-    "alpha": 28,
-    "bindings": [
-      "KEY_R"
-    ],
-    "sensitivity": 2.0,
-    "isToggle": false
-  },
-  {
-    "type": "BUTTON",
-    "shape": "CIRCLE",
-    "centerXRelative": 0.94,
-    "centerYRelative": 0.6,
-    "scale": 0.5,
-    "alpha": 28,
-    "bindings": [
-      "CONFIRM_PLACEMENT"
-    ],
-    "sensitivity": 2.0,
-    "isToggle": false
   }
 ]

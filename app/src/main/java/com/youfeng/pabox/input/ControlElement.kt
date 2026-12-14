@@ -16,6 +16,10 @@ abstract class ControlElement protected constructor(
         set(value) { field = value.coerceIn(0, 255) }
     var highlighted = false
 
+    internal fun availableBindings() = Binding.entries.filter {
+        it.availableFor(view.touchAdaptation, view.inEscapeMode, direction = this is WasdStickElement)
+    }
+
     fun centerX(): Float = centerXRel * view.width
     fun centerY(): Float = centerYRel * view.height
 

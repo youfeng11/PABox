@@ -2,7 +2,6 @@ package com.youfeng.pabox.input
 
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
 import android.view.MotionEvent
 import android.os.Handler
@@ -17,7 +16,6 @@ class ButtonElement(view: InputControlsView, description: ControlElementDescript
 
     var shape = if ("CIRCLE".equals(description.shape, ignoreCase = true)) Shape.CIRCLE else Shape.RECT
     private var label = description.text.orEmpty()
-    private val placementLabel by lazy { view.context.getString(R.string.steam_place_object) }
     private var icon = description.icon?.takeIf { it.isNotEmpty() }
     var text: String?
         get() = displayLabel()
@@ -32,7 +30,7 @@ class ButtonElement(view: InputControlsView, description: ControlElementDescript
             reset()
             field = value
         }
-    var binding = Binding.fromName(description.bindings?.firstOrNull(), Binding.MOUSE_LEFT)
+    var binding = Binding.fromName(description.bindings?.firstOrNull(), Binding.NONE)
         set(value) {
             reset()
             field = value
@@ -61,14 +59,6 @@ class ButtonElement(view: InputControlsView, description: ControlElementDescript
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val checkPaint by lazy {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-            strokeWidth = 0.23f
-        }
-    }
     private val rect = RectF()
     private val iconRect = RectF()
 
@@ -191,14 +181,6 @@ class ButtonElement(view: InputControlsView, description: ControlElementDescript
             val half = minOf(halfWidth, halfHeight) * 0.62f
             iconRect.set(cx - half, cy - half, cx + half, cy + half)
             canvas.drawBitmap(bitmap, null, iconRect, iconPaint)
-        } else if (label.isEmpty() && binding == Binding.CONFIRM_PLACEMENT) {
-            checkPaint.color = WHITE or (labelAlpha shl 24)
-            val half = minOf(halfWidth, halfHeight) * 0.62f
-            val state = canvas.save()
-            canvas.translate(cx, cy)
-            canvas.scale(half, half)
-            canvas.drawPath(checkMark, checkPaint)
-            canvas.restoreToCount(state)
         } else if (needsConfirmation && label.isNotEmpty()) {
             val actionLabel = if (this.label == "@escape_end_fight") view.escapeEndFightLabel() else label
             textPaint.color = WHITE or (labelAlpha shl 24)
@@ -236,7 +218,6 @@ class ButtonElement(view: InputControlsView, description: ControlElementDescript
     internal fun isEscapeInteraction(): Boolean = label == "@escape_interact"
     internal fun isEscapeAttack(): Boolean = label == "@escape_attack"
 
-    internal fun isRotationButton(): Boolean = binding == Binding.KEY_R && icon == "rotate_right"
 
     private fun displayLabel(): String = when (label) {
         "@escape_attack" -> view.context.getString(R.string.escape_attack)
@@ -244,7 +225,7 @@ class ButtonElement(view: InputControlsView, description: ControlElementDescript
         "@escape_interact" -> view.escapeInteractionLabel()
         "@escape_cycle_target" -> view.context.getString(R.string.escape_cycle_target)
         "@escape_end_fight" -> view.context.getString(R.string.escape_hold_action, view.escapeEndFightLabel())
-        else -> if (label.isEmpty() && binding == Binding.CONFIRM_PLACEMENT) placementLabel else label
+        else -> label
     }
 
     override fun editorLabel(): String = "Button: " + displayLabel().ifEmpty { binding.label }
@@ -253,10 +234,5 @@ class ButtonElement(view: InputControlsView, description: ControlElementDescript
         private val repeats = Handler(Looper.getMainLooper())
         private const val WHITE = 0x00FFFFFF
         private const val HOLD_CONFIRM_MILLIS = 500L
-        private val checkMark = Path().apply {
-            moveTo(-0.72f, 0.02f)
-            lineTo(-0.23f, 0.50f)
-            lineTo(0.72f, -0.51f)
-        }
     }
 }

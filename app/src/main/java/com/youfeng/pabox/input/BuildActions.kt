@@ -27,7 +27,6 @@ internal class BuildActions(
     private var y = 0f
     private var pointer = -1
     private var pressed: Action? = null
-    val visible get() = buttons.isNotEmpty()
 
     fun hide() {
         buttons.clear()
@@ -40,12 +39,12 @@ internal class BuildActions(
     }
 
     fun place(left: Float, top: Float, right: Float, bottom: Float,
-              rotate: Boolean, showConfirm: Boolean, enabled: Boolean) {
+              rotate: Boolean, enabled: Boolean) {
         buttons.clear()
         buttons.add(Action.CANCEL)
         if (rotate) buttons.add(Action.ROTATE)
         // Preserve the button slot while the current target is already submitted.
-        if (showConfirm) buttons.add(Action.CONFIRM)
+        buttons.add(Action.CONFIRM)
         confirmEnabled = enabled
         val span = (buttons.size - 1) * step
         val margin = 30f * density

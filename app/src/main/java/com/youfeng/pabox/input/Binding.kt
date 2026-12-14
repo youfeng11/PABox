@@ -10,15 +10,9 @@ enum class Binding(
 ) {
     NONE(Kind.NONE, 0, 0, null, "None"),
 
-    // --- Special UI actions (handled by InputControlsView itself, NOT injected into the game) ---
-    // Toggle the visibility of all on-screen controls (the bound button stays visible so you can
-    // bring them back). Bind it to the default "V" button.
+    // Overlay actions are handled locally instead of sending keyboard events.
     TOGGLE_CONTROLS(Kind.SPECIAL, 0, 0, null, "Hide/show controls"),
-
-    // Summon / dismiss the Android on-screen keyboard for typing into game text fields (rename a
-    // colonist, name a save). Handled by the controls overlay.
     TOGGLE_KEYBOARD(Kind.SPECIAL, 0, 0, null, "Show/hide keyboard"),
-    CONFIRM_PLACEMENT(Kind.SPECIAL, 0, 0, null, "Place"),
     PICK_UP_FLOOR_ITEM(Kind.SPECIAL, 0, 0, null, "Pick up from floor"),
     CYCLE_ESCAPE_TARGET(Kind.SPECIAL, 0, 0, null, "Next target"),
     END_ESCAPE_FIGHT(Kind.SPECIAL, 0, 0, null, "Surrender / end fight"),
@@ -102,14 +96,20 @@ enum class Binding(
 
     // --- Punctuation ---
     // SDL_SCANCODE_COMMA=54, PERIOD=55; keysym = ASCII.
-    KEY_COMMA(Kind.KEY, 54, 44, ",", "Comma (prev colonist)"),
-    KEY_PERIOD(Kind.KEY, 55, 46, ".", "Period (next colonist)"),
+    KEY_COMMA(Kind.KEY, 54, 44, ",", "Comma"),
+    KEY_PERIOD(Kind.KEY, 55, 46, ".", "Period"),
 
     // --- Modifiers: held while clicking ---
     // SDL_SCANCODE_LSHIFT=225, SDLK_LSHIFT=225|0x40000000. No text (modifier).
     KEY_LSHIFT(Kind.KEY, 225, 0x400000E1, null, "Left Shift");
 
     enum class Kind { NONE, MOUSE, SCROLL, KEY, SPECIAL }
+
+    internal fun availableFor(touch: Boolean, escape: Boolean, direction: Boolean = false): Boolean = when (this) {
+        NONE -> direction
+        PICK_UP_FLOOR_ITEM, CYCLE_ESCAPE_TARGET, END_ESCAPE_FIGHT -> touch && escape && !direction
+        else -> true
+    }
 
     override fun toString(): String = label
 
