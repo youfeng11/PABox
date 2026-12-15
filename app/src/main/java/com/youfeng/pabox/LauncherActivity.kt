@@ -6,7 +6,6 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Color
-import android.net.Uri
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -27,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.colorResource
+import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
@@ -200,7 +200,7 @@ class LauncherActivity : AppCompatActivity() {
     }
 
     private fun openGitHub() {
-        val link = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/youfeng11/PABox"))
+        val link = Intent(Intent.ACTION_VIEW, "https://github.com/youfeng11/PABox".toUri())
             .addCategory(Intent.CATEGORY_BROWSABLE)
         try {
             startActivity(link)

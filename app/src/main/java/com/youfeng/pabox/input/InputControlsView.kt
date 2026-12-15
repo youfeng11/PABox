@@ -29,6 +29,8 @@ class InputControlsView @AssistedInject internal constructor(
     @param:Assisted private val renderScale: Float,
     private val layouts: ControlLayoutRepository,
 ) : View(context) {
+    constructor(context: Context) : this(context, 1f, ControlLayoutRepository(context))
+
     @AssistedFactory
     internal interface Factory {
         fun create(context: Context, renderScale: Float): InputControlsView
@@ -132,19 +134,19 @@ class InputControlsView @AssistedInject internal constructor(
             } else {
                 context.getSystemService(Vibrator::class.java)
             }
-            if (vibrator == null || !vibrator.hasVibrator()) {
-                hapticFallback()
+            if (vibrator != null && vibrator.hasVibrator()) {
+                vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
                 return
             }
-            vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
-        } catch (_: Throwable) {
-            runCatching { hapticFallback() }
+        } catch (failure: RuntimeException) {
+            Log.w(TAG, "Vibrator unavailable, using view feedback", failure)
+        }
+        try {
+            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING)
+        } catch (failure: RuntimeException) {
+            Log.w(TAG, "View feedback unavailable", failure)
         }
     }
-
-    private fun hapticFallback() = performHapticFeedback(
-        HapticFeedbackConstants.VIRTUAL_KEY, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
-    )
 
     fun toggleControlsHidden() = setControlsHidden(!controlsHidden)
 
@@ -378,9 +380,18 @@ class InputControlsView @AssistedInject internal constructor(
         ui.postDelayed({ inject(binding, false) }, 50)
     }
 
+    override fun performClick(): Boolean {
+        val handled = super.performClick()
+        val selected = selectedElement ?: return handled
+        val listener = editorListener ?: return handled
+        if (!editMode) return handled
+        listener.onElementSelected(selected)
+        return true
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (editMode) {
-            handleEditTouch(event)
+            if (handleEditTouch(event)) performClick()
             return true
         }
         val action = event.actionMasked
@@ -451,7 +462,7 @@ class InputControlsView @AssistedInject internal constructor(
         if (edit) {
             resetAll()
         } else {
-            selectedElement = null
+            highlightSelection(null)
             dragging = null
         }
         invalidate()
@@ -459,7 +470,7 @@ class InputControlsView @AssistedInject internal constructor(
 
     fun isEditMode(): Boolean = editMode
 
-    private fun handleEditTouch(event: MotionEvent) {
+    private fun handleEditTouch(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val x = event.x
@@ -468,7 +479,7 @@ class InputControlsView @AssistedInject internal constructor(
                 lastTouchY = y
                 editDownX = x
                 editDownY = y
-                editDownTime = System.currentTimeMillis()
+                editDownTime = event.eventTime
                 editMoved = false
                 val hit = elements.asReversed().firstOrNull { it.isPointOver(x, y) }
                 highlightSelection(hit)
@@ -486,20 +497,21 @@ class InputControlsView @AssistedInject internal constructor(
                 invalidate()
             }
             MotionEvent.ACTION_UP -> {
-                val selected = selectedElement
-                if (dragging != null && !editMoved && selected != null &&
-                    System.currentTimeMillis() - editDownTime >= EDIT_PANEL_TAP_MS
-                ) editorListener?.onElementSelected(selected)
+                val openPanel = dragging != null && !editMoved && event.eventTime - editDownTime >= EDIT_PANEL_TAP_MS
                 dragging = null
+                return openPanel
             }
             MotionEvent.ACTION_CANCEL -> dragging = null
         }
+        return false
     }
 
     private fun highlightSelection(element: ControlElement?) {
         selectedElement?.highlighted = false
         selectedElement = element
         element?.highlighted = true
+        isClickable = editMode && element != null
+        contentDescription = if (isClickable) element?.editorLabel() else null
     }
 
     private fun select(element: ControlElement?) {

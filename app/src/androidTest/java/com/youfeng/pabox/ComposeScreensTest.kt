@@ -14,6 +14,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
@@ -21,7 +23,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -56,6 +58,7 @@ import com.youfeng.pabox.ui.launcher.LauncherContent
 import com.youfeng.pabox.ui.launcher.LauncherPage
 import com.youfeng.pabox.ui.launcher.LauncherScreen
 import com.youfeng.pabox.ui.launcher.LauncherUiState
+import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -380,6 +383,39 @@ class ComposeScreensTest {
         compose.onNodeWithContentDescription(label(R.string.editor_add)).performTouchInput { click(center) }
         compose.onNodeWithText(label(R.string.editor_button)).performClick()
         compose.runOnIdle { assertEquals(0, added) }
+    }
+
+    @Test
+    fun editorSliderDragUpdatesTheControlAndPercentage() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val stick = compose.runOnUiThread {
+            MouseStickElement(testControls(context), ControlElementDescription.mouseStick(0.5f, 0.5f))
+        }
+        var invalidations = 0
+        compose.setContent {
+            PABoxTheme {
+                ControlsEditorScreen(
+                    background = null, selected = stick, controlsLayer = {}, onAdd = {},
+                    onDismissPanel = {}, onReset = {}, onBackground = {}, onClear = {},
+                    onDone = {}, onDelete = {}, onInvalidate = { invalidations++ }, onApplyAlpha = {},
+                )
+            }
+        }
+        val size = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))[0]
+        size.performScrollTo().performTouchInput {
+            swipe(Offset(width / 3f, center.y), Offset(width * 0.85f, center.y))
+        }
+        val value = compose.runOnIdle {
+            assertTrue(invalidations > 0)
+            assertTrue(stick.scale > 1f)
+            (stick.scale * 100).roundToInt()
+        }
+        compose.onNodeWithText(context.getString(R.string.editor_slider_value, label(R.string.editor_size), value))
+            .assertExists()
+        assertEquals(
+            value.toFloat(),
+            size.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current,
+        )
     }
 
     @Test

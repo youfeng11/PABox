@@ -359,7 +359,7 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : X1
         if (windowClass.startsWith(GAME_WINDOW_CLASS + '\u0000')) return true
         // Recreated SDL windows can use the Linux loader's class.
         return windowClass.startsWith("ld-linux-aarch64.so.1\u0000") &&
-            readWindowString(window, WM_NAME).trim { it <= ' ' } == "Prison Architect"
+            readWindowString(window, WM_NAME).trimEnd('\u0000').trim() == "Prison Architect"
     }
 
     private fun readWindowString(

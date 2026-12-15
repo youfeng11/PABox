@@ -129,7 +129,6 @@ internal fun OptionDialog(
                                 contentColor = if (active) colors.onPrimaryContainer else colors.onSurface,
                             ) {
                                 ListItem(
-                                    headlineContent = { Text(options[index]) },
                                     leadingContent = if (selected != null) {
                                         { RadioButton(active, onClick = null) }
                                     } else null,
@@ -141,7 +140,7 @@ internal fun OptionDialog(
                                         containerColor = Color.Transparent,
                                         headlineColor = if (active) colors.onPrimaryContainer else colors.onSurface,
                                     ),
-                                )
+                                ) { Text(options[index]) }
                             }
                         }
                     }

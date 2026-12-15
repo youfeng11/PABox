@@ -349,7 +349,6 @@ private fun LauncherLinkCard(
         color = colors.surfaceContainer,
     ) {
         ListItem(
-            headlineContent = { Text(title, style = MaterialTheme.typography.titleMedium) },
             supportingContent = { Text(summary) },
             leadingContent = {
                 Surface(shape = MaterialTheme.shapes.small, color = colors.secondaryContainer) {
@@ -361,7 +360,7 @@ private fun LauncherLinkCard(
             trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
             modifier = Modifier.touchTarget().clickable(onClick = onClick, role = Role.Button),
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        )
+        ) { Text(title, style = MaterialTheme.typography.titleMedium) }
     }
 }
 

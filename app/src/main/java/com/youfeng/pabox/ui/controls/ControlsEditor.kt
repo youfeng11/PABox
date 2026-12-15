@@ -45,6 +45,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -185,12 +186,17 @@ internal fun ControlsEditorScreen(
         // Keep the editable layer in game coordinates and inset just the editor UI.
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
             val panelWidth = minOf(326.dp, maxWidth * 0.62f)
+            val menuInset = 10.dp
+            val menuWidth = minOf(216.dp, (maxWidth - menuInset * 2).coerceAtLeast(0.dp))
+            // Keep the default menu clear of the editor. An explicit drag position always wins.
+            val menuAbovePanel = menuPosition == null && maxWidth < panelWidth + menuWidth + menuInset * 3
+            val panelTop = if (menuAbovePanel) EditorMenuHeight + menuInset * 2 else 9.dp
             if (selected != null) {
                 key(selected) {
                     EditControlPanel(
                         selected,
                         Modifier.align(Alignment.TopEnd)
-                            .padding(top = 9.dp, end = 9.dp, bottom = 9.dp).width(panelWidth),
+                            .padding(top = panelTop, end = 9.dp, bottom = 9.dp).width(panelWidth),
                         onDismissPanel, onDelete, onInvalidate, onApplyAlpha,
                     )
                 }
@@ -207,11 +213,14 @@ internal fun ControlsEditorScreen(
                     )
                 }
             }
-            val menuInset = 10.dp
             FloatingEditorMenu(
-                width = minOf(216.dp, (maxWidth - menuInset * 2).coerceAtLeast(0.dp)),
+                width = menuWidth,
                 inset = menuInset,
-                position = menuPosition ?: Offset(0.5f, 0.1f),
+                position = menuPosition ?: when {
+                    selected == null -> Offset(0.5f, 0.1f)
+                    menuAbovePanel -> Offset(0.5f, 0f)
+                    else -> Offset(0f, 0.1f)
+                },
                 onMoved = onMenuMoved,
                 hasBackground = background != null,
                 onAdd = { dialog = EditorDialog.ADD },
@@ -243,6 +252,8 @@ internal fun ControlsEditorScreen(
     }
 }
 
+private val EditorMenuHeight = 58.dp
+
 @Composable
 private fun FloatingEditorMenu(
     width: Dp,
@@ -259,7 +270,7 @@ private fun FloatingEditorMenu(
     var menuOpen by rememberSaveable { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val dragLabel = stringResource(R.string.editor_move_menu)
-    MovableOverlay(position, width, 58.dp, inset, onMoved) { placement, drag ->
+    MovableOverlay(position, width, EditorMenuHeight, inset, onMoved) { placement, drag ->
         Surface(
             modifier = placement,
             shape = MaterialTheme.shapes.large,
@@ -426,17 +437,22 @@ private fun EditControlPanel(
 
 @Composable
 private fun EditorSlider(label: String, range: IntRange, initial: Int, onChange: (Int) -> Unit) {
-    var value by remember { mutableStateOf(initial.coerceIn(range)) }
-    Text(stringResource(R.string.editor_slider_value, label, value),
-        style = MaterialTheme.typography.labelLarge)
+    val state = rememberSliderState(
+        value = initial.coerceIn(range).toFloat(),
+        trackRange = range.first.toFloat()..range.last.toFloat(),
+    )
+    Text(
+        stringResource(R.string.editor_slider_value, label, state.value.roundToInt()),
+        style = MaterialTheme.typography.labelLarge,
+    )
     Slider(
-        value.toFloat(),
+        state = state,
         onValueChange = {
-            value = it.roundToInt().coerceIn(range)
+            val value = it.roundToInt().coerceIn(range)
+            state.value = value.toFloat()
             onChange(value)
         },
         modifier = Modifier.fillMaxWidth().touchTarget(),
-        valueRange = range.first.toFloat()..range.last.toFloat(),
     )
 }
 

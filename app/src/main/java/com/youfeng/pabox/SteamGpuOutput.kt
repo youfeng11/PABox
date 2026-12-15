@@ -8,16 +8,12 @@ import android.view.SurfaceView
 import com.youfeng.pabox.data.settings.FrameRateLimit
 import java.io.IOException
 import java.nio.file.Path
-import java.util.function.Supplier
 
 /** Presents GPU buffers from the GNU worker on an Android surface. */
-class SteamGpuOutput(
-    context: Context,
-    private val listener: Listener,
-    private val frameSubmitted: Runnable,
-    private val frameRateLimit: Supplier<FrameRateLimit>,
-) : SurfaceView(context), SurfaceHolder.Callback, AutoCloseable {
-    fun interface Listener {
+class SteamGpuOutput(context: Context) : SurfaceView(context), SurfaceHolder.Callback, AutoCloseable {
+    interface Listener {
+        val frameRateLimit: FrameRateLimit
+        fun frameSubmitted()
         fun displayingFrames(displaying: Boolean)
     }
 
@@ -31,18 +27,19 @@ class SteamGpuOutput(
     }
 
     @Throws(IOException::class)
-    fun start(socket: Path) {
+    fun start(socket: Path, listener: Listener) {
+        System.loadLibrary("pridroid_steam_gpu")
         val server = listen(socket.toString())
         if (server < 0) throw IOException("Could not create the GPU frame socket")
-        Thread({ receiveFrames(server) }, "steam-gpu-output").start()
+        Thread({ receiveFrames(server, listener) }, "steam-gpu-output").start()
     }
 
-    private fun receiveFrames(server: Int) {
+    private fun receiveFrames(server: Int, listener: Listener) {
         try {
             while (!closed) {
                 val client = accept(server)
                 if (client < 0) return
-                if (client > 0) receiveClient(client)
+                if (client > 0) receiveClient(client, listener)
             }
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
@@ -51,7 +48,7 @@ class SteamGpuOutput(
         }
     }
 
-    private fun receiveClient(client: Long) {
+    private fun receiveClient(client: Long, listener: Listener) {
         var current: Target? = null
         var layer = 0L
         var visible = false
@@ -59,7 +56,7 @@ class SteamGpuOutput(
         try {
             while (!closed) {
                 // The producer waits for the receiver's acknowledgement on each frame.
-                lastFrameDeadline = frameRateLimit.get().awaitNextFrame(lastFrameDeadline)
+                lastFrameDeadline = listener.frameRateLimit.awaitNextFrame(lastFrameDeadline)
                 if (closed) break
                 val requested = target
                 if (requested !== current) {
@@ -70,7 +67,7 @@ class SteamGpuOutput(
                 val result = receive(client, layer, current?.width ?: 0, current?.height ?: 0)
                 if (result < 0) return
                 if (result > 0) {
-                    frameSubmitted.run()
+                    listener.frameSubmitted()
                 }
                 if (!visible && result > 0) {
                     visible = true
@@ -110,10 +107,6 @@ class SteamGpuOutput(
     }
 
     companion object {
-        init {
-            System.loadLibrary("pridroid_steam_gpu")
-        }
-
         @JvmStatic private external fun listen(path: String): Int
         @JvmStatic private external fun accept(listener: Int): Long
         @JvmStatic private external fun createLayer(surface: Surface): Long

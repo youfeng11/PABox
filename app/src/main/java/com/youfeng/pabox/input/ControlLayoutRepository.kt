@@ -1,6 +1,7 @@
 package com.youfeng.pabox.input
 
 import android.content.Context
+import android.content.res.AssetManager
 import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
@@ -12,13 +13,18 @@ import javax.inject.Singleton
 
 /** Reads, migrates and persists the three existing control layouts. */
 @Singleton
-internal class ControlLayoutRepository @Inject constructor(
-    @ApplicationContext context: Context,
-    private val instance: InstanceSettings,
+internal class ControlLayoutRepository private constructor(
+    private val assets: AssetManager,
+    private val instance: InstanceSettings?,
 ) {
-    private val assets = context.assets
-    val haptics get() = instance.isHapticFeedback()
-    val touchEnabled get() = instance.usesTouchAdaptation()
+    // Standalone views can render the bundled layouts without opening an app profile.
+    constructor(context: Context) : this(context.assets, null)
+
+    @Inject
+    constructor(@ApplicationContext context: Context, instance: InstanceSettings) : this(context.assets, instance)
+
+    val haptics get() = instance?.isHapticFeedback() ?: false
+    val touchEnabled get() = instance?.usesTouchAdaptation() ?: true
     fun encode(elements: List<ControlElementDescription>) = GSON.toJson(elements)
 
     private val classicLayout by lazy { readLayout(CLASSIC_ASSET) }
@@ -33,6 +39,7 @@ internal class ControlLayoutRepository @Inject constructor(
     }
 
     fun load(touchAdaptation: Boolean, inEscapeMode: Boolean): List<ControlElementDescription?> {
+        val instance = instance ?: return defaults(touchAdaptation, inEscapeMode)
         if (touchAdaptation && inEscapeMode) {
             val saved = instance.getEscapeControlsJson()?.let(::parse)
             val version = instance.getEscapeControlsVersion()
@@ -106,6 +113,7 @@ internal class ControlLayoutRepository @Inject constructor(
     }
 
     fun save(touchAdaptation: Boolean, inEscapeMode: Boolean, json: String) {
+        val instance = instance ?: return
         when {
             !touchAdaptation -> instance.setClassicControlsJson(json)
             inEscapeMode -> instance.setEscapeControlsJson(json)

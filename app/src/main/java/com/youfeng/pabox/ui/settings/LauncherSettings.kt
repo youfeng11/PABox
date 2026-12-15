@@ -206,12 +206,11 @@ internal fun DisplayPickerDialog(
 @Composable
 private fun DisplaySetting(title: String, value: String, onClick: () -> Unit) {
     ListItem(
-        headlineContent = { Text(title) },
         supportingContent = { Text(value) },
         trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
         modifier = Modifier.touchTarget().clickable(role = Role.Button, onClick = onClick),
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-    )
+    ) { Text(title) }
 }
 
 @Composable
@@ -222,12 +221,11 @@ private fun SwitchSetting(
     onChange: (Boolean) -> Unit,
 ) {
     ListItem(
-        headlineContent = { Text(title) },
         supportingContent = if (summary == null) null else ({ Text(summary) }),
         trailingContent = { Switch(checked, onCheckedChange = null) },
         modifier = Modifier.touchTarget().toggleable(
             value = checked, role = Role.Switch, onValueChange = onChange,
         ),
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-    )
+    ) { Text(title) }
 }

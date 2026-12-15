@@ -1,18 +1,16 @@
 package com.youfeng.pabox
 
-import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.activity.ComponentActivity
+import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
-import androidx.test.runner.lifecycle.Stage
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.AVATAR_ESCAPE
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.AVATAR_WARDEN
 import com.youfeng.pabox.input.Binding
@@ -46,15 +44,12 @@ class EscapeTouchControlsTest {
 
     @Test
     fun movingAttackingAndTouchingTheGameKeepIndependentPointers() {
-        instrumentation.uiAutomation.executeShellCommand(
-            "am start -W -n ${instrumentation.targetContext.packageName}/androidx.activity.ComponentActivity"
-        ).use { descriptor -> ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes() } }
-        instrumentation.waitForIdleSync()
-        var activity: Activity? = null
-        instrumentation.runOnMainSync {
-            activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).firstOrNull()
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            verifyIndependentPointers(scenario)
         }
-        assertNotNull("Test activity must be in the foreground", activity)
+    }
+
+    private fun verifyIndependentPointers(scenario: ActivityScenario<ComponentActivity>) {
         lateinit var overlay: InputControlsView
         lateinit var frame: GameTouchLayout
         val held = mutableSetOf<Binding>()
@@ -78,7 +73,7 @@ class EscapeTouchControlsTest {
                 coords, 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0)
             try { assertTrue(frame.dispatchTouchEvent(e)) } finally { e.recycle() }
         }
-        instrumentation.runOnMainSync {
+        scenario.onActivity { activity ->
             val context = instrumentation.targetContext
             frame = GameTouchLayout(context).apply { isMotionEventSplittingEnabled = true }
             frame.addView(object : View(context) {
@@ -101,7 +96,7 @@ class EscapeTouchControlsTest {
             }
             frame.addView(overlay, FrameLayout.LayoutParams(-1, -1))
             frame.routeControls(overlay, frame.getChildAt(0)) { true }
-            activity!!.setContentView(frame)
+            activity.setContentView(frame)
         }
         instrumentation.waitForIdleSync()
         instrumentation.runOnMainSync {

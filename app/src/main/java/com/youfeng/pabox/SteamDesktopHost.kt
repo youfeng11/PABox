@@ -30,8 +30,11 @@ import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.graphics.withClip
+import androidx.core.util.size
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import com.youfeng.pabox.diagnostics.DiagnosticAlerts
 import com.youfeng.pabox.gamepatch.GameTouchProtocol
@@ -193,10 +196,7 @@ internal class SteamDesktopHost(
         }
         desktop = DesktopView(activity).apply { visibility = View.INVISIBLE }
         if (File(activity.applicationInfo.nativeLibraryDir, "libpridroid_worker_egl_host.so").canExecute()) {
-            gpuOutput = SteamGpuOutput(activity, { ready ->
-                gpuFrameVisible = ready
-                desktop.invalidate()
-            }, ::recordGameFrame, { frameRateLimit }).also { contents.addView(it, fillParent()) }
+            gpuOutput = SteamGpuOutput(activity).also { contents.addView(it, fillParent()) }
         }
         clientOutput = TextureView(activity).apply {
             visibility = View.INVISIBLE
@@ -262,7 +262,7 @@ internal class SteamDesktopHost(
         contents.addView(controlOverlay, fillParent())
         contents.routeControls(controlOverlay, desktop) {
             gameVisible && touchAdaptation && controlOverlay.inEscapeMode &&
-                controlOverlay.visibility == View.VISIBLE && !controlOverlay.isEditMode()
+                controlOverlay.isVisible && !controlOverlay.isEditMode()
         }
         gamepad = GamepadHandler(activity, controlOverlay)
         desktop.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
@@ -385,7 +385,7 @@ internal class SteamDesktopHost(
         if (!::gamepad.isInitialized) return
         val nativePage = model.isDesktop
         if (!touchAdaptation || !gameVisible || clientOpen) runtimeSession?.escapeState()?.clearEscapeTarget()
-        controlOverlay.visibility = if (nativePage && gameVisible) View.VISIBLE else View.GONE
+        controlOverlay.isVisible = nativePage && gameVisible
         desktop.isFocusableInTouchMode = nativePage
         desktop.isFocusable = nativePage
         if (nativePage && resumed && gameVisible && activity.hasWindowFocus()) {
@@ -398,7 +398,7 @@ internal class SteamDesktopHost(
             inputUi.removeCallbacksAndMessages(null)
             for (binding in holds.keys) sendBinding(binding, false, -1, -1)
             holds.clear()
-            for (index in 0 until keyboardHolds.size()) {
+            for (index in 0 until keyboardHolds.size) {
                 val keysym = keyboardHolds.valueAt(index)
                 submit { it.key(keysym, false) }
             }
@@ -641,7 +641,14 @@ internal class SteamDesktopHost(
         return try {
             val directGraphics = sessions.graphics()
             if (directGraphics.isEmpty()) return ""
-            output.start(session.directory.resolve("gpu.sock"))
+            output.start(session.directory.resolve("gpu.sock"), object : SteamGpuOutput.Listener {
+                override val frameRateLimit get() = this@SteamDesktopHost.frameRateLimit
+                override fun frameSubmitted() = recordGameFrame()
+                override fun displayingFrames(displaying: Boolean) {
+                    gpuFrameVisible = displaying
+                    desktop.invalidate()
+                }
+            })
             directGraphics
         } catch (failure: IOException) {
             Log.w(TAG, "Could not prepare GPU frame output", failure)
@@ -1102,48 +1109,47 @@ internal class SteamDesktopHost(
             if (right <= bounds.left || left >= bounds.right || bottom <= bounds.top || top >= bounds.bottom) return
 
             val density = resources.displayMetrics.density
-            val saved = canvas.save()
-            canvas.clipRect(bounds)
-            areaPaint.style = Paint.Style.FILL
-            areaPaint.color = if (areaRemoval) 0x44ff725d else 0x3357baff
-            canvas.drawRect(left, top, right, bottom, areaPaint)
-            areaPaint.style = Paint.Style.STROKE
-            areaPaint.strokeWidth = 2 * density
-            areaPaint.color = if (areaRemoval) 0xffff957c.toInt() else 0xff80ccff.toInt()
-            canvas.drawRect(left, top, right, bottom, areaPaint)
-            areaPaint.style = Paint.Style.FILL
-            val handle = 4 * density
-            canvas.drawCircle(left, top, handle, areaPaint)
-            canvas.drawCircle(right, top, handle, areaPaint)
-            canvas.drawCircle(right, bottom, handle, areaPaint)
-            canvas.drawCircle(left, bottom, handle, areaPaint)
-            if (right - left > 64 * density && bottom - top > 64 * density) {
-                val midX = (left + right) / 2
-                val midY = (top + bottom) / 2
-                canvas.drawCircle(left, midY, handle, areaPaint)
-                canvas.drawCircle(right, midY, handle, areaPaint)
-                canvas.drawCircle(midX, top, handle, areaPaint)
-                canvas.drawCircle(midX, bottom, handle, areaPaint)
-            }
+            canvas.withClip(bounds) {
+                areaPaint.style = Paint.Style.FILL
+                areaPaint.color = if (areaRemoval) 0x44ff725d else 0x3357baff
+                canvas.drawRect(left, top, right, bottom, areaPaint)
+                areaPaint.style = Paint.Style.STROKE
+                areaPaint.strokeWidth = 2 * density
+                areaPaint.color = if (areaRemoval) 0xffff957c.toInt() else 0xff80ccff.toInt()
+                canvas.drawRect(left, top, right, bottom, areaPaint)
+                areaPaint.style = Paint.Style.FILL
+                val handle = 4 * density
+                canvas.drawCircle(left, top, handle, areaPaint)
+                canvas.drawCircle(right, top, handle, areaPaint)
+                canvas.drawCircle(right, bottom, handle, areaPaint)
+                canvas.drawCircle(left, bottom, handle, areaPaint)
+                if (right - left > 64 * density && bottom - top > 64 * density) {
+                    val midX = (left + right) / 2
+                    val midY = (top + bottom) / 2
+                    canvas.drawCircle(left, midY, handle, areaPaint)
+                    canvas.drawCircle(right, midY, handle, areaPaint)
+                    canvas.drawCircle(midX, top, handle, areaPaint)
+                    canvas.drawCircle(midX, bottom, handle, areaPaint)
+                }
 
-            val size = areaSize
-            if (size != 0) {
-                val label = "${size ushr 16} × ${size and 0xffff}"
-                areaPaint.textSize = 14 * density
-                val half = areaPaint.measureText(label) / 2 + 6 * density
-                val labelX = ((left + right) / 2).coerceIn(bounds.left + half, maxOf(bounds.left + half, bounds.right - half))
-                val labelY = (top - 8 * density).coerceIn(
-                    bounds.top + 22 * density, maxOf(bounds.top + 22 * density, bounds.bottom - 4 * density)
-                )
-                areaPaint.color = 0xe21b222c.toInt()
-                canvas.drawRoundRect(
-                    labelX - half, labelY - 16 * density, labelX + half, labelY + 4 * density,
-                    5 * density, 5 * density, areaPaint,
-                )
-                areaPaint.color = 0xffffffff.toInt()
-                canvas.drawText(label, labelX, labelY, areaPaint)
+                val size = areaSize
+                if (size != 0) {
+                    val label = "${size ushr 16} × ${size and 0xffff}"
+                    areaPaint.textSize = 14 * density
+                    val half = areaPaint.measureText(label) / 2 + 6 * density
+                    val labelX = ((left + right) / 2).coerceIn(bounds.left + half, maxOf(bounds.left + half, bounds.right - half))
+                    val labelY = (top - 8 * density).coerceIn(
+                        bounds.top + 22 * density, maxOf(bounds.top + 22 * density, bounds.bottom - 4 * density)
+                    )
+                    areaPaint.color = 0xe21b222c.toInt()
+                    canvas.drawRoundRect(
+                        labelX - half, labelY - 16 * density, labelX + half, labelY + 4 * density,
+                        5 * density, 5 * density, areaPaint,
+                    )
+                    areaPaint.color = 0xffffffff.toInt()
+                    canvas.drawText(label, labelX, labelY, areaPaint)
+                }
             }
-            canvas.restoreToCount(saved)
         }
 
         @Synchronized

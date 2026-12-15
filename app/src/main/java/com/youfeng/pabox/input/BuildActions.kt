@@ -5,6 +5,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.view.MotionEvent
+import androidx.core.graphics.withTranslation
 
 /** A preview owns its action row only until the tool changes or the user dismisses it. */
 internal class BuildActions(
@@ -107,31 +108,30 @@ internal class BuildActions(
     fun draw(canvas: Canvas) {
         for (index in buttons.indices) {
             val action = buttons[index]
-            val save = canvas.save()
-            canvas.translate(firstX + index * step, y)
-            canvas.scale(density, density)
-            paint.style = Paint.Style.FILL
-            paint.color = when {
-                action == Action.CONFIRM && !confirmEnabled -> 0x99505a60.toInt()
-                pressed == action -> 0xff32628c.toInt()
-                action == Action.CONFIRM -> 0xe0247151.toInt()
-                else -> 0xdd18222c.toInt()
-            }
-            canvas.drawCircle(0f, 0f, 21f, paint)
-            paint.color = 0xffffffff.toInt()
-            paint.strokeWidth = 2.6f
-            paint.style = Paint.Style.STROKE
-            when (action) {
-                Action.CANCEL -> {
-                    canvas.drawLine(-7f, -7f, 7f, 7f, paint)
-                    canvas.drawLine(-7f, 7f, 7f, -7f, paint)
+            canvas.withTranslation(firstX + index * step, y) {
+                scale(this@BuildActions.density, this@BuildActions.density)
+                paint.style = Paint.Style.FILL
+                paint.color = when {
+                    action == Action.CONFIRM && !confirmEnabled -> 0x99505a60.toInt()
+                    pressed == action -> 0xff32628c.toInt()
+                    action == Action.CONFIRM -> 0xe0247151.toInt()
+                    else -> 0xdd18222c.toInt()
                 }
-                Action.ROTATE -> ControlIcons.get(view.context, "rotate_right")?.let {
-                    canvas.drawBitmap(it, null, icon, null)
+                canvas.drawCircle(0f, 0f, 21f, paint)
+                paint.color = 0xffffffff.toInt()
+                paint.strokeWidth = 2.6f
+                paint.style = Paint.Style.STROKE
+                when (action) {
+                    Action.CANCEL -> {
+                        canvas.drawLine(-7f, -7f, 7f, 7f, paint)
+                        canvas.drawLine(-7f, 7f, 7f, -7f, paint)
+                    }
+                    Action.ROTATE -> ControlIcons.get(view.context, "rotate_right")?.let {
+                        canvas.drawBitmap(it, null, icon, null)
+                    }
+                    Action.CONFIRM -> canvas.drawPath(check, paint)
                 }
-                Action.CONFIRM -> canvas.drawPath(check, paint)
             }
-            canvas.restoreToCount(save)
         }
     }
 }

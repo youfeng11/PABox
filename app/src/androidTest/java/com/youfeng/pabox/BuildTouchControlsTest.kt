@@ -4,6 +4,7 @@ import android.view.MotionEvent
 import android.view.View
 import androidx.test.platform.app.InstrumentationRegistry
 import com.youfeng.pabox.input.Binding
+import com.youfeng.pabox.input.ControlElementDescription
 import com.youfeng.pabox.input.InputControlsView
 import com.youfeng.pabox.input.SteamTouchControls
 import org.junit.Assert.*
@@ -11,6 +12,40 @@ import org.junit.Test
 
 class BuildTouchControlsTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+
+    @Test fun editSelectionSupportsAccessibilityClickAndIgnoresDragAndCancel() = instrumentation.runOnMainSync {
+        val overlay = InputControlsView(instrumentation.targetContext)
+        overlay.layout(0, 0, 800, 600)
+        overlay.elements.clear()
+        overlay.addElement(ControlElementDescription.mouseStick(0.5f, 0.5f))
+        var opens = 0
+        overlay.setEditMode(true) { if (it != null) opens++ }
+        fun dispatch(action: Int, time: Long, x: Float = 400f) {
+            val event = MotionEvent.obtain(0, time, action, x, 300f, 0)
+            try {
+                assertTrue(overlay.onTouchEvent(event))
+            } finally {
+                event.recycle()
+            }
+        }
+        dispatch(MotionEvent.ACTION_DOWN, 0)
+        dispatch(MotionEvent.ACTION_UP, 50)
+        assertEquals(0, opens)
+        assertTrue(overlay.isClickable)
+        assertTrue(overlay.performClick())
+        assertEquals(1, opens)
+        dispatch(MotionEvent.ACTION_DOWN, 0)
+        dispatch(MotionEvent.ACTION_UP, 400)
+        assertEquals(2, opens)
+        dispatch(MotionEvent.ACTION_DOWN, 0)
+        dispatch(MotionEvent.ACTION_CANCEL, 450)
+        dispatch(MotionEvent.ACTION_DOWN, 0)
+        dispatch(MotionEvent.ACTION_MOVE, 50, 550f)
+        dispatch(MotionEvent.ACTION_UP, 500, 550f)
+        assertEquals(2, opens)
+        overlay.setEditMode(false, null)
+        assertFalse(overlay.isClickable)
+    }
 
     @Test fun floatingActionsFollowPreviewWithAnEmptyLayout() = instrumentation.runOnMainSync {
         val overlay = testControls(instrumentation.targetContext)
