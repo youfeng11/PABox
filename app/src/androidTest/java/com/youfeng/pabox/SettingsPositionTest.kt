@@ -13,8 +13,9 @@ class SettingsPositionTest {
     fun restoresMergedButtonPositionWhenReopeningSettings() {
         val name = "overlay-position-test"
         val prefix = "inst:$name:"
-        val prefs = LauncherPreferences.requireSingleton().getSharedPrefs()
-        fun reopen() = SettingsViewModel(GameSettingsRepository.from(InstanceSettings(name)))
+        val preferences = LauncherPreferences(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext)
+        val prefs = preferences.getSharedPrefs()
+        fun reopen() = SettingsViewModel(GameSettingsRepository.from(InstanceSettings(name, preferences)))
         fun clearFixture() {
             val editor = prefs.edit()
             prefs.all.keys.filter { it.startsWith(prefix) }.forEach { editor.remove(it) }

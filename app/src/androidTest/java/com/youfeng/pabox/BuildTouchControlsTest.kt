@@ -13,7 +13,7 @@ class BuildTouchControlsTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
 
     @Test fun floatingActionsFollowPreviewWithAnEmptyLayout() = instrumentation.runOnMainSync {
-        val overlay = InputControlsView(instrumentation.targetContext, 1f)
+        val overlay = testControls(instrumentation.targetContext)
         val d = overlay.density()
         val w = (800 * d).toInt()
         val h = (400 * d).toInt()

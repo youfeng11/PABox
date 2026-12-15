@@ -4,6 +4,9 @@ import android.content.Context
 import android.os.SystemClock
 import android.text.format.DateUtils
 import com.youfeng.pabox.steam.install.SteamProgressEstimate
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
 
 /** History of completed launch stages. No partial attempts are persisted. */
 internal interface StartupHistory {
@@ -14,7 +17,8 @@ internal interface StartupHistory {
     fun record(key: String, millis: Long)
 }
 
-internal class StartupRepository(context: Context) : StartupHistory {
+@Singleton
+internal class StartupRepository @Inject constructor(@ApplicationContext context: Context) : StartupHistory {
     private val times = context.getSharedPreferences("steam_startup_times", Context.MODE_PRIVATE)
     override fun now() = SystemClock.elapsedRealtime()
     override fun firstLaunch() = !times.getBoolean("game_shown", times.getLong("GAME_latest", 0) > 0)
@@ -37,7 +41,8 @@ internal interface StartupText {
     fun elapsed(seconds: Long): String
 }
 
-internal class AndroidStartupText(private val app: Context) : StartupText {
+@Singleton
+internal class AndroidStartupText @Inject constructor(@param:ApplicationContext private val app: Context) : StartupText {
     override fun getString(id: Int, vararg args: Any) =
         if (args.isEmpty()) app.getString(id) else app.getString(id, *args)
     override fun quantity(id: Int, count: Int) = app.resources.getQuantityString(id, count, count)

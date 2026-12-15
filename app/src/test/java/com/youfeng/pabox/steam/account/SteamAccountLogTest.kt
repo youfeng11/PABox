@@ -1,13 +1,17 @@
 package com.youfeng.pabox.steam.account
 
+import java.nio.file.Files
+import java.nio.file.StandardOpenOption.APPEND
+import kotlinx.coroutines.cancel
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.nio.file.Files
-import java.nio.file.StandardOpenOption.APPEND
 
 class SteamAccountLogTest {
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)
+    private val accounts = SteamAccountSession(scope)
+    @org.junit.After fun closeScope() { scope.cancel() }
     @get:Rule val folder = TemporaryFolder()
     private fun event(name: String) = "SetLoginState: $name - OK\n".toByteArray()
 
@@ -69,11 +73,11 @@ class SteamAccountLogTest {
 
     @Test fun oldSessionCannotOverwriteTheNewSessionsState() {
         val runtime = folder.root.toPath()
-        val old = SteamAccountSession.begin(runtime, runtime)
-        val latest = SteamAccountSession.begin(runtime, runtime)
+        val old = accounts.begin(runtime, runtime)
+        val latest = accounts.begin(runtime, runtime)
         old.failed()
-        assertEquals(SteamAccountState.STARTING, SteamAccountSession.state.value)
+        assertEquals(SteamAccountState.STARTING, accounts.state.value)
         latest.failed()
-        assertEquals(SteamAccountState.FAILED, SteamAccountSession.state.value)
+        assertEquals(SteamAccountState.FAILED, accounts.state.value)
     }
 }

@@ -37,12 +37,13 @@ class DiagnosticAlertsTest {
     }
 
     @Test fun repeatedErrorsDoNotReplaceAnOpenReport() {
-        DiagnosticAlerts.show(Reason.GAME)
-        DiagnosticAlerts.show(Reason.RUNTIME)
-        assertEquals(Reason.GAME, DiagnosticAlerts.current.value)
-        DiagnosticAlerts.dismiss(Reason.RUNTIME)
-        assertEquals(Reason.GAME, DiagnosticAlerts.current.value)
-        DiagnosticAlerts.dismiss(Reason.GAME)
-        assertNull(DiagnosticAlerts.current.value)
+        val alerts = DiagnosticAlerts()
+        alerts.show(Reason.GAME)
+        alerts.show(Reason.RUNTIME)
+        assertEquals(Reason.GAME, alerts.current.value)
+        alerts.dismiss(Reason.RUNTIME)
+        assertEquals(Reason.GAME, alerts.current.value)
+        alerts.dismiss(Reason.GAME)
+        assertNull(alerts.current.value)
     }
 }

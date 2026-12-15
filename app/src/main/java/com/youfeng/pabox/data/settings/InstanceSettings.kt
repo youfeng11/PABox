@@ -3,8 +3,7 @@ package com.youfeng.pabox.data.settings
 import androidx.compose.ui.geometry.Offset
 
 /** Saved game display and input preferences. */
-class InstanceSettings(instanceName: String) {
-    private val global = LauncherPreferences.requireSingleton()
+class InstanceSettings(instanceName: String, private val global: LauncherPreferences) {
     private val preferences = global.getSharedPrefs()
     private val prefix = "inst:$instanceName:"
 
@@ -108,7 +107,7 @@ class InstanceSettings(instanceName: String) {
         preferences.edit().putString(prefix + "classic_controls", json).apply()
     }
 
-    internal fun getEscapeControlsJson(): String? = preferences.getString(prefix + "escape_controls", null)
+    internal fun getEscapeControlsJson(): String? = preferences.getString(prefix + "escape_controls", global.getEscapeControlsJson())
 
     internal fun getEscapeControlsVersion(): Int =
         if (preferences.contains(prefix + "escape_controls")) preferences.getInt(prefix + "escape_controls_version", 1)

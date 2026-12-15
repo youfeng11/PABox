@@ -9,6 +9,8 @@ import com.youfeng.pabox.steam.SteamDesktopSession
 import com.youfeng.pabox.steam.account.SteamAccountState
 import com.youfeng.pabox.steam.account.canUseWorkshop
 import com.youfeng.pabox.steam.install.GameAvailability
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,7 +41,8 @@ internal data class LauncherUiState(
     }
 }
 
-internal class LauncherViewModel(
+@HiltViewModel
+internal class LauncherViewModel @Inject constructor(
     private val repository: LauncherRepository,
     private val savedState: SavedStateHandle,
 ) : ViewModel() {
@@ -49,6 +52,7 @@ internal class LauncherViewModel(
     ))
     val state = current.asStateFlow()
     private var refresh: Job? = null
+    private var checkingClient: Job? = null
 
     init {
         viewModelScope.launch {
@@ -74,6 +78,10 @@ internal class LauncherViewModel(
     fun dispatch(action: LauncherAction) {
         val ui = current.value
         if (ui.closing || ui.desktop != null) return
+        if (checkingClient?.isActive == true) {
+            if (action != LauncherAction.Back && action != LauncherAction.DismissPrompt) return
+            checkingClient?.cancel()
+        }
         when (action) {
             LauncherAction.Primary -> {
                 if (ui.accountPrompt || ui.pendingDownload != null) return
@@ -106,8 +114,12 @@ internal class LauncherViewModel(
     }
 
     private fun requestSteam(destination: DesktopDestination) {
-        if (repository.hasSteamClient()) open(destination)
-        else current.update { it.copy(accountPrompt = false, pendingDownload = destination) }
+        checkingClient = viewModelScope.launch {
+            val installed = repository.hasSteamClient()
+            if (destination == DesktopDestination.Install && current.value.plan?.destination != destination) return@launch
+            if (installed) open(destination)
+            else current.update { it.copy(accountPrompt = false, pendingDownload = destination) }
+        }
     }
 
     private fun dismissPrompt() {

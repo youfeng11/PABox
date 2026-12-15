@@ -3,8 +3,12 @@ package com.youfeng.pabox.data.settings
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.appcompat.app.AppCompatDelegate
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
 
-class LauncherPreferences private constructor(context: Context) {
+@Singleton
+class LauncherPreferences @Inject constructor(@ApplicationContext context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun getSharedPrefs(): SharedPreferences = prefs
@@ -26,16 +30,8 @@ class LauncherPreferences private constructor(context: Context) {
 
     internal fun getEscapeControlsJson(): String? = prefs.getString("escape_controls", null)
     internal fun getEscapeControlsVersion(): Int = prefs.getInt("escape_controls_version", 1)
-    internal fun setEscapeControlsJson(json: String) {
-        prefs.edit().putString("escape_controls", json).putInt("escape_controls_version", 4).apply()
-    }
 
     internal fun getControlsLayoutVersion(): Int = prefs.getInt("input_controls_version", 1)
-
-    fun setControlsJson(json: String) {
-        prefs.edit().putString("input_controls", json)
-            .putInt("input_controls_version", CONTROLS_LAYOUT_VERSION).apply()
-    }
 
     fun getThemeMode(): Int = prefs.getInt("theme_mode", AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
 
@@ -48,18 +44,5 @@ class LauncherPreferences private constructor(context: Context) {
         private const val BUNDLE_VERSION = 12
         const val RENDER_SCALE_ABS_MIN = 25
         internal const val CONTROLS_LAYOUT_VERSION = 2
-        private var singleton: LauncherPreferences? = null
-
-        @JvmStatic
-        fun init(context: Context) {
-            singleton = LauncherPreferences(context.applicationContext)
-        }
-
-        @JvmStatic
-        fun getSingleton(): LauncherPreferences? = singleton
-
-        @JvmStatic
-        fun requireSingleton(): LauncherPreferences =
-            checkNotNull(singleton) { "LauncherPreferences is not initialized" }
     }
 }

@@ -1,17 +1,26 @@
 package com.youfeng.pabox.steam.account
 
+import com.youfeng.pabox.di.ApplicationScope
 import com.youfeng.pabox.steam.runtime.SteamClientInstall
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.util.concurrent.atomic.AtomicLong
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 /** One account/admission state for the real Steam process, shared by all app pages. */
-internal object SteamAccountSession {
+@Singleton
+internal class SteamAccountSession @Inject constructor(@param:ApplicationScope private val scope: CoroutineScope) {
+    private var observer: Job? = null
     private val generation = AtomicLong()
     private val retries = AtomicLong()
     private val current = MutableStateFlow(SteamAccountState.STOPPED)
@@ -28,11 +37,12 @@ internal object SteamAccountSession {
         closing: () -> Boolean = { false },
     ): Monitor {
         val id = generation.incrementAndGet()
+        observer?.cancel()
         current.value = SteamAccountState.STARTING
         return Monitor(id, runtime, closing, SteamAccountLog(runtime.resolve("profile/Steam/logs/steamui_login.txt")), directory, now)
     }
 
-    class Monitor internal constructor(
+    inner class Monitor internal constructor(
         private val id: Long, private val runtime: Path, private val closing: () -> Boolean,
         private val log: SteamAccountLog, private val directory: Path,
         private val now: () -> Long,
@@ -46,8 +56,10 @@ internal object SteamAccountSession {
         fun failed() { publish(SteamAccountState.FAILED) }
 
         fun observe(process: Process, onUnexpectedExit: () -> Unit = {}) {
-            Thread({
-                try {
+            synchronized(this@SteamAccountSession) {
+                if (generation.get() != id) return
+                observer?.cancel()
+                observer = scope.launch {
                     while (generation.get() == id && process.isAlive) {
                         try {
                             update(process)
@@ -56,19 +68,19 @@ internal object SteamAccountSession {
                             runCatching { Files.deleteIfExists(directory.resolve("license-check-granted")) }
                             publish(SteamAccountState.VERIFY_FAILED)
                         }
-                        Thread.sleep(1000)
+                        delay(1000)
                     }
-                    if (!process.isAlive) {
+                    if (!process.isAlive && generation.get() == id) {
                         runCatching { Files.deleteIfExists(directory.resolve("license-check-granted")) }
                         val failed = process.exitValue() != 0
                         publish(if (failed) SteamAccountState.FAILED else SteamAccountState.STOPPED)
                         if (failed && !closing() && generation.get() == id) onUnexpectedExit()
                     }
-                } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
-            }, "steam-account").apply { isDaemon = true }.start()
+                }
+            }
         }
 
-        private fun update(process: Process) {
+        private suspend fun update(process: Process) {
             val auth = log.read()
             val retry = retries.get()
             if (retry != observedRetry) { admission.retry(); observedRetry = retry }
@@ -101,7 +113,7 @@ internal object SteamAccountSession {
             }
         }
 
-        private fun verify(process: Process, version: Long): SteamLicenseResult {
+        private suspend fun verify(process: Process, version: Long): SteamLicenseResult {
             val request = "$id-$version-${++requestNumber}"
             val temporary = directory.resolve("license-check-request.new")
             Files.write(temporary, request.toByteArray(Charsets.US_ASCII))
@@ -114,13 +126,13 @@ internal object SteamAccountSession {
                 if (Files.isRegularFile(file)) {
                     SteamAccountAdmission.parseReply(Files.readAllBytes(file).toString(Charsets.US_ASCII), request)?.let { return it }
                 }
-                Thread.sleep(500)
+                delay(500)
             }
             return SteamLicenseResult.UNAVAILABLE
         }
 
         private fun publish(value: SteamAccountState) {
-            synchronized(SteamAccountSession) {
+            synchronized(this@SteamAccountSession) {
                 if (generation.get() != id) return
                 if (value.hasAcceptedAccount && observedRetry != retries.get()) return
                 // Do not interpret a shutdown, reconnect or initial credentials prompt as user logout.

@@ -6,10 +6,13 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.AtomicFile
 import com.youfeng.pabox.input.GamepadMapping
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.IOException
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal interface GamepadRepository {
     fun keys(): List<Int>
@@ -17,7 +20,8 @@ internal interface GamepadRepository {
     fun reset()
 }
 
-internal class InputToolsRepository(private val context: Context) : GamepadRepository {
+@Singleton
+internal class InputToolsRepository @Inject constructor(@param:ApplicationContext private val context: Context) : GamepadRepository {
     private val background = AtomicFile(File(context.filesDir, "editor_bg.png"))
 
     override fun keys(): List<Int> {

@@ -2,30 +2,43 @@ package com.youfeng.pabox.steam
 
 import android.app.Application
 import android.view.WindowMetrics
-import com.youfeng.pabox.data.settings.InstanceSettings
+import com.youfeng.pabox.data.settings.GameSettingsRepository
+import com.youfeng.pabox.di.ApplicationScope
 import com.youfeng.pabox.steam.account.SteamAccountSession
 import com.youfeng.pabox.steam.account.SteamAccountState
 import com.youfeng.pabox.steam.runtime.SteamRuntimeProvisioner
 import java.io.IOException
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlin.concurrent.withLock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 /** Owns the client process, including handoff from prelaunch and serialized cleanup.
  * Native process and frame operations are blocking and run on the dedicated session thread.
  */
-internal class SteamSessionRepository(
+@Singleton
+internal class SteamSessionRepository @Inject constructor(
     private val app: Application,
-    private val settings: InstanceSettings,
+    private val settings: GameSettingsRepository,
+    private val accounts: SteamAccountSession,
+    private val prelauncher: SteamPrelaunch,
+    private val factory: SteamDesktopSession.Factory,
+    @param:ApplicationScope private val scope: CoroutineScope,
 ) {
     fun prelaunch(metrics: WindowMetrics) {
-        if (SteamRuntimeProvisioner.hasClient(SteamRuntimeProvisioner.location(app))) {
-            SteamPrelaunch.start(app, SteamDesktopConfig.forLauncher(metrics, settings))
-        }
+        prelauncher.start(app, SteamDesktopConfig.forLauncher(metrics, settings.state.value))
     }
 
-    fun viewport(width: Int, height: Int) = SteamDesktopConfig.forViewport(width, height, settings)
-    fun setStopped(owner: Any, stopped: Boolean) = SteamPrelaunch.setLauncherStopped(owner, stopped)
-    fun closePrelaunch(owner: Any) = SteamPrelaunch.closeFromLauncher(owner)
-    fun closeAll(owner: Any, done: () -> Unit) = SteamPrelaunch.closeAll(owner, done)
+    // Closing pipes, proxies and the native process must not block Activity teardown.
+    fun shutdown(session: SteamDesktopSession) {
+        scope.launch { session.close() }
+    }
+
+    fun viewport(width: Int, height: Int) = SteamDesktopConfig.forViewport(width, height, settings.state.value)
+    fun setStopped(owner: Any, stopped: Boolean) = prelauncher.setLauncherStopped(owner, stopped)
+    fun closePrelaunch(owner: Any) = prelauncher.closeFromLauncher(owner)
+    suspend fun closeAll(owner: Any) = prelauncher.closeAll(owner)
     fun graphics() = SteamDesktopSession.prepareDirectGraphics(app)
 
     fun runSession(
@@ -39,14 +52,14 @@ internal class SteamSessionRepository(
         attach: (SteamDesktopSession) -> String,
         connected: (SteamDesktopSession, Process) -> Unit,
     ) {
-        SteamPrelaunch.containerLock.withLock {
+        prelauncher.containerLock.withLock {
             if (cancelled()) return
-            val usesSteam = mode.selectClient(initialAccount, SteamAccountSession.state.value) {
+            val usesSteam = mode.selectClient(initialAccount, accounts.state.value) {
                 SteamRuntimeProvisioner.canPrelaunch(SteamRuntimeProvisioner.location(app))
             }
-            val running = SteamPrelaunch.claim(config, usesSteam)
+            val running = prelauncher.claim(config, usesSteam)
             var previous = -1
-            val session = running?.session ?: SteamDesktopSession.prepare(app, mode, usesSteam, cancelled, { complete, total ->
+            val session = running?.session ?: factory.prepare(mode, usesSteam, cancelled, { complete, total ->
                 val percent = if (total > 0) minOf(100L, complete * 100 / total).toInt() else 0
                 if (percent != previous) {
                     previous = percent

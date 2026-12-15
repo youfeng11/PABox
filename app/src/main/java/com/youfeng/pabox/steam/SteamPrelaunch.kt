@@ -2,14 +2,25 @@ package com.youfeng.pabox.steam
 
 import android.content.Context
 import android.util.Log
+import com.youfeng.pabox.di.ApplicationScope
 import com.youfeng.pabox.diagnostics.DiagnosticAlerts
 import com.youfeng.pabox.steam.runtime.SteamRuntimeProvisioner
 import java.io.IOException
 import java.util.concurrent.locks.ReentrantLock
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlin.concurrent.withLock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 
 /** Starts the shared Steam client without an Activity and hands it to the desktop on request. */
-internal object SteamPrelaunch {
+@Singleton
+internal class SteamPrelaunch @Inject constructor(
+    @param:ApplicationScope private val scope: CoroutineScope,
+    private val factory: SteamDesktopSession.Factory,
+    private val alerts: DiagnosticAlerts,
+) {
     val containerLock = ReentrantLock()
 
     class Running(val session: SteamDesktopSession, val process: Process)
@@ -37,21 +48,21 @@ internal object SteamPrelaunch {
         val attempt = Attempt(config)
         pending = attempt
         val app = context.applicationContext
-        Thread({
+        scope.launch {
             containerLock.withLock {
                 if (attempt.cancelled) return@withLock
                 if (!SteamRuntimeProvisioner.canPrelaunch(SteamRuntimeProvisioner.location(app))) {
-                    synchronized(this) { if (pending === attempt) pending = null }
+                    synchronized(this@SteamPrelaunch) { if (pending === attempt) pending = null }
                     return@withLock
                 }
                 try {
-                    val session = SteamDesktopSession.prepare(
-                        app, SteamDesktopSession.Mode.IDLE, true, { attempt.cancelled }, { _, _ -> }, {},
+                    val session = factory.prepare(
+                        SteamDesktopSession.Mode.IDLE, true, { attempt.cancelled }, { _, _ -> }, {},
                     )
                     attempt.session = session
                     session.configureDesktop()
                     val worker = SteamDesktopSession.prepareDirectGraphics(app)
-                    attempt.process = session.start(config, worker) {}
+                    attempt.process = session.start(config, worker, Runnable {}) { onUnexpectedExit(session) }
                     if (launcherStopped && !attempt.cancelled) session.prepareForShutdown()
                     Log.i(TAG, "Steam prelaunch started at ${config.screenWidth}x${config.screenHeight}")
                 } catch (failure: IOException) {
@@ -59,7 +70,7 @@ internal object SteamPrelaunch {
                         Log.w(TAG, "Steam prelaunch failed", failure)
                         if (failure !is SteamRuntimeProvisioner.ClientDownloadFailure &&
                             DiagnosticAlerts.seriousFailure(failure)) {
-                            DiagnosticAlerts.show(DiagnosticAlerts.Reason.RUNTIME)
+                            alerts.show(DiagnosticAlerts.Reason.RUNTIME)
                         }
                     }
                     attempt.cancel()
@@ -69,15 +80,15 @@ internal object SteamPrelaunch {
                     Thread.currentThread().interrupt()
                 }
             }
-        }, "steam-prelaunch").start()
+        }
     }
 
     // After handoff the desktop host handles the failure instead.
     @Synchronized
-    fun onUnexpectedExit(session: SteamDesktopSession) {
+    private fun onUnexpectedExit(session: SteamDesktopSession) {
         val attempt = pending ?: return
         if (!attempt.cancelled && attempt.session === session) {
-            DiagnosticAlerts.show(DiagnosticAlerts.Reason.RUNTIME)
+            alerts.show(DiagnosticAlerts.Reason.RUNTIME)
         }
     }
 
@@ -117,35 +128,33 @@ internal object SteamPrelaunch {
         if (owner !== launcher) return false
         owner = null
         val attempt = pending ?: return false
-        attempt.cancel()
+        attempt.cancelled = true
         return true
     }
 
     /** Call with containerLock held after cancel. */
-    fun drainCancelled() {
+    private fun drainCancelled() {
         val attempt = synchronized(this) {
             pending?.takeIf { it.cancelled }?.also { pending = null }
         }
-        attempt?.session?.awaitShutdown()
+        attempt?.session?.let { session ->
+            session.close()
+            session.awaitShutdown()
+        }
     }
 
     fun closeFromLauncher(launcher: Any) {
         if (!cancel(launcher)) return
-        Thread({
+        scope.launch {
             containerLock.withLock { drainCancelled() }
-        }, "steam-prelaunch-exit").start()
-    }
-
-    fun closeAll(launcher: Any, onClosed: () -> Unit) {
-        if (!cancel(launcher) && !containerLock.isLocked) {
-            onClosed()
-            return
         }
-        Thread({
-            containerLock.withLock { drainCancelled() }
-            android.os.Handler(android.os.Looper.getMainLooper()).post { onClosed() }
-        }, "steam-app-exit").start()
     }
 
-    private const val TAG = "SteamPrelaunch"
+    suspend fun closeAll(launcher: Any) {
+        if (!cancel(launcher) && !containerLock.isLocked) return
+        // Session cleanup outlives the window. The caller only waits while its Activity is alive.
+        scope.async { containerLock.withLock { drainCancelled() } }.await()
+    }
+
+    private companion object { const val TAG = "SteamPrelaunch" }
 }

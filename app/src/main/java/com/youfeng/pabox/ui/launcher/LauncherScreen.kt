@@ -82,7 +82,7 @@ import com.youfeng.pabox.ui.settings.SettingChange
 internal fun LauncherContent(
     ui: LauncherUiState, settings: GameSettings, onAction: (LauncherAction) -> Unit,
     onSetting: (SettingChange) -> Unit, onGitHub: () -> Unit,
-    onDesktopBack: () -> Unit, desktopContent: @Composable () -> Unit,
+    onDesktopBack: () -> Unit, onReport: () -> Unit, desktopContent: @Composable () -> Unit,
 ) {
     if (ui.closing) {
         DesktopScreen(
@@ -148,7 +148,7 @@ internal fun LauncherContent(
                     LauncherPage.Desktop -> currentDesktop()
                     LauncherPage.Settings -> LauncherSettingsScreen(
                         preferences, { onAction(LauncherAction.Back) }, latest.account,
-                        onAccount = { onAction(LauncherAction.Account) }, onChange = onSetting,
+                        onAccount = { onAction(LauncherAction.Account) }, onReport = onReport, onChange = onSetting,
                     )
                 }
             }

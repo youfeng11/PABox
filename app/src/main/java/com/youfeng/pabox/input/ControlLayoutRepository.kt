@@ -1,17 +1,24 @@
 package com.youfeng.pabox.input
 
-import android.content.res.AssetManager
+import android.content.Context
 import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.youfeng.pabox.data.settings.InstanceSettings
 import com.youfeng.pabox.data.settings.LauncherPreferences
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
 
 /** Reads, migrates and persists the three existing control layouts. */
-internal class ControlLayoutRepository(private val assets: AssetManager, instanceName: String?) {
-    private val instance = instanceName?.let(::InstanceSettings)
-    val haptics get() = instance?.isHapticFeedback() ?: (LauncherPreferences.getSingleton()?.isHapticFeedback() == true)
-    val touchEnabled get() = instance?.usesTouchAdaptation() ?: true
+@Singleton
+internal class ControlLayoutRepository @Inject constructor(
+    @ApplicationContext context: Context,
+    private val instance: InstanceSettings,
+) {
+    private val assets = context.assets
+    val haptics get() = instance.isHapticFeedback()
+    val touchEnabled get() = instance.usesTouchAdaptation()
     fun encode(elements: List<ControlElementDescription>) = GSON.toJson(elements)
 
     private val classicLayout by lazy { readLayout(CLASSIC_ASSET) }
@@ -27,10 +34,8 @@ internal class ControlLayoutRepository(private val assets: AssetManager, instanc
 
     fun load(touchAdaptation: Boolean, inEscapeMode: Boolean): List<ControlElementDescription?> {
         if (touchAdaptation && inEscapeMode) {
-            val saved = (instance?.getEscapeControlsJson()
-                ?: LauncherPreferences.getSingleton()?.getEscapeControlsJson())?.let(::parse)
-            val version = instance?.getEscapeControlsVersion()
-                ?: LauncherPreferences.getSingleton()?.getEscapeControlsVersion() ?: 1
+            val saved = instance.getEscapeControlsJson()?.let(::parse)
+            val version = instance.getEscapeControlsVersion()
             val additions = if (saved != null) escapeLayout.filter { description ->
                 val binding = description?.bindings?.firstOrNull()
                 val required = (version < 2 && binding == Binding.CYCLE_ESCAPE_TARGET.name) ||
@@ -48,14 +53,13 @@ internal class ControlLayoutRepository(private val assets: AssetManager, instanc
             return layout
         }
         if (!touchAdaptation) {
-            val saved = instance?.getClassicControlsJson()?.let(::parse)
+            val saved = instance.getClassicControlsJson()?.let(::parse)
             return saved?.also(::addDefaultIcons) ?: classicLayout
         }
-        val launcher = LauncherPreferences.getSingleton()
-        val saved = (instance?.getControlsJson() ?: launcher?.getControlsJson())?.let(::parse)
+        val saved = instance.getControlsJson()?.let(::parse)
         if (saved == null) return defaultLayout
 
-        val version = instance?.getControlsLayoutVersion() ?: launcher?.getControlsLayoutVersion() ?: 1
+        val version = instance.getControlsLayoutVersion()
         return if (version >= LauncherPreferences.CONTROLS_LAYOUT_VERSION) {
             withoutBuildButtons(saved)
         } else {
@@ -102,17 +106,10 @@ internal class ControlLayoutRepository(private val assets: AssetManager, instanc
     }
 
     fun save(touchAdaptation: Boolean, inEscapeMode: Boolean, json: String) {
-        if (touchAdaptation && inEscapeMode) {
-            if (instance != null) instance.setEscapeControlsJson(json)
-            else LauncherPreferences.getSingleton()?.setEscapeControlsJson(json)
-            return
-        }
-        if (instance != null) {
-            val settings = instance
-            if (touchAdaptation) settings.setControlsJson(json)
-            else settings.setClassicControlsJson(json)
-        } else {
-            LauncherPreferences.getSingleton()?.setControlsJson(json)
+        when {
+            !touchAdaptation -> instance.setClassicControlsJson(json)
+            inEscapeMode -> instance.setEscapeControlsJson(json)
+            else -> instance.setControlsJson(json)
         }
     }
 

@@ -1,7 +1,6 @@
 package com.youfeng.pabox.game
 
 import com.youfeng.pabox.BuildConfig
-import com.youfeng.pabox.data.AppStorage
 import java.io.DataInputStream
 import java.io.File
 import java.io.IOException
@@ -9,13 +8,6 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 internal const val GAME_EXECUTABLE = "PrisonArchitect.x86_64"
-
-class GameInstance(private val name: String) {
-    val gamePath: String
-        get() = AppStorage.requireSingleton().getInstanceDir(name).absolutePath
-
-    fun isComplete(): Boolean = GameFiles.complete(File(gamePath))
-}
 
 internal object GameFiles {
     val required = BuildConfig.REQUIRED_GAME_FILES.split(',')

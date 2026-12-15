@@ -62,6 +62,7 @@ import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.ui.NavDisplay
 import com.youfeng.pabox.R
 import com.youfeng.pabox.data.settings.GameSettings
+import com.youfeng.pabox.input.InputControlsView
 import com.youfeng.pabox.ui.common.MinimumTouchTarget
 import com.youfeng.pabox.ui.common.MovableOverlay
 import com.youfeng.pabox.ui.common.OptionDialog
@@ -92,7 +93,7 @@ internal data class SteamStatusCard(
 )
 
 /** The X11 surface and the key callback live only as long as this view. */
-internal class SteamDesktopUi {
+internal class SteamDesktopUi(private val controlsFactory: InputControlsView.Factory) {
     private var mapperKeyHandler: ((KeyEvent) -> Boolean)? = null
     fun handleToolKey(event: KeyEvent): Boolean = mapperKeyHandler?.invoke(event) == true
 
@@ -148,7 +149,7 @@ internal class SteamDesktopUi {
                             SteamPage.Desktop -> Unit
                             SteamPage.Controls -> ControlsEditorRoute(
                                 editor, editorSettings.editorPosition, preferences::moveEditor,
-                                editorSettings.editorScale, onToolBack, onControlsSaved,
+                                editorSettings.editorScale, onToolBack, onControlsSaved, controlsFactory,
                             )
                             SteamPage.Gamepad -> GamepadMapperRoute(mapper, onToolBack) { mapperKeyHandler = it }
                         }

@@ -33,6 +33,10 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.youfeng.pabox.data.settings.GameSettings
 import com.youfeng.pabox.data.settings.RenderQuality
+import com.youfeng.pabox.diagnostics.DiagnosticAlerts.Reason
+import com.youfeng.pabox.ui.settings.LogUploadDialog
+import com.youfeng.pabox.ui.settings.ReportDialog
+import com.youfeng.pabox.ui.settings.ReportState
 import com.youfeng.pabox.input.Binding
 import com.youfeng.pabox.input.ControlElementDescription
 import com.youfeng.pabox.input.InputControlsView
@@ -92,11 +96,38 @@ class ComposeScreensTest {
     }
 
     @Test
+    fun reportPreviewIsOptInAndCannotSubmitTwice() {
+        var state by mutableStateOf<ReportState>(ReportState.Review(listOf("sample line")))
+        var uploads = 0
+        var copied = ""
+        compose.setContent {
+            PABoxTheme {
+                LogUploadDialog(
+                    ReportDialog(Reason.GAME, state),
+                    onUpload = { uploads++; state = ReportState.Uploading },
+                    onCopy = { copied = it },
+                    dismiss = {},
+                )
+            }
+        }
+        compose.onNodeWithText("sample line").assertDoesNotExist()
+        compose.onNodeWithText(label(R.string.report_preview)).performClick()
+        compose.onNodeWithText("sample line").assertExists()
+        compose.runOnIdle { assertEquals(0, uploads) }
+        compose.onNodeWithText(label(R.string.report_title)).performClick()
+        compose.onNodeWithText(label(R.string.report_title)).assertDoesNotExist()
+        compose.onNodeWithText(label(R.string.report_uploading)).assertExists()
+        compose.runOnIdle { assertEquals(1, uploads); state = ReportState.Sent("PA-TEST") }
+        compose.onNodeWithText(label(R.string.report_copy)).performClick()
+        compose.runOnIdle { assertEquals("PA-TEST", copied) }
+    }
+
+    @Test
     fun primaryActionTracksSignInRegistrationAndLocalFiles() {
         var ui by mutableStateOf(LauncherUiState(files = GameAvailability.BUNDLED))
         var action: LauncherAction? = null
         compose.setContent {
-            PABoxTheme { LauncherContent(ui, GameSettings(), { action = it }, {}, {}, {}, {}) }
+            PABoxTheme { LauncherContent(ui, GameSettings(), { action = it }, {}, {}, {}, {}, {}) }
         }
         compose.onNodeWithText(label(R.string.game_first_launch)).assertIsDisplayed()
         compose.onNodeWithText(label(R.string.steam_play)).performClick()
@@ -126,7 +157,7 @@ class ComposeScreensTest {
     fun settingsMovesInAndOutBeforeThePreviousPageIsDisposed() {
         var ui by mutableStateOf(LauncherUiState(files = GameAvailability.REGISTERED))
         compose.setContent {
-            PABoxTheme { LauncherContent(ui, GameSettings(), {}, {}, {}, {}, {}) }
+            PABoxTheme { LauncherContent(ui, GameSettings(), {}, {}, {}, {}, {}, {}) }
         }
         val back = compose.onNodeWithContentDescription(label(R.string.steam_workshop_back))
         val play = compose.onNodeWithText(label(R.string.steam_play))
@@ -157,7 +188,7 @@ class ComposeScreensTest {
         var ui by mutableStateOf(LauncherUiState(files = GameAvailability.REGISTERED))
         var settings by mutableStateOf(GameSettings())
         compose.setContent {
-            PABoxTheme { LauncherContent(ui, settings, {}, {}, {}, {}, {}) }
+            PABoxTheme { LauncherContent(ui, settings, {}, {}, {}, {}, {}, {}) }
         }
         compose.onNodeWithText(label(R.string.steam_account_title)).assertExists()
         compose.runOnIdle { ui = ui.copy(account = SteamAccountState.READY) }
@@ -373,7 +404,7 @@ class ComposeScreensTest {
     fun directTouchHidesCursorAndMouseStickShowsIt() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         compose.runOnUiThread {
-            val overlay = InputControlsView(context, 1f).apply {
+            val overlay = testControls(context).apply {
                 elements.clear()
                 layout(0, 0, 120, 120)
             }

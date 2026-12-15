@@ -1,17 +1,21 @@
 package com.youfeng.pabox.steam.account
 
 import com.youfeng.pabox.steam.runtime.SteamClientInstall
-import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
-import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption.APPEND
+import kotlinx.coroutines.cancel
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class SteamAccountSessionTest {
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)
+    private val accounts = SteamAccountSession(scope)
+    @org.junit.After fun closeScope() { scope.cancel() }
     @get:Rule val folder = TemporaryFolder()
     private class Client : Process() {
         @Volatile private var alive = true
@@ -26,7 +30,7 @@ class SteamAccountSessionTest {
     private fun until(condition: () -> Boolean) {
         val deadline = System.nanoTime() + 7_000_000_000L
         while (!condition() && System.nanoTime() < deadline) Thread.sleep(20)
-        assertTrue("Expected account transition; current state is ${SteamAccountSession.state.value}", condition())
+        assertTrue("Expected account transition; current state is ${accounts.state.value}", condition())
     }
     private fun login(runtime: Path) {
         val file = runtime.resolve("profile/Steam/logs/steamui_login.txt")
@@ -47,15 +51,15 @@ class SteamAccountSessionTest {
         val directory = folder.newFolder("session").toPath()
         val client = Client()
         try {
-            SteamAccountSession.begin(runtime, directory).observe(client)
+            accounts.begin(runtime, directory).observe(client)
             login(runtime)
             val token = token(directory)
-            assertEquals(SteamAccountState.VERIFYING, SteamAccountSession.state.value)
+            assertEquals(SteamAccountState.VERIFYING, accounts.state.value)
             reply(directory, "stale-request", "owned")
             Thread.sleep(600)
-            assertEquals(SteamAccountState.VERIFYING, SteamAccountSession.state.value)
+            assertEquals(SteamAccountState.VERIFYING, accounts.state.value)
             reply(directory, token, "owned")
-            until { SteamAccountSession.state.value == SteamAccountState.READY }
+            until { accounts.state.value == SteamAccountState.READY }
             assertTrue(Files.isRegularFile(directory.resolve("license-check-granted")))
         } finally { client.destroy() }
     }
@@ -64,11 +68,11 @@ class SteamAccountSessionTest {
         val directory = folder.newFolder("session").toPath()
         val client = Client()
         try {
-            SteamAccountSession.begin(runtime, directory).observe(client)
+            accounts.begin(runtime, directory).observe(client)
             login(runtime)
             reply(directory, token(directory), "not-owned")
-            until { SteamAccountSession.state.value == SteamAccountState.REJECTED }
-            assertFalse(SteamAccountSession.state.value.canUseWorkshop)
+            until { accounts.state.value == SteamAccountState.REJECTED }
+            assertFalse(accounts.state.value.canUseWorkshop)
             assertFalse(Files.exists(directory.resolve("license-check-granted")))
         } finally { client.destroy() }
     }
@@ -78,18 +82,18 @@ class SteamAccountSessionTest {
         val client = Client()
         val time = java.util.concurrent.atomic.AtomicLong()
         try {
-            SteamAccountSession.begin(runtime, directory, time::get).observe(client)
+            accounts.begin(runtime, directory, time::get).observe(client)
             login(runtime)
             val initial = token(directory)
             reply(directory, initial, "owned-offline")
-            until { SteamAccountSession.state.value == SteamAccountState.OFFLINE }
+            until { accounts.state.value == SteamAccountState.OFFLINE }
             Files.delete(directory.resolve("license-check-request"))
             time.set(31_000_000_000L)
             val next = token(directory)
             assertNotEquals(initial, next)
-            assertEquals(SteamAccountState.OFFLINE, SteamAccountSession.state.value)
+            assertEquals(SteamAccountState.OFFLINE, accounts.state.value)
             reply(directory, next, "owned")
-            until { SteamAccountSession.state.value.canUseWorkshop }
+            until { accounts.state.value.canUseWorkshop }
             assertTrue(directory.resolve("license-check-granted").toFile().readText().startsWith("online "))
         } finally { client.destroy() }
     }
@@ -99,13 +103,13 @@ class SteamAccountSessionTest {
         val directory = runtime.resolve("not-created-yet")
         val client = Client()
         try {
-            SteamAccountSession.begin(runtime, directory).observe(client)
+            accounts.begin(runtime, directory).observe(client)
             login(runtime)
-            until { SteamAccountSession.state.value == SteamAccountState.VERIFY_FAILED }
+            until { accounts.state.value == SteamAccountState.VERIFY_FAILED }
             Files.createDirectory(directory)
-            SteamAccountSession.retryLicense()
+            accounts.retryLicense()
             reply(directory, token(directory), "owned")
-            until { SteamAccountSession.state.value == SteamAccountState.READY }
+            until { accounts.state.value == SteamAccountState.READY }
         } finally { client.destroy() }
     }
 
@@ -115,13 +119,13 @@ class SteamAccountSessionTest {
         val client = Client()
         val log = runtime.resolve("profile/Steam/logs/steamui_login.txt")
         try {
-            SteamAccountSession.begin(runtime, session).observe(client)
+            accounts.begin(runtime, session).observe(client)
             login(runtime)
             reply(session, token(session), "owned")
-            until { SteamAccountSession.state.value == SteamAccountState.READY }
+            until { accounts.state.value == SteamAccountState.READY }
             assertTrue(SteamClientInstall.autoLoginEnabled(runtime))
             Files.write(log, "SetLoginState: WaitingForCredentials - OK\n".toByteArray(), APPEND)
-            until { SteamAccountSession.state.value == SteamAccountState.SIGNED_OUT }
+            until { accounts.state.value == SteamAccountState.SIGNED_OUT }
             assertTrue(SteamClientInstall.autoLoginEnabled(runtime))
             Files.write(log, "SetLoginState: Logout - OK\nSetLoginState: NoUser - OK\n".toByteArray(), APPEND)
             until { !SteamClientInstall.autoLoginEnabled(runtime) }
@@ -136,9 +140,9 @@ class SteamAccountSessionTest {
         SteamClientInstall.setPrelaunch(runtime, true)
         Files.createDirectories(log.parent)
         try {
-            SteamAccountSession.begin(runtime, session, closing = { true }).observe(client)
+            accounts.begin(runtime, session, closing = { true }).observe(client)
             Files.write(log, "SetLoginState: LoggedOut - OK\n".toByteArray())
-            until { SteamAccountSession.state.value == SteamAccountState.SIGNED_OUT }
+            until { accounts.state.value == SteamAccountState.SIGNED_OUT }
             assertTrue(SteamClientInstall.autoLoginEnabled(runtime))
         } finally { client.destroy() }
     }

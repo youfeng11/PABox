@@ -2,10 +2,12 @@ package com.youfeng.pabox.ui.settings
 
 import androidx.compose.ui.geometry.Offset
 import androidx.lifecycle.ViewModel
-import com.youfeng.pabox.data.settings.MobileGLBackend
 import com.youfeng.pabox.data.settings.FrameRateLimit
 import com.youfeng.pabox.data.settings.GameSettingsRepository
+import com.youfeng.pabox.data.settings.MobileGLBackend
 import com.youfeng.pabox.data.settings.RenderQuality
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 
 internal sealed interface SettingChange {
     data class Quality(val value: RenderQuality) : SettingChange
@@ -17,7 +19,8 @@ internal sealed interface SettingChange {
     data class TouchAdaptation(val value: Boolean) : SettingChange
 }
 
-internal class SettingsViewModel(private val repository: GameSettingsRepository) : ViewModel() {
+@HiltViewModel
+internal class SettingsViewModel @Inject constructor(private val repository: GameSettingsRepository) : ViewModel() {
     val state = repository.state
     fun applyChange(change: SettingChange) = when (change) {
         is SettingChange.Quality -> setQuality(change.value)

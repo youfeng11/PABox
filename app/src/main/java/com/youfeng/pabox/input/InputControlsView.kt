@@ -18,14 +18,22 @@ import android.view.View
 import com.youfeng.pabox.R
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.AVATAR_ESCAPE
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.AVATAR_NONE
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
 import kotlin.math.abs
 
 /** Routes touch to the control layout and lets the editor select and position the same elements. */
-class InputControlsView @JvmOverloads constructor(
-    context: Context,
-    private val renderScale: Float,
-    instanceName: String? = null
+class InputControlsView @AssistedInject internal constructor(
+    @Assisted context: Context,
+    @param:Assisted private val renderScale: Float,
+    private val layouts: ControlLayoutRepository,
 ) : View(context) {
+    @AssistedFactory
+    internal interface Factory {
+        fun create(context: Context, renderScale: Float): InputControlsView
+    }
+
     interface InputSink {
         fun move(x: Int, y: Int)
         fun binding(binding: Binding, pressed: Boolean, x: Int, y: Int)
@@ -105,7 +113,6 @@ class InputControlsView @JvmOverloads constructor(
         color = 0xC0000000.toInt()
     }
     private val hapticEnabled: Boolean
-    private val layouts = ControlLayoutRepository(context.assets, instanceName)
 
     init {
         isFocusable = false

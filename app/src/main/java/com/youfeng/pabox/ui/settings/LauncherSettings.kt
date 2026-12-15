@@ -33,7 +33,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.youfeng.pabox.data.settings.MobileGLBackend
 import com.youfeng.pabox.R
-import com.youfeng.pabox.diagnostics.DiagnosticAlerts
 import com.youfeng.pabox.ui.common.EdgeToEdgePage
 import com.youfeng.pabox.data.settings.FrameRateLimit
 import com.youfeng.pabox.data.settings.GameSettings
@@ -51,6 +50,7 @@ internal fun LauncherSettingsScreen(
     onBack: () -> Unit,
     accountState: SteamAccountState = SteamAccountState.STOPPED,
     onAccount: () -> Unit,
+    onReport: () -> Unit,
     onChange: (SettingChange) -> Unit,
 ) {
     val (quality, frameRate, showFps, touchAdaptation) = settings
@@ -118,7 +118,8 @@ internal fun LauncherSettingsScreen(
                 DisplaySetting(
                     stringResource(R.string.report_title),
                     stringResource(R.string.report_summary),
-                ) { DiagnosticAlerts.show(DiagnosticAlerts.Reason.MANUAL) }
+                    onReport,
+                )
             }
         }
     }

@@ -2,20 +2,21 @@ package com.youfeng.pabox.steam.runtime
 
 import android.content.Context
 import com.youfeng.pabox.data.settings.LauncherPreferences
-import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
-import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Paths
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import javax.inject.Inject
+import javax.inject.Singleton
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
+import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
 
 /** Extracts the bundled x86-64 compatibility libraries. */
-internal object RuntimeLibraries {
-    @JvmStatic
+@Singleton
+internal class RuntimeLibraries @Inject constructor(private val preferences: LauncherPreferences) {
     @Synchronized
     @Throws(IOException::class)
     fun prepare(context: Context) {
-        val preferences = LauncherPreferences.requireSingleton()
         if (preferences.areDependenciesInstalled()) return
 
         val root = context.filesDir.toPath().resolve("dependencies")

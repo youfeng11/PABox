@@ -32,18 +32,19 @@ import android.widget.FrameLayout
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import com.youfeng.pabox.data.settings.FrameRateLimit
+import androidx.lifecycle.lifecycleScope
+import com.youfeng.pabox.diagnostics.DiagnosticAlerts
+import com.youfeng.pabox.gamepatch.GameTouchProtocol
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.CANCEL_DRAG
-import com.youfeng.pabox.gamepatch.GameTouchProtocol.MENU_FLING
-import com.youfeng.pabox.gamepatch.GameTouchProtocol.TOUCH_STOP
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.DRAG_BUILD
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.DRAG_CAMERA
-import com.youfeng.pabox.gamepatch.GameTouchProtocol.DRAG_HELD
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.DRAG_ESCAPE
+import com.youfeng.pabox.gamepatch.GameTouchProtocol.DRAG_HELD
+import com.youfeng.pabox.gamepatch.GameTouchProtocol.HIDE_PREVIEW
+import com.youfeng.pabox.gamepatch.GameTouchProtocol.MENU_FLING
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.PLACE_AREA_PREVIEW
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.PLACE_AREA_REMOVAL
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.PLACE_ARMED
-import com.youfeng.pabox.gamepatch.GameTouchProtocol.HIDE_PREVIEW
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.PLACE_CANCEL
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.PLACE_CAN_CONFIRM
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.PLACE_CONFIRM
@@ -51,6 +52,7 @@ import com.youfeng.pabox.gamepatch.GameTouchProtocol.PLACE_PREVIEW
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.PLACE_TAP
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.PLACE_TOOLBAR
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.TOUCH_PAN_SUBPIXELS
+import com.youfeng.pabox.gamepatch.GameTouchProtocol.TOUCH_STOP
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.TOUCH_ZOOM_LOG_UNITS
 import com.youfeng.pabox.input.Binding
 import com.youfeng.pabox.input.ClassicSteamTouchControls
@@ -59,27 +61,24 @@ import com.youfeng.pabox.input.GameTouchLayout
 import com.youfeng.pabox.input.GamepadHandler
 import com.youfeng.pabox.input.InputControlsView
 import com.youfeng.pabox.input.SteamTouchControls
-import com.youfeng.pabox.steam.GameOutput
+import com.youfeng.pabox.steam.DesktopFrames
 import com.youfeng.pabox.steam.SteamDesktopConfig
 import com.youfeng.pabox.steam.SteamDesktopSession
 import com.youfeng.pabox.steam.SteamPcmOutput
 import com.youfeng.pabox.steam.SteamSessionRepository
 import com.youfeng.pabox.steam.SteamX11Display
-import com.youfeng.pabox.steam.X11FrameCapture
 import com.youfeng.pabox.steam.X11GpuPresenter
-import com.youfeng.pabox.diagnostics.DiagnosticAlerts
 import com.youfeng.pabox.steam.account.SteamAccountState
-import com.youfeng.pabox.steam.install.SteamGameInstallation
 import com.youfeng.pabox.steam.install.SteamCloudSync
-import com.youfeng.pabox.steam.install.SteamInstallProgress
 import com.youfeng.pabox.steam.runtime.SteamRuntimeProvisioner
 import com.youfeng.pabox.ui.controls.ControlsEditorViewModel
 import com.youfeng.pabox.ui.controls.GamepadViewModel
 import com.youfeng.pabox.ui.desktop.ControlAction
 import com.youfeng.pabox.ui.desktop.DesktopCommand
+import com.youfeng.pabox.ui.desktop.DesktopInstallation
 import com.youfeng.pabox.ui.desktop.DesktopMenu
+import com.youfeng.pabox.ui.desktop.DesktopWindows
 import com.youfeng.pabox.ui.desktop.MapTool
-import com.youfeng.pabox.gamepatch.GameTouchProtocol
 import com.youfeng.pabox.ui.desktop.StatusAction
 import com.youfeng.pabox.ui.desktop.SteamDesktopUi
 import com.youfeng.pabox.ui.desktop.SteamDesktopViewModel
@@ -88,8 +87,6 @@ import com.youfeng.pabox.ui.launcher.DesktopDestination
 import com.youfeng.pabox.ui.settings.SettingsViewModel
 import java.io.File
 import java.io.IOException
-import java.nio.ByteBuffer
-import java.nio.file.Files
 import java.nio.file.Path
 import java.util.EnumMap
 import java.util.concurrent.Executors
@@ -98,6 +95,10 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineName
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 /** Activity-scoped owner of the native surfaces and Android input callbacks. */
 internal class SteamDesktopHost(
@@ -105,6 +106,7 @@ internal class SteamDesktopHost(
     private val model: SteamDesktopViewModel,
     private val settings: SettingsViewModel,
     private val sessions: SteamSessionRepository,
+    private val controlsFactory: InputControlsView.Factory,
     private val mapper: GamepadViewModel,
     private val editor: ControlsEditorViewModel,
     private val onReturn: () -> Unit,
@@ -120,6 +122,7 @@ internal class SteamDesktopHost(
     // A cancelled bootstrap must release the container lock before a local game can start.
     val preparingClient get() = mode == SteamDesktopSession.Mode.ACCOUNT && runtimeSession == null
 
+    private var desktopJob: Job? = null
     private val inputEvents = Executors.newSingleThreadExecutor()
     @Volatile private var input: SteamX11Display? = null
     @Volatile private var runtimeSession: SteamDesktopSession? = null
@@ -132,7 +135,7 @@ internal class SteamDesktopHost(
     @Volatile private var gpuFrameVisible = false
     private val clientOpen get() = model.route.client != null
     private val gameRequested get() = model.route.gameRequested
-    private val desktopUi = SteamDesktopUi()
+    private val desktopUi = SteamDesktopUi(controlsFactory)
     private lateinit var controlOverlay: InputControlsView
     private lateinit var mode: SteamDesktopSession.Mode
     private val initialAccount = model.account
@@ -219,7 +222,7 @@ internal class SteamDesktopHost(
         }
         contents.addView(clientOutput, fillParent())
         contents.addView(desktop, fillParent())
-        controlOverlay = InputControlsView(activity, 1f, SteamGameInstallation.DIRECTORY).apply {
+        controlOverlay = controlsFactory.create(activity, 1f).apply {
             visibility = View.GONE
             setInputSink(object : InputControlsView.InputSink {
                 override fun move(x: Int, y: Int) = movePointer(x, y)
@@ -312,7 +315,11 @@ internal class SteamDesktopHost(
 
     private fun launchDesktop(width: Int, height: Int) {
         val config = sessions.viewport(width, height)
-        Thread({ runDesktop(config) }, "steam-desktop").start()
+        if (closed || desktopJob != null) return
+        // X11/EGL and the container lock stay on one worker for the whole blocking call.
+        desktopJob = activity.lifecycleScope.launch(Dispatchers.IO + CoroutineName("steam-desktop")) {
+            runDesktop(config)
+        }
     }
 
     fun focusChanged() {
@@ -593,10 +600,7 @@ internal class SteamDesktopHost(
                     runtimeFailed = true
                     showDesktop(false, false, "")
                     val download = failure is SteamRuntimeProvisioner.ClientDownloadFailure
-                    model.failed(clientDownload = download)
-                    if (!download && DiagnosticAlerts.seriousFailure(failure)) {
-                        DiagnosticAlerts.show(DiagnosticAlerts.Reason.RUNTIME)
-                    }
+                    model.failed(clientDownload = download, serious = DiagnosticAlerts.seriousFailure(failure))
                 }
             }
         } finally {
@@ -618,24 +622,16 @@ internal class SteamDesktopHost(
 
     private fun captureDesktop(session: SteamDesktopSession, process: Process, config: SteamDesktopConfig) {
         if (activityStopped) session.prepareForShutdown()
-        val socket = session.directory.resolve(".X11-unix/X73")
-        while (!closed && process.isAlive && !Files.exists(socket)) Thread.sleep(100)
-        if (!closed && process.isAlive) {
-            SteamX11Display(socket.toString()).use { capture ->
-                SteamX11Display(socket.toString()).use { controls ->
-                    val frames = X11FrameCapture(
-                        map = { capture.mapFramebuffer(session.directory.resolve("framebuffer/Xvfb_screen0")) },
-                        watch = { SteamX11Display.watchFrames(socket.toString(), session.webFrames) },
-                        onFailure = { Log.w(TAG, "X11 capture optimization unavailable", it) },
-                    )
-                    frames.use {
-                        controls.enableInput()
-                        input = controls
-                        X11GpuPresenter(capture.width, capture.height).use { renderer ->
-                            runCaptureLoop(session, process, capture, frames, config, renderer)
-                        }
-                    }
-                }
+        DesktopFrames.run(
+            session,
+            active = { !closed && process.isAlive },
+            target = { clientTarget.takeIf { resumed && !closed } },
+        ) { frames ->
+            input = frames.controls
+            try {
+                runCaptureLoop(session, process, frames, config)
+            } finally {
+                input = null
             }
         }
     }
@@ -654,30 +650,25 @@ internal class SteamDesktopHost(
     }
 
     private fun runCaptureLoop(
-        session: SteamDesktopSession, process: Process, capture: SteamX11Display, frames: X11FrameCapture,
-        config: SteamDesktopConfig, renderer: X11GpuPresenter,
+        session: SteamDesktopSession, process: Process, frames: DesktopFrames, config: SteamDesktopConfig,
     ) {
         val (screenWidth, screenHeight) = config
-        desktop.sourceSize = Size(capture.width, capture.height)
+        val display = frames.display
+        desktop.sourceSize = Size(display.width, display.height)
         val steamUiScale = config.steamUiScale.toFloatOrNull() ?: 1f
-        val webLayout = capture::webLayers
-        var visible = false
-        var startingGame = false
-        var hasShownGameWindow = false
+        val windows = DesktopWindows(
+            session.usesSteam,
+            foregroundSteam = { display.foregroundSteam(it, session.installDialogTitles) },
+            foregroundGame = display::foregroundGame,
+            hideSteam = display::hideSteamDesktop,
+            hideCursor = display::setCursorHidden,
+        )
+        val install = DesktopInstallation(mode.runsGame() && !session.launchFilesReady)
+        var previous: DesktopWindows.Presentation? = null
         var lastPhase = ""
-        var lastAdmissionPhase: String? = null
-        var lastClient = false
         var lastCharacterMode = 0
-        var waitingForInstall = mode.runsGame() && !session.launchFilesReady
-        var registrationComplete = false
-        var lastInstallStatus: SteamInstallProgress.Status? = null
-        var nextInstallProgressCheck = 0L
         var nextAgreementCheck = 0L
         var nextWindowCheck = 0L
-        var nextSteamWindowCheck = 0L
-        var steamBackgrounded = false
-        var lastCapture = 0L
-        var refresh = false
 
         while (!closed && process.isAlive) {
             val now = SystemClock.uptimeMillis()
@@ -685,9 +676,8 @@ internal class SteamDesktopHost(
                 val phase = session.phase()
                 observedPhase = phase
                 val account = if (session.usesSteam) model.account else SteamAccountState.SIGNED_OUT
-                val checkInstall = waitingForInstall && phase == "install" && now >= nextInstallProgressCheck
-                if (checkInstall) registrationComplete = session.isGameInstalled()
-                val finishingInstall = waitingForInstall && phase == "install" && registrationComplete
+                val checkInstall = install.poll(phase, now, session::isGameInstalled)
+                val finishingInstall = install.syncing(phase)
                 val checkCloud = (model.requests.awaitingLaunch && phase != "game" && account == SteamAccountState.READY) ||
                     finishingInstall
                 val cloud = session.cloud?.takeIf { checkCloud }?.status() ?: SteamCloudSync.Status.IDLE
@@ -714,10 +704,7 @@ internal class SteamDesktopHost(
                             prepareGame(session)
                             DownloadKeepAliveService.stop(activity, downloadServiceSession)
                         }
-                        waitingForInstall = !installed
-                        registrationComplete = false
-                        lastInstallStatus = null
-                        nextInstallProgressCheck = 0
+                        install.begin(installed)
                         if (!closed && gameRequested && !clientOpen) session.openGame()
                     }
                     is DesktopCommand.Open -> session.openClient(command.destination, command.workshopUrl)
@@ -730,7 +717,6 @@ internal class SteamDesktopHost(
                 val workshop = route.client != null
                 val admissionPhase = if (finishingInstall && cloud == SteamCloudSync.Status.STALLED)
                     "cloud-stalled" else route.admissionPhase(account)
-                val blockedAccount = admissionPhase != null
 
                 val game = !workshop && phase == "game"
                 val adaptedGame = game && touchAdaptation
@@ -744,39 +730,11 @@ internal class SteamDesktopHost(
                         refreshEscapeFeedback.run()
                     }
                 }
-                val steamWindow = (workshop && (phase == "workshop" || phase == "account" || phase == "game")) ||
-                    (waitingForInstall && phase == "install-confirm")
-                val isResumed = resumed
-                val ready = when {
-                    !isResumed || blockedAccount -> false
-                    steamWindow -> {
-                        if (visible && lastPhase == phase && lastClient == workshop && now < nextSteamWindowCheck) true
-                        else {
-                            nextSteamWindowCheck = now + 1000L
-                            capture.foregroundSteam(
-                                prioritizeDialog = phase == "install-confirm", dialogTitles = session.installDialogTitles
-                            )
-                        }
-                    }
-                    game -> {
-                        // SDL maps the input window before the direct renderer submits its first frame.
-                        val direct = gpuFrameVisible
-                        GameOutput.ready(capture.foregroundGame(direct), direct)
-                    }
-                    else -> false
-                }
-                // Only scan X11 on a transition. Reopening the client must bypass the focus cache.
-                val backgroundSteam = when (phase) {
-                    "game" -> if (workshop) !isResumed else ready || !isResumed
-                    "account", "workshop" -> !workshop || !isResumed
-                    else -> false
-                }
-                if (session.usesSteam && backgroundSteam && !steamBackgrounded) {
-                    capture.hideSteamDesktop()
-                    nextSteamWindowCheck = 0L
-                }
-                steamBackgrounded = backgroundSteam
-                if (ready && !workshop && phase == "install-confirm" && installConsent.get() && now >= nextAgreementCheck) {
+                val presentation = windows.present(
+                    now, phase, route, admissionPhase, install.waiting, resumed, gpuFrameVisible,
+                )
+                if (presentation.visible && !workshop && phase == "install-confirm" &&
+                    installConsent.get() && now >= nextAgreementCheck) {
                     nextAgreementCheck = now + 750
                     val agreement = session.pendingAgreementTitle()
                     val installer = session.installDialogTitle()
@@ -791,92 +749,42 @@ internal class SteamDesktopHost(
                     }
                 }
                 if (DiagnosticAlerts.terminalGameFailure(phase, lastPhase, model.requests.awaitingLaunch)) {
-                    runOnUiThread { DiagnosticAlerts.show(DiagnosticAlerts.Reason.GAME) }
+                    runOnUiThread(model::gameFailure)
                 }
                 if (phase == "game") installConsent.set(false)
                 if (phase != lastPhase && (phase == "account-required" || phase == "game-failed" ||
                     phase == "steam-init-failed")) {
                     DownloadKeepAliveService.stop(activity, downloadServiceSession)
                 }
-                if (phase != "game") hasShownGameWindow = false
-                else if (game && ready && !hasShownGameWindow) {
-                    hasShownGameWindow = true
-                }
-                // Xvfb includes its cursor in the mapped framebuffer.
-                capture.setCursorHidden(ready && workshop && steamWindow && phase != "install-confirm")
-                if (refreshDesktopControls.getAndSet(false) || visible != ready || game != startingGame ||
-                    workshop != lastClient || phase != lastPhase || admissionPhase != lastAdmissionPhase
-                ) {
-                    refresh = true
-                    visible = ready
-                    startingGame = game
-                    lastClient = workshop
+                if (refreshDesktopControls.getAndSet(false) || presentation != previous || phase != lastPhase) {
+                    frames.invalidate()
+                    previous = presentation
                     lastPhase = phase
-                    lastAdmissionPhase = admissionPhase
-                    val displayPhase = route.displayPhase(
-                        phase, admissionPhase, waitingForInstall, isResumed && game && !ready && hasShownGameWindow
-                    )
                     runOnUiThread {
                         if (resumed && !returningToLauncher && route == model.route) {
-                            showDesktop(ready, game, if (!session.usesSteam && displayPhase.isEmpty()) "preparing" else displayPhase)
+                            showDesktop(presentation.visible, presentation.game, presentation.phase)
                         }
                     }
                 }
 
-                if (checkInstall && cloud != SteamCloudSync.Status.STALLED) {
-                    nextInstallProgressCheck = now + 1000
-                    val installStatus = when {
-                        !finishingInstall -> session.installationStatus()
-                        cloud == SteamCloudSync.Status.DOWNLOADING -> SteamInstallProgress.Status(
-                            SteamInstallProgress.Phase.SYNCING_SAVES, -1
-                        )
-                        resumed -> {
+                if (checkInstall) {
+                    when (val update = install.update(now, cloud, resumed, session::installationStatus)) {
+                        DesktopInstallation.Update.Prepare -> {
                             runOnUiThread { showDesktop(false, false, "preparing") }
                             prepareGame(session)
-                            waitingForInstall = false
                             DownloadKeepAliveService.stop(activity, downloadServiceSession)
                             nextWindowCheck = 0
                             continue
                         }
-                        else -> SteamInstallProgress.Status(SteamInstallProgress.Phase.FINISHING, -1)
-                    }
-                    if (installStatus != lastInstallStatus) {
-                        lastInstallStatus = installStatus
-                        runOnUiThread { if (!closed) model.showInstallStatus(installStatus) }
+                        is DesktopInstallation.Update.Progress -> runOnUiThread { model.showInstallStatus(update.status) }
+                        null -> Unit
                     }
                 }
                 nextWindowCheck = now + WINDOW_CHECK_MILLIS
             }
 
-            if (!visible || !resumed || startingGame) {
-                frames.pause()
-                renderer.close()
-                Thread.sleep(WINDOW_CHECK_MILLIS)
-                lastCapture = 0
-                continue
-            }
-
-            val target = clientTarget
-            if (target == null || !target.surface.isValid) {
-                renderer.close()
-                Thread.sleep(16)
-                continue
-            }
-            val mapped = frames.acquire()
-            val force = refresh || renderer.needsFrame(target)
-            val wait = if (force) 0 else maxOf(0L, nextWindowCheck - now).toInt()
-            val web = session.webFrames
-            val timeout = if (renderer.pending(web)) 0 else wait
-            val dirty = mapped == null || frames.awaitDamage(timeout) || force
-            if (!dirty && !renderer.pending(web) && frames.damage?.layoutChanged != true) continue
-            lastCapture = FrameRateLimit.DEFAULT.awaitNextFrame(lastCapture)
-            if (clientTarget !== target || !resumed || closed) continue
-            val pixels = if (!dirty) null else mapped ?: capture.captureFrame(force || renderer.pending(web))
-                ?.let { ByteBuffer.wrap(it) } ?: continue
-            renderer.present(target, pixels, if (force) null else frames.damage, web, webLayout)
-            frames.damage?.clear()
-            refresh = false
-            if (!gpuFrameVisible) recordGameFrame()
+            val clientVisible = resumed && previous?.let { it.visible && !it.game } == true
+            if (frames.render(clientVisible, nextWindowCheck) && !gpuFrameVisible) recordGameFrame()
         }
     }
 
@@ -997,7 +905,8 @@ internal class SteamDesktopHost(
         controlOverlay.removeCallbacks(refreshEscapeFeedback)
         DownloadKeepAliveService.stop(activity, downloadServiceSession)
         input = null
-        runtimeSession?.close()
+        desktopJob?.cancel()
+        runtimeSession?.let(sessions::shutdown)
         inputEvents.shutdownNow()
     }
 

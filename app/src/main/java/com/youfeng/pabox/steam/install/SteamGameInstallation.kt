@@ -2,8 +2,8 @@ package com.youfeng.pabox.steam.install
 
 import android.content.Context
 import com.youfeng.pabox.game.GameFiles
-import com.youfeng.pabox.game.GameInstance
 import com.youfeng.pabox.steam.runtime.SteamRuntimeProvisioner
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.IOException
 import java.nio.file.FileVisitResult.CONTINUE
@@ -14,6 +14,8 @@ import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.function.BooleanSupplier
+import javax.inject.Inject
+import javax.inject.Singleton
 
 internal enum class GameAvailability {
     MISSING, BUNDLED, IMPORTED, INCOMPLETE, REGISTERED;
@@ -22,12 +24,11 @@ internal enum class GameAvailability {
 }
 
 /** The only installation shown by the Android launcher. */
-class SteamGameInstallation {
-    private val game = GameInstance(DIRECTORY)
+@Singleton
+class SteamGameInstallation @Inject constructor(@param:ApplicationContext private val context: Context) {
+    private val legacy = File(context.filesDir, "instances/$DIRECTORY")
 
-    private fun directory(): File = File(game.gamePath)
-
-    internal fun availability(context: Context): GameAvailability {
+    internal fun availability(): GameAvailability {
         val root = SteamRuntimeProvisioner.location(context)
         val files = availabilityAt(root)
         if (files != GameAvailability.MISSING) return files
@@ -37,17 +38,17 @@ class SteamGameInstallation {
         } else files
     }
 
-    fun hasLegacyInstallation(): Boolean = File(directory(), INSTALLED_MARKER).isFile && game.isComplete()
+    fun hasLegacyInstallation(): Boolean = File(legacy, INSTALLED_MARKER).isFile && GameFiles.complete(legacy)
 
     @Throws(IOException::class)
-    fun stageForSteam(context: Context, runtime: Path, cancelled: BooleanSupplier) {
+    fun stageForSteam(runtime: Path, cancelled: BooleanSupplier) {
         if (Files.exists(steamAppManifest(runtime))) return
-        stageForSteam(runtime, cancelled)
+        importLegacy(runtime, cancelled)
         SteamGameBundle.stage(steamGameDirectory(runtime), { context.assets.open(it) }, cancelled)
     }
 
     @Throws(IOException::class)
-    fun stageForSteam(runtime: Path, cancelled: BooleanSupplier) {
+    private fun importLegacy(runtime: Path, cancelled: BooleanSupplier) {
         if (!hasLegacyInstallation()) return
         val installed = steamGameDirectory(runtime)
         val common = installed.parent
@@ -56,7 +57,7 @@ class SteamGameInstallation {
 
         val staging = Files.createTempDirectory(common, ".pridroid-game-")
         try {
-            val source = directory().toPath()
+            val source = legacy.toPath()
             for (name in LINUX_FILES) {
                 val file = source.resolve(name)
                 if (Files.exists(file)) copyDepotFiles(file, staging.resolve(name), cancelled)

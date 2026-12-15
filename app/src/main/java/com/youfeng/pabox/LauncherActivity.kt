@@ -1,6 +1,8 @@
 package com.youfeng.pabox
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Color
@@ -11,8 +13,8 @@ import android.view.MotionEvent
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
-import androidx.activity.compose.setContent
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
@@ -29,12 +31,10 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.createSavedStateHandle
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.lifecycle.lifecycleScope
 import com.youfeng.pabox.data.settings.FrameRateLimit
-import com.youfeng.pabox.diagnostics.DiagnosticAlerts
-import com.youfeng.pabox.ui.settings.LogUploadDialog
+import com.youfeng.pabox.input.InputControlsView
+import com.youfeng.pabox.steam.SteamSessionRepository
 import com.youfeng.pabox.ui.common.PABoxTheme
 import com.youfeng.pabox.ui.common.SteamWindowInsets
 import com.youfeng.pabox.ui.controls.ControlsEditorViewModel
@@ -44,25 +44,24 @@ import com.youfeng.pabox.ui.launcher.DesktopDestination
 import com.youfeng.pabox.ui.launcher.LauncherAction
 import com.youfeng.pabox.ui.launcher.LauncherContent
 import com.youfeng.pabox.ui.launcher.LauncherViewModel
+import com.youfeng.pabox.ui.settings.LogUploadDialog
+import com.youfeng.pabox.ui.settings.ReportViewModel
 import com.youfeng.pabox.ui.settings.SettingsViewModel
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
+import kotlinx.coroutines.launch
 
+@AndroidEntryPoint
 class LauncherActivity : AppCompatActivity() {
-    private val dependencies get() = (application as PABoxApplication).container
-    private val launcher by viewModels<LauncherViewModel> {
-        viewModelFactory { initializer { LauncherViewModel(dependencies.launcher, createSavedStateHandle()) } }
-    }
-    private val settings by viewModels<SettingsViewModel> {
-        viewModelFactory { initializer { SettingsViewModel(dependencies.settings) } }
-    }
-    private val desktopModel by viewModels<SteamDesktopViewModel> {
-        viewModelFactory { initializer { SteamDesktopViewModel(dependencies.strings, dependencies.startup, dependencies.launcher) } }
-    }
-    private val mapper by viewModels<GamepadViewModel> {
-        viewModelFactory { initializer { GamepadViewModel(dependencies.inputTools, createSavedStateHandle()) } }
-    }
-    private val editor by viewModels<ControlsEditorViewModel> {
-        viewModelFactory { initializer { ControlsEditorViewModel(dependencies.inputTools) } }
-    }
+    @Inject internal lateinit var sessions: SteamSessionRepository
+    @Inject internal lateinit var controlsFactory: InputControlsView.Factory
+
+    private val launcher by viewModels<LauncherViewModel>()
+    private val settings by viewModels<SettingsViewModel>()
+    private val desktopModel by viewModels<SteamDesktopViewModel>()
+    private val mapper by viewModels<GamepadViewModel>()
+    private val editor by viewModels<ControlsEditorViewModel>()
+    private val reports by viewModels<ReportViewModel>()
     private var host by mutableStateOf<SteamDesktopHost?>(null)
     private var desktopActive = false
     private val prelaunchOwner = Any()
@@ -83,7 +82,7 @@ class LauncherActivity : AppCompatActivity() {
             PABoxTheme {
                 val ui by launcher.state.collectAsStateWithLifecycle()
                 val preferences by settings.state.collectAsStateWithLifecycle()
-                val diagnostic by DiagnosticAlerts.current.collectAsStateWithLifecycle()
+                val diagnostic by reports.dialog.collectAsStateWithLifecycle()
                 LaunchedEffect(ui.desktop) { showDestination(ui.desktop) }
                 LaunchedEffect(ui.desktop != null) {
                     SteamWindowInsets.update(window, ui.desktop != null)
@@ -91,7 +90,7 @@ class LauncherActivity : AppCompatActivity() {
                 LaunchedEffect(ui.closing) {
                     if (ui.closing) closeApplication()
                 }
-                LauncherContent(ui, preferences, launcher::dispatch, settings::applyChange, ::openGitHub, ::back) {
+                LauncherContent(ui, preferences, launcher::dispatch, settings::applyChange, ::openGitHub, ::back, reports::open) {
                     // A SurfaceView attached during portrait layout can keep its old crop after rotation.
                     BoxWithConstraints(
                         Modifier.fillMaxSize().background(colorResource(R.color.pabox_desktop_background))
@@ -99,8 +98,8 @@ class LauncherActivity : AppCompatActivity() {
                         if (maxWidth >= maxHeight || isInMultiWindowMode) host?.Content()
                     }
                 }
-                if (!ui.closing) diagnostic?.let { reason ->
-                    LogUploadDialog(reason) { DiagnosticAlerts.dismiss(reason) }
+                if (!ui.closing) diagnostic?.let { dialog ->
+                    LogUploadDialog(dialog, reports::upload, ::copyReportId, reports::dismiss)
                 }
             }
         }
@@ -134,7 +133,7 @@ class LauncherActivity : AppCompatActivity() {
         val existing = host
         if (existing == null || !existing.canOpen(destination)) {
             existing?.destroy()
-            host = SteamDesktopHost(this, desktopModel, settings, dependencies.sessions, mapper, editor, launcher::leaveDesktop).apply {
+            host = SteamDesktopHost(this, desktopModel, settings, sessions, controlsFactory, mapper, editor, launcher::leaveDesktop).apply {
                 create(destination)
             }
         } else existing.open(destination)
@@ -144,7 +143,8 @@ class LauncherActivity : AppCompatActivity() {
     private fun closeApplication() {
         host?.destroy()
         host = null
-        dependencies.sessions.closeAll(prelaunchOwner) {
+        lifecycleScope.launch {
+            sessions.closeAll(prelaunchOwner)
             if (!isDestroyed && !isFinishing) finishAffinity()
         }
     }
@@ -153,22 +153,22 @@ class LauncherActivity : AppCompatActivity() {
         super.onStart()
         if (isFinishing) return
         host?.start()
-        dependencies.sessions.setStopped(prelaunchOwner, false)
+        sessions.setStopped(prelaunchOwner, false)
         // A new installation still starts through the explicit install action.
         if (host == null) {
-            dependencies.sessions.prelaunch(windowManager.currentWindowMetrics)
+            sessions.prelaunch(windowManager.currentWindowMetrics)
         }
     }
 
     override fun onStop() {
         host?.stop()
-        dependencies.sessions.setStopped(prelaunchOwner, true)
+        sessions.setStopped(prelaunchOwner, true)
         super.onStop()
     }
 
     override fun onDestroy() {
         host?.destroy()
-        if (!isChangingConfigurations) dependencies.sessions.closePrelaunch(prelaunchOwner)
+        if (!isChangingConfigurations) sessions.closePrelaunch(prelaunchOwner)
         super.onDestroy()
     }
 
@@ -194,6 +194,10 @@ class LauncherActivity : AppCompatActivity() {
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
         (desktopActive && host?.dispatchGenericMotionEvent(event) == true) || super.dispatchGenericMotionEvent(event)
+
+    private fun copyReportId(id: String) {
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("PABox", id))
+    }
 
     private fun openGitHub() {
         val link = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/youfeng11/PABox"))

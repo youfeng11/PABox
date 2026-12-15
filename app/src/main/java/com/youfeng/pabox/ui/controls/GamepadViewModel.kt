@@ -4,13 +4,16 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import com.youfeng.pabox.data.GamepadRepository
 import com.youfeng.pabox.input.GamepadMapping
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 internal data class GamepadUiState(val step: Int = 0, val active: Boolean = false, val completed: Boolean = false)
 internal enum class MappingResult { Ignored, Duplicate, Recorded, Complete }
 
-internal class GamepadViewModel(
+@HiltViewModel
+internal class GamepadViewModel @Inject constructor(
     private val repository: GamepadRepository,
     private val saved: SavedStateHandle,
 ) : ViewModel() {

@@ -7,9 +7,12 @@ import com.youfeng.pabox.R
 import com.youfeng.pabox.data.LauncherRepository
 import com.youfeng.pabox.data.StartupHistory
 import com.youfeng.pabox.data.StartupText
+import com.youfeng.pabox.diagnostics.DiagnosticAlerts
 import com.youfeng.pabox.steam.SteamClientPage
 import com.youfeng.pabox.steam.SteamDesktopSession
 import com.youfeng.pabox.steam.install.SteamInstallProgress
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -38,10 +41,12 @@ internal data class DesktopUiState(
 }
 
 /** Owns presentation and request decisions. Never retains a window, surface or Activity. */
-internal class SteamDesktopViewModel(
+@HiltViewModel
+internal class SteamDesktopViewModel @Inject constructor(
     private val text: StartupText,
     private val history: StartupHistory,
     private val accounts: LauncherRepository,
+    private val alerts: DiagnosticAlerts,
 ) : ViewModel() {
     private val current = MutableStateFlow(DesktopUiState())
     val state = current.asStateFlow()
@@ -93,7 +98,10 @@ internal class SteamDesktopViewModel(
 
     fun staging() = startup.showMessage(R.string.steam_existing_files_preparing)
     fun startingSteam() = startup.show(SteamStartupStatus.Stage.STEAM, R.string.steam_desktop_starting)
-    fun failed(clientDownload: Boolean = false) {
+    fun gameFailure() = alerts.show(DiagnosticAlerts.Reason.GAME)
+
+    fun failed(clientDownload: Boolean = false, serious: Boolean = false) {
+        if (!clientDownload && serious) alerts.show(DiagnosticAlerts.Reason.RUNTIME)
         val message = when {
             clientDownload -> R.string.steam_client_download_failed
             route.gameRequested -> R.string.steam_desktop_game_failed

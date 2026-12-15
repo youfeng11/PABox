@@ -81,7 +81,6 @@ import com.youfeng.pabox.input.ControlElementDescription
 import com.youfeng.pabox.input.InputControlsView
 import com.youfeng.pabox.input.MouseStickElement
 import com.youfeng.pabox.input.WasdStickElement
-import com.youfeng.pabox.steam.install.SteamGameInstallation
 import com.youfeng.pabox.ui.common.MinimumTouchTarget
 import com.youfeng.pabox.ui.common.MovableOverlay
 import com.youfeng.pabox.ui.common.OptionDialog
@@ -92,7 +91,7 @@ import kotlin.math.roundToInt
 @Composable
 internal fun ControlsEditorRoute(
     model: ControlsEditorViewModel, menuPosition: Offset?, onMenuMoved: (Offset) -> Unit,
-    renderScale: Float, onBack: () -> Unit, onControlsSaved: () -> Unit,
+    renderScale: Float, onBack: () -> Unit, onControlsSaved: () -> Unit, controlsFactory: InputControlsView.Factory,
 ) {
     val context = LocalContext.current
     val referenceImage by model.background.collectAsStateWithLifecycle()
@@ -114,7 +113,7 @@ internal fun ControlsEditorRoute(
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { viewContext ->
-                    InputControlsView(viewContext, renderScale, SteamGameInstallation.DIRECTORY).also {
+                    controlsFactory.create(viewContext, renderScale).also {
                         controls = it
                         it.setEditMode(true) { element -> selected = element }
                     }

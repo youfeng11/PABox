@@ -3,26 +3,28 @@ package com.youfeng.pabox
 import android.app.Application
 import android.util.Log
 import androidx.appcompat.app.AppCompatDelegate
-import com.youfeng.pabox.data.AppStorage
 import com.youfeng.pabox.data.settings.LauncherPreferences
+import com.youfeng.pabox.diagnostics.DiagnosticAlerts
 import com.youfeng.pabox.diagnostics.LauncherLog
+import dagger.hilt.android.HiltAndroidApp
 import java.io.File
 import java.io.FileWriter
 import java.io.PrintWriter
 import java.util.Date
+import javax.inject.Inject
 
+@HiltAndroidApp
 class PABoxApplication : Application() {
-    internal val container by lazy { AppContainer(this) }
+    @Inject internal lateinit var alerts: DiagnosticAlerts
+    @Inject internal lateinit var preferences: LauncherPreferences
 
     override fun onCreate() {
         super.onCreate()
         installCrashLogger()
         val process = getProcessName()
-        if (process == null || process == packageName) LauncherLog.init(this)
+        if (process == null || process == packageName) LauncherLog.init(this, alerts)
         migrateLegacyPreferences()
-        AppStorage.init(this)
-        LauncherPreferences.init(this)
-        AppCompatDelegate.setDefaultNightMode(LauncherPreferences.requireSingleton().getThemeMode())
+        AppCompatDelegate.setDefaultNightMode(preferences.getThemeMode())
     }
 
     /** Merge missing values from the pre-rename preferences, then remove the old file on commit. */

@@ -30,7 +30,7 @@ class EscapeTouchControlsTest {
 
     @Test
     fun escapeLayoutIsIndependentAndWardenKeepsTheNormalLayout() = instrumentation.runOnMainSync {
-        val overlay = InputControlsView(instrumentation.targetContext, 1f)
+        val overlay = testControls(instrumentation.targetContext)
         val original = overlay.toJson()
         overlay.setAvatarMode(AVATAR_ESCAPE)
         assertTrue(overlay.inEscapeMode)
@@ -87,7 +87,7 @@ class EscapeTouchControlsTest {
                     return true
                 }
             }, FrameLayout.LayoutParams(-1, -1))
-            overlay = InputControlsView(context, 1f).apply {
+            overlay = testControls(context).apply {
                 setAvatarMode(AVATAR_ESCAPE)
                 setInputSink(object : InputControlsView.InputSink {
                     override fun move(x: Int, y: Int) = Unit
@@ -218,7 +218,7 @@ class EscapeTouchControlsTest {
         lateinit var attack: ButtonElement
         var taps = 0
         instrumentation.runOnMainSync {
-            overlay = InputControlsView(instrumentation.targetContext, 1f).apply {
+            overlay = testControls(instrumentation.targetContext).apply {
                 layout(0, 0, 2400, 1080)
                 setAvatarMode(AVATAR_ESCAPE)
                 setInputSink(object : InputControlsView.InputSink {
@@ -251,7 +251,7 @@ class EscapeTouchControlsTest {
 
     @Test
     fun interactionLabelAndVisibilityFollowTheGuestAction() = instrumentation.runOnMainSync {
-        val overlay = InputControlsView(instrumentation.targetContext, 1f).apply {
+        val overlay = testControls(instrumentation.targetContext).apply {
             layout(0, 0, 2772, 1280)
             setAvatarMode(AVATAR_ESCAPE)
         }
@@ -288,7 +288,7 @@ class EscapeTouchControlsTest {
     fun nextTargetAppearsOnlyForMultipleCandidatesAndDoesNotAttack() = instrumentation.runOnMainSync {
         var cycles = 0
         var attacks = 0
-        val overlay = InputControlsView(instrumentation.targetContext, 1f).apply {
+        val overlay = testControls(instrumentation.targetContext).apply {
             layout(0, 0, 2772, 1280)
             setAvatarMode(AVATAR_ESCAPE)
             setInputSink(object : InputControlsView.InputSink {
@@ -323,7 +323,7 @@ class EscapeTouchControlsTest {
     @Test
     fun outerStickSprintsAndRetractionOrCancelReleasesShift() = instrumentation.runOnMainSync {
         val held = mutableSetOf<Binding>()
-        val overlay = InputControlsView(instrumentation.targetContext, 1f).apply {
+        val overlay = testControls(instrumentation.targetContext).apply {
             layout(0, 0, 2772, 1280)
             setAvatarMode(AVATAR_ESCAPE)
             setInputSink(object : InputControlsView.InputSink {
@@ -370,7 +370,7 @@ class EscapeTouchControlsTest {
         val held = mutableSetOf<Binding>()
         var surrendered = 0
         var attacks = 0
-        val overlay = InputControlsView(instrumentation.targetContext, 1f).apply {
+        val overlay = testControls(instrumentation.targetContext).apply {
             layout(0, 0, 2772, 1280)
             setAvatarMode(AVATAR_ESCAPE)
             setInputSink(object : InputControlsView.InputSink {
@@ -431,7 +431,7 @@ class EscapeTouchControlsTest {
     @Test
     fun quickPressDragOffAndChangedFightStateCannotConfirmSurrender() = instrumentation.runOnMainSync {
         var confirmed = 0
-        val overlay = InputControlsView(instrumentation.targetContext, 1f).apply {
+        val overlay = testControls(instrumentation.targetContext).apply {
             layout(0, 0, 2772, 1280)
             setAvatarMode(AVATAR_ESCAPE)
             setInputSink(object : InputControlsView.InputSink {
@@ -473,7 +473,7 @@ class EscapeTouchControlsTest {
     fun draggingOutOfAnInteractionReleasesItAndDoesNotResumeOnReturn() = instrumentation.runOnMainSync {
         var presses = 0
         var held = false
-        val overlay = InputControlsView(instrumentation.targetContext, 1f).apply {
+        val overlay = testControls(instrumentation.targetContext).apply {
             layout(0, 0, 2772, 1280)
             setAvatarMode(AVATAR_ESCAPE)
             setInputSink(object : InputControlsView.InputSink {

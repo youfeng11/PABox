@@ -5,13 +5,18 @@ import android.app.ApplicationExitInfo
 import android.content.Context
 import com.github.luben.zstd.Zstd
 import com.github.luben.zstd.ZstdCompressCtx
+import com.youfeng.pabox.data.ReportRepository
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.json.JSONObject
 
 /** Only the user-reviewed snapshot is compressed. LauncherLog keeps its plaintext files. */
@@ -79,20 +84,32 @@ internal object DiagnosticReport {
             .followRedirects(false).retryOnConnectionFailure(false).build()
     }
 
-    class RateLimited(val daily: Boolean) : IOException()
-
-    fun upload(data: ByteArray): String {
+    suspend fun upload(data: ByteArray): String {
         require(data.size in 1..MAX_UPLOAD_BYTES)
         val request = Request.Builder()
             .url("https://pabox-logs.youfeng11.workers.dev/upload")
             .header("User-Agent", "PABox-Diagnostics/1.0")
             .post(data.toRequestBody("application/zstd".toMediaType())).build()
-        return client.newCall(request).execute().use { response ->
-            if (response.code == 429) throw RateLimited(response.header("Retry-After") != null)
-            if (response.code != 201) throw IOException("HTTP " + response.code)
-            val id = JSONObject(response.peekBody(1024).string()).getString("id")
-            if (!id.matches(Regex("PA-[A-F0-9]{16}"))) throw IOException("Invalid report ID")
-            id
+        return suspendCancellableCoroutine { continuation ->
+            val call = client.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    continuation.resumeWith(Result.failure(e))
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    continuation.resumeWith(runCatching { response.use(::parseResponse) })
+                }
+            })
         }
+    }
+
+    private fun parseResponse(response: Response): String {
+        if (response.code == 429) throw ReportRepository.RateLimited(response.header("Retry-After") != null)
+        if (response.code != 201) throw IOException("HTTP " + response.code)
+        val id = JSONObject(response.peekBody(1024).string()).getString("id")
+        if (!id.matches(Regex("PA-[A-F0-9]{16}"))) throw IOException("Invalid report ID")
+        return id
     }
 }

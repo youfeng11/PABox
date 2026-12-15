@@ -24,6 +24,7 @@ internal data class GameSettings(
     val editorScale: Float = 1f,
     val preferMobileGL: Boolean = false,
     val mobileGLBackend: MobileGLBackend = MobileGLBackend.GLES,
+    val uiScalePercent: Int = 100,
 )
 
 /** Shared by the launcher and the in-game menu. Only changed preferences are written. */
@@ -47,6 +48,7 @@ internal class GameSettingsRepository(
         fun from(store: InstanceSettings) = GameSettingsRepository(
             GameSettings(
                 quality = RenderQuality.from(store),
+                uiScalePercent = store.getUiScalePercent(),
                 frameRate = store.getFrameRateLimit(),
                 showFps = store.isFpsVisible(),
                 touchAdaptation = store.usesTouchAdaptation(),

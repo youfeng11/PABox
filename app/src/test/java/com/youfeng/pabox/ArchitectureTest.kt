@@ -49,7 +49,7 @@ class ArchitectureTest {
     private var retries = 0
     private val repository = object : LauncherRepository {
         override val account = this@ArchitectureTest.account
-        override fun hasSteamClient() = clientInstalled
+        override suspend fun hasSteamClient() = clientInstalled
         override suspend fun availability() = files
         override fun retryLicense() { retries++ }
     }
@@ -69,6 +69,27 @@ class ArchitectureTest {
         } finally {
             cache.toFile().deleteRecursively()
         }
+    }
+
+    @Test fun lateClientCheckCannotNavigateAfterBackOrStartTwice() {
+        val check = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        var requests = 0
+        val delayed = object : LauncherRepository by repository {
+            override suspend fun hasSteamClient(): Boolean {
+                requests++
+                return check.await()
+            }
+        }
+        val model = LauncherViewModel(delayed, SavedStateHandle())
+        model.dispatch(LauncherAction.Settings)
+        model.dispatch(LauncherAction.Account)
+        model.dispatch(LauncherAction.Account)
+        assertEquals(1, requests)
+        model.dispatch(LauncherAction.Back)
+        check.complete(true)
+        assertNull(model.state.value.desktop)
+        assertNull(model.state.value.pendingDownload)
+        assertEquals(LauncherPage.Home, model.state.value.page)
     }
 
     @Test fun onlyExplicitSteamActionsAskForTheClientDownload() {
@@ -464,7 +485,7 @@ class ArchitectureTest {
             override fun typicalDuration(key: String) = 0L
             override fun record(key: String, millis: Long) = Unit
         }
-        val model = SteamDesktopViewModel(text, history, repository)
+        val model = SteamDesktopViewModel(text, history, repository, com.youfeng.pabox.diagnostics.DiagnosticAlerts())
         account.value = SteamAccountState.READY
         model.start(Mode.GAME)
         model.request(Mode.GAME, gameRunning = false)

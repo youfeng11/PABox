@@ -3,7 +3,7 @@ package com.youfeng.pabox.steam
 import android.content.res.Resources
 import android.view.WindowInsets
 import android.view.WindowMetrics
-import com.youfeng.pabox.data.settings.InstanceSettings
+import com.youfeng.pabox.data.settings.GameSettings
 import com.youfeng.pabox.data.settings.RenderQuality
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -16,12 +16,12 @@ internal data class SteamDesktopConfig(
     val locale: Locale,
 ) {
     companion object {
-        fun forLauncher(metrics: WindowMetrics, settings: InstanceSettings): SteamDesktopConfig {
+        fun forLauncher(metrics: WindowMetrics, settings: GameSettings): SteamDesktopConfig {
             val bounds = metrics.bounds
             // Match the desktop padding before projecting the launcher viewport into landscape.
             var width = bounds.width()
             var height = bounds.height()
-            if (!settings.isFullscreen()) {
+            if (!settings.fullscreen) {
                 val cutout = metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.displayCutout())
                 width = (width - cutout.left - cutout.right).coerceAtLeast(1)
                 height = (height - cutout.top - cutout.bottom).coerceAtLeast(1)
@@ -29,12 +29,15 @@ internal data class SteamDesktopConfig(
             return forViewport(maxOf(width, height), minOf(width, height), settings)
         }
 
-        fun forViewport(width: Int, height: Int, settings: InstanceSettings): SteamDesktopConfig {
+        fun forViewport(
+            width: Int, height: Int, settings: GameSettings,
+            locale: Locale = Resources.getSystem().configuration.locales[0],
+        ): SteamDesktopConfig {
             val baseScale = minOf(1f, 1920f / width, 600f / height)
             val smoothScale = baseScale * 0.75f
             val sharpScale = minOf(1f, SteamX11Display.MAX_FRAME_WIDTH.toFloat() / width,
                 SteamX11Display.MAX_FRAME_HEIGHT.toFloat() / height)
-            val scale = when (RenderQuality.from(settings)) {
+            val scale = when (settings.quality) {
                 RenderQuality.SMOOTH -> smoothScale
                 RenderQuality.BALANCED -> (smoothScale + sharpScale) / 2f
                 RenderQuality.SHARP -> sharpScale
@@ -45,11 +48,11 @@ internal data class SteamDesktopConfig(
             return SteamDesktopConfig(
                 screenWidth = maxOf(1, (width * scale).roundToInt()),
                 screenHeight = maxOf(1, (height * scale).roundToInt()),
-                gameUiScale = String.format(Locale.ROOT, "%.6f", settings.getUiScalePercent() / 100f * interfaceScale),
+                gameUiScale = String.format(Locale.ROOT, "%.6f", settings.uiScalePercent / 100f * interfaceScale),
                 steamUiScale = if (steamInterfaceScale > 1f) {
                     String.format(Locale.ROOT, "%.3f", steamInterfaceScale)
                 } else "",
-                locale = Resources.getSystem().configuration.locales[0],
+                locale = locale,
             )
         }
     }

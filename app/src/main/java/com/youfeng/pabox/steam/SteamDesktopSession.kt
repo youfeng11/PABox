@@ -24,9 +24,7 @@ import com.youfeng.pabox.steam.runtime.RuntimeLibraries
 import com.youfeng.pabox.steam.runtime.SteamContainerLocale
 import com.youfeng.pabox.steam.runtime.SteamRuntimeProvisioner
 import com.youfeng.pabox.workshop.SteamNetworkProxy
-import org.json.JSONArray
-import org.json.JSONException
-import org.json.JSONObject
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.FileDescriptor
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -36,6 +34,10 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.util.function.BooleanSupplier
 import java.util.function.Consumer
+import javax.inject.Inject
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
 
 /** One Steam container and the files it shares with the Android frontend. */
 class SteamDesktopSession private constructor(
@@ -47,7 +49,10 @@ class SteamDesktopSession private constructor(
     @JvmField val directory: Path,
     private val gameDirectory: Path,
     internal val usesSteam: Boolean,
-    @JvmField val launchFilesReady: Boolean
+    @JvmField val launchFilesReady: Boolean,
+    private val installation: SteamGameInstallation,
+    private val libraries: RuntimeLibraries,
+    private val accounts: SteamAccountSession,
 ) : AutoCloseable {
     enum class Mode {
         GAME, INSTALL, ACCOUNT, WORKSHOP, IDLE;
@@ -91,7 +96,7 @@ class SteamDesktopSession private constructor(
     @Throws(IOException::class, InterruptedException::class)
     fun prepareGame(archiveProgress: Consumer<String>) {
         if (Files.isRegularFile(directory.resolve("game-ready"))) return
-        RuntimeLibraries.prepare(context)
+        libraries.prepare(context)
         val archives = DatRepacker.prepare(context, gameDirectory, BooleanSupplier(::isCancelled), archiveProgress)
         if (isCancelled()) return
         val patches = try {
@@ -138,7 +143,10 @@ class SteamDesktopSession private constructor(
     internal fun placementState(flag: Int): GameTouchState? = touchState?.takeIf { it.hasPlacement(flag) }
 
     @Throws(IOException::class, InterruptedException::class)
-    internal fun start(config: SteamDesktopConfig, worker: String, starting: Runnable): Process {
+    internal fun start(
+        config: SteamDesktopConfig, worker: String, starting: Runnable,
+        onUnexpectedExit: () -> Unit = {},
+    ): Process {
         val (width, height, gameUiScale, steamUiScale, deviceLocale) = config
         recordRuntime("desktop=${width}x$height scale=$steamUiScale mode=$mode steam=$usesSteam")
         val script = directory.resolve("start.sh")
@@ -183,7 +191,7 @@ class SteamDesktopSession private constructor(
             if (webFrames.start(path)) environment["PABOX_WEB_SOCKET"] = path.toString()
         }
         starting.run()
-        val account = if (usesSteam) SteamAccountSession.begin(runtimeDirectory, directory, closing = { stopped }) else null
+        val account = if (usesSteam) accounts.begin(runtimeDirectory, directory, closing = { stopped }) else null
         val launched = try {
             builder.redirectErrorStream(true)
                 .redirectOutput(directory.resolve("launch.log").toFile()).start()
@@ -192,7 +200,7 @@ class SteamDesktopSession private constructor(
             close()
             throw failure
         }
-        account?.observe(launched) { SteamPrelaunch.onUnexpectedExit(this) }
+        account?.observe(launched, onUnexpectedExit)
         synchronized(this) {
             process = launched
             if (stopped || cancelled.asBoolean) {
@@ -276,7 +284,7 @@ class SteamDesktopSession private constructor(
         touchState = null
         syncLauncherResolution(runtimeDirectory, width, height)
         if (!SteamGameInstallation.isReadyToLaunch(runtimeDirectory)) {
-            SteamGameInstallation().stageForSteam(context, runtimeDirectory, BooleanSupplier(::isCancelled))
+            installation.stageForSteam(runtimeDirectory, BooleanSupplier(::isCancelled))
         }
         return SteamGameInstallation.availabilityAt(runtimeDirectory).readyFor(online = account == SteamAccountState.READY)
     }
@@ -438,17 +446,18 @@ class SteamDesktopSession private constructor(
         Files.write(directory.resolve("fonts.conf"), fonts.toByteArray(Charsets.UTF_8))
     }
 
-    companion object {
-        private const val TAG = "SteamDesktop"
-        private val STEAM_SHUTDOWN = "steam -shutdown\n".toByteArray(Charsets.US_ASCII)
-
-        @JvmStatic
+    // Process-wide collaborators are injected, but a live session always has its own lifetime.
+    internal class Factory @Inject constructor(
+        @param:ApplicationContext private val app: Context,
+        private val installation: SteamGameInstallation,
+        private val libraries: RuntimeLibraries,
+        private val accounts: SteamAccountSession,
+    ) {
         @Throws(IOException::class, InterruptedException::class)
         fun prepare(
-            context: Context, mode: Mode, usesSteam: Boolean, cancelled: BooleanSupplier,
+            mode: Mode, usesSteam: Boolean, cancelled: BooleanSupplier,
             runtimeProgress: SteamRuntimeProvisioner.Progress, staging: Runnable
         ): SteamDesktopSession {
-            val app = context.applicationContext
             val appData = app.dataDir.canonicalFile.toPath()
             val cache = app.cacheDir.canonicalFile.toPath()
             SessionCache.reap(cache, app.noBackupFilesDir.resolve("reports"))
@@ -460,15 +469,20 @@ class SteamDesktopSession private constructor(
             var launchFilesReady = SteamGameInstallation.isReadyToLaunch(root)
             if (!launchFilesReady && mode.runsGame()) {
                 staging.run()
-                SteamGameInstallation().stageForSteam(app, root, cancelled)
+                installation.stageForSteam(root, cancelled)
                 launchFilesReady = SteamGameInstallation.isReadyToLaunch(root)
             }
             val game = SteamGameInstallation.steamGameDirectory(root).toFile().canonicalFile.toPath()
             if (!usesSteam && !launchFilesReady) throw IOException("Local game files are incomplete")
             if (cancelled.asBoolean) throw InterruptedException("Session preparation was cancelled")
             return SteamDesktopSession(app, mode, cancelled, appData, root, SessionCache.create(cache),
-                game, usesSteam, launchFilesReady)
+                game, usesSteam, launchFilesReady, installation, libraries, accounts)
         }
+    }
+
+    companion object {
+        private const val TAG = "SteamDesktop"
+        private val STEAM_SHUTDOWN = "steam -shutdown\n".toByteArray(Charsets.US_ASCII)
 
         internal fun prepareDirectGraphics(context: Context): String {
             if (!java.io.File(context.applicationInfo.nativeLibraryDir, "libpridroid_worker_egl_host.so").canExecute()) {
