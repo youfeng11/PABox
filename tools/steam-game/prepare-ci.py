@@ -3,27 +3,16 @@
 import argparse
 import hashlib
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import re
 import shutil
 import sys
-import tarfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
 MAX_BYTES = 8 * 1024**3
-MAX_FILES = 10000
-REQUIRED = tuple(Path(__file__).with_name("required-files.txt").read_text(encoding="utf-8").splitlines())
-
-
-def member_path(name):
-    path = PurePosixPath(name)
-    if (not name or path.is_absolute() or ".." in path.parts or "\\" in name or
-            ":" in name or any(ord(c) < 32 for c in name)):
-        raise ValueError("Unsafe path in game archive")
-    return path
 
 
 class HttpsRedirects(urllib.request.HTTPRedirectHandler):
@@ -95,53 +84,6 @@ def verify_hash(archive, expected):
         raise ValueError("Game archive SHA-256 mismatch")
 
 
-def extract_archive(archive, destination):
-    destination.mkdir()
-    seen = set()
-    total = 0
-
-    def entry(name, size):
-        nonlocal total
-        path = member_path(name)
-        normalized = str(path)
-        if normalized in seen or len(seen) >= MAX_FILES or size < 0:
-            raise ValueError("Invalid or duplicate game archive entry")
-        seen.add(normalized)
-        total += size
-        if total > MAX_BYTES:
-            raise ValueError("Unpacked game exceeds its size limit")
-        return destination.joinpath(*path.parts)
-
-    with tarfile.open(archive, "r|zst") as source:
-        for info in source:
-            target = entry(info.name, info.size)
-            if info.isdir():
-                target.mkdir(parents=True, exist_ok=True)
-                continue
-            if not info.isfile():
-                raise ValueError("Game archive must contain regular files, not links or devices")
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with source.extractfile(info) as input_file, target.open("xb") as output:
-                shutil.copyfileobj(input_file, output, 1024 * 1024)
-            target.chmod(0o700 if info.mode & 0o111 else 0o600)
-        while source.fileobj.read(1024 * 1024):
-            pass
-
-
-
-def find_game_root(directory):
-    candidates = [directory] + [p for p in directory.iterdir() if p.is_dir()]
-    matches = [p for p in candidates if all((p / name).is_file() and (p / name).stat().st_size for name in REQUIRED)]
-    if len(matches) != 1:
-        raise ValueError("Archive must contain one Linux game directory, at its root or one directory below")
-    game = matches[0]
-    with (game / "PrisonArchitect.x86_64").open("rb") as source:
-        header = source.read(20)
-    if len(header) != 20 or header[:6] != b"\x7fELF\x02\x01" or header[18:20] != b"\x3e\x00":
-        raise ValueError("Game executable is not Linux x86-64 ELF")
-    return game
-
-
 def prepare(work, expected, local=None):
     if not re.fullmatch(r"[0-9a-fA-F]{64}", expected):
         raise ValueError("Configure GAME_BUNDLE_SHA256 before downloading")
@@ -151,10 +93,15 @@ def prepare(work, expected, local=None):
     try:
         archive = obtain_archive(work, local)
         verify_hash(archive, expected)
-        extract_archive(archive, work / "extracted")
-        game = find_game_root(work / "extracted")
-        archive.unlink()
-        return game
+        with archive.open("rb") as source:
+            if source.read(4) != b"\x28\xb5\x2f\xfd":
+                raise ValueError("Expected a Zstandard game bundle")
+        assets = work / "assets"
+        game = assets / "steam-game"
+        game.mkdir(parents=True)
+        archive.rename(game / "game.tar.zst.part")
+        (game / "index.properties").write_text("version=3\ncompression=zstd\n", encoding="ascii")
+        return assets
     except BaseException:
         shutil.rmtree(work)
         raise
@@ -166,11 +113,11 @@ def main():
     parser.add_argument("--archive", type=Path, help="Local input for offline validation")
     parser.add_argument("--sha256", default=os.environ.get("GAME_BUNDLE_SHA256", ""))
     args = parser.parse_args()
-    game = prepare(args.work_dir, args.sha256, args.archive)
+    assets = prepare(args.work_dir, args.sha256, args.archive)
     if os.environ.get("GITHUB_ENV"):
         with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as output:
-            output.write(f"PABOX_STEAM_GAME_DIR={game}\n")
-    print("Prepared and verified Linux game files for Gradle")
+            output.write(f"PABOX_STEAM_GAME_ASSETS={assets}\n")
+    print("Verified prebuilt game archive for Gradle")
 
 
 if __name__ == "__main__":

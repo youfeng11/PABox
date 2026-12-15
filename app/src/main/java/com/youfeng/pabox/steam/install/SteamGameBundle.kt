@@ -1,6 +1,7 @@
 package com.youfeng.pabox.steam.install
 
 import com.github.luben.zstd.ZstdInputStream
+import com.youfeng.pabox.game.GAME_EXECUTABLE
 import com.youfeng.pabox.game.GameFiles
 import com.youfeng.pabox.steam.copyResource
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
@@ -25,12 +26,14 @@ internal object SteamGameBundle {
         } catch (_: FileNotFoundException) {
             return false
         }
-        if (index.getProperty("version") != "2" || index.getProperty("compression") != "zstd") {
+        // Prebuilt archives (v3) are passed through without reading their TAR contents in CI.
+        val prebuilt = index.getProperty("version") == "3"
+        if ((!prebuilt && index.getProperty("version") != "2") || index.getProperty("compression") != "zstd") {
             throw IOException("Unsupported bundled game format")
         }
-        val expectedFiles = index.getProperty("files")?.toIntOrNull()?.takeIf { it > 0 }
+        val fileLimit = if (prebuilt) 10_000 else index.getProperty("files")?.toIntOrNull()?.takeIf { it > 0 }
             ?: throw IOException("Invalid bundled game file count")
-        val expectedBytes = index.getProperty("bytes")?.toLongOrNull()?.takeIf { it > 0 }
+        val byteLimit = if (prebuilt) 8L * 1024 * 1024 * 1024 else index.getProperty("bytes")?.toLongOrNull()?.takeIf { it > 0 }
             ?: throw IOException("Invalid bundled game size")
         Files.createDirectories(target.parent)
         val staging = target.parent.resolve(".pabox-game-bundle")
@@ -38,6 +41,8 @@ internal object SteamGameBundle {
         Files.createDirectory(staging)
         try {
             val seen = HashSet<String>()
+            val selected = GameFiles.required.toSet() + "PrisonArchitect"
+            var root: String? = null
             var files = 0
             var bytes = 0L
             openAsset("steam-game/game.tar.zst.part").use { source ->
@@ -49,24 +54,35 @@ internal object SteamGameBundle {
                             if (entry.isSymbolicLink || entry.isLink || entry.isSparse || (!entry.isFile && !entry.isDirectory)) {
                                 throw IOException("Unexpected bundled game entry")
                             }
-                            val name = entry.name.removeSuffix("/")
+                            var name = entry.name.removeSuffix("/")
                             if (name.isEmpty() || name.contains('\\') || name.contains(':') ||
                                 name.split('/').any { it.isEmpty() || it == "." || it == ".." } ||
                                 !seen.add(name)
                             ) throw IOException("Invalid bundled game entry")
+                            if (entry.size !in 0L..(byteLimit - bytes)) throw IOException("Bundled game exceeds its size")
+                            bytes += entry.size
+                            if (prebuilt) {
+                                if (seen.size > fileLimit) throw IOException("Too many bundled game entries")
+                                if (entry.isDirectory) continue
+                                val relative = if (name in selected) name else name.substringAfter('/')
+                                if (relative !in selected) continue
+                                val prefix = name.removeSuffix(relative)
+                                if (root != null && root != prefix) throw IOException("Ambiguous game archive roots")
+                                root = prefix
+                                name = relative
+                            }
                             val destination = staging.resolve(name).normalize()
                             if (!destination.startsWith(staging)) throw IOException("Game entry is outside staging")
                             if (entry.isDirectory) {
                                 Files.createDirectories(destination)
                             } else {
-                                if (++files > expectedFiles) throw IOException("Unexpected bundled game files")
-                                if (entry.size > expectedBytes - bytes) throw IOException("Bundled game exceeds its size")
+                                if (++files > fileLimit) throw IOException("Unexpected bundled game files")
                                 Files.createDirectories(destination.parent)
                                 tar.copyResource(destination, entry.size) {
                                     if (cancelled.asBoolean) throw IOException("Game installation cancelled")
                                 }
-                                bytes += entry.size
-                                if (entry.mode and 64 != 0 && !destination.toFile().setExecutable(true, true)) {
+                                val executable = entry.mode and 64 != 0 || (prebuilt && name == GAME_EXECUTABLE)
+                                if (executable && !destination.toFile().setExecutable(true, true)) {
                                     throw IOException("Cannot set game executable permissions")
                                 }
                             }
@@ -80,7 +96,7 @@ internal object SteamGameBundle {
                     }
                 }
             }
-            if (files != expectedFiles || bytes != expectedBytes ||
+            if ((!prebuilt && (files != fileLimit || bytes != byteLimit)) ||
                 !GameFiles.complete(staging.toFile())
             ) throw IOException("Incomplete bundled Linux game")
             if (cancelled.asBoolean) throw IOException("Game installation cancelled")

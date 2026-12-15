@@ -162,6 +162,32 @@ class SteamGameBundleTest {
         assertFalse(Files.exists(target()))
     }
 
+    private fun prebuilt(entries: Map<String, ByteArray>): (String) -> ByteArrayInputStream {
+        val open = assets(entries)
+        return { name ->
+            if (name.endsWith("index.properties")) ByteArrayInputStream("version=3\ncompression=zstd\n".toByteArray())
+            else open(name)
+        }
+    }
+
+    @Test fun prebuiltInstallsOnlyGameFilesFromOneRoot() {
+        val entries = game().mapKeys { "Game/" + it.key } + ("Game/Launcher/extra" to byteArrayOf(1))
+        assertTrue(SteamGameBundle.stage(target(), prebuilt(entries), keepGoing))
+        assertTrue(Files.isExecutable(target().resolve("PrisonArchitect.x86_64")))
+        assertFalse(Files.exists(target().resolve("Launcher")))
+    }
+
+    @Test fun prebuiltRejectsMixedRootsMissingFilesAndTraversal() {
+        for (entries in listOf(
+            game() + ("Game/main.dat" to byteArrayOf(1)),
+            game() - "main.dat",
+            game() + ("../outside" to byteArrayOf(1)),
+        )) {
+            assertThrows(IOException::class.java) { SteamGameBundle.stage(target(), prebuilt(entries), keepGoing) }
+            assertFalse(Files.exists(target()))
+        }
+    }
+
     @Test fun importsRealBuildAssetsWhenProvided() {
         val assets = System.getenv("PABOX_TEST_GAME_ASSETS")
         assumeTrue("Optional local bundle integration test", assets != null)

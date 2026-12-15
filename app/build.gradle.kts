@@ -158,6 +158,7 @@ abstract class PrepareSteamGame : DefaultTask() {
 val gameFiles = providers.fileContents(rootProject.layout.projectDirectory.file("tools/steam-game/required-files.txt"))
     .asText.get().lineSequence().filter { it.isNotBlank() }.toList()
 
+val preparedGameAssets = providers.environmentVariable("PABOX_STEAM_GAME_ASSETS").orNull
 val steamGame = tasks.register<PrepareSteamGame>("prepareSteamGame") {
     requiredFiles.set(gameFiles)
     val source = providers.gradleProperty("steamGameDir").orElse(providers.environmentVariable("PABOX_STEAM_GAME_DIR"))
@@ -280,7 +281,14 @@ androidComponents.onVariants { variant ->
         output.outputFileName.set("PABox-$type$suffix.apk")
     }
     variant.sources.assets?.addGeneratedSourceDirectory(steamAccountProbe, BuildSteamAccountProbe::outputDirectory)
-    variant.sources.assets?.addGeneratedSourceDirectory(steamGame, PrepareSteamGame::outputDirectory)
+    if (preparedGameAssets == null) {
+        variant.sources.assets?.addGeneratedSourceDirectory(steamGame, PrepareSteamGame::outputDirectory)
+    } else {
+        val assets = file(preparedGameAssets)
+        check(assets.resolve("steam-game/index.properties").isFile &&
+            assets.resolve("steam-game/game.tar.zst.part").isFile) { "Incomplete prebuilt game assets" }
+        variant.sources.assets?.addStaticSourceDirectory(assets.absolutePath)
+    }
 }
 
 dependencies {

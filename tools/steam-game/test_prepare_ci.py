@@ -3,8 +3,6 @@ import importlib.util
 import io
 import os
 from pathlib import Path
-import shutil
-import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -20,38 +18,26 @@ class GameSourceTest(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         self.work = self.root / "work"
-        elf = bytearray(20)
-        elf[:6] = b"\x7fELF\x02\x01"
-        elf[18] = 62
-        self.files = {name: bytes(elf) if name.endswith("x86_64") else b"game data" for name in ci.REQUIRED}
-
     def tearDown(self):
         self.temp.cleanup()
 
-    def archive(self, extra=None):
+    def archive(self):
         target = self.root / "input.tar.zst"
-        with tarfile.open(target, "w:zst") as output:
-            for name, value in {**self.files, **(extra or {})}.items():
-                info = tarfile.TarInfo(name)
-                info.size = len(value)
-                output.addfile(info, io.BytesIO(value))
+        # Opaque payload ensures preparation never tries to decode the frame.
+        target.write_bytes(b"\x28\xb5\x2f\xfdopaque")
         return target
 
     def digest(self, file):
         with file.open("rb") as source:
             return hashlib.file_digest(source, "sha256").hexdigest()
 
-    def test_flat_tar_and_pinned_hash(self):
+    def test_archive_passes_through_unchanged(self):
         source = self.archive()
-        game = ci.prepare(self.work, self.digest(source), source)
-        self.assertEqual((game / "main.dat").read_bytes(), b"game data")
-        self.assertFalse((self.work / "game.archive").exists())
-
-    def test_wrapped_zstd_tar(self):
-        self.files = {"Game/" + name: value for name, value in self.files.items()}
-        source = self.archive()
-        game = ci.prepare(self.work, self.digest(source), source)
-        self.assertEqual(game.name, "Game")
+        assets = ci.prepare(self.work, self.digest(source), source)
+        game = assets / "steam-game"
+        self.assertEqual((game / "game.tar.zst.part").read_bytes(), source.read_bytes())
+        self.assertEqual((game / "index.properties").read_text(), "version=3\ncompression=zstd\n")
+        self.assertEqual(list(self.work.resolve().iterdir()), [assets])
 
     def test_wrong_hash_removes_only_owned_work(self):
         source = self.archive()
@@ -60,13 +46,6 @@ class GameSourceTest(unittest.TestCase):
         self.assertFalse(self.work.exists())
         self.assertTrue(source.exists())
 
-    def test_traversal_does_not_escape(self):
-        source = self.archive({"../outside": b"bad"})
-        with self.assertRaisesRegex(ValueError, "Unsafe path"):
-            ci.prepare(self.work, self.digest(source), source)
-        self.assertFalse((self.root / "outside").exists())
-        self.assertFalse(self.work.exists())
-
     def test_existing_work_is_preserved(self):
         source = self.archive()
         self.work.mkdir()
@@ -74,28 +53,6 @@ class GameSourceTest(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             ci.prepare(self.work, self.digest(source), source)
         self.assertEqual((self.work / "sentinel").read_text(), "keep")
-
-    def test_symlinks_are_rejected(self):
-        source = self.archive()
-        with tarfile.open(source, "w:zst") as output:
-            info = tarfile.TarInfo("outside")
-            info.type = tarfile.SYMTYPE
-            info.linkname = "../../outside"
-            output.addfile(info)
-        with self.assertRaisesRegex(ValueError, "not links"):
-            ci.prepare(self.work, self.digest(source), source)
-
-    def test_missing_runtime_library_is_rejected(self):
-        del self.files["lib64/libsndio.so.6.1"]
-        source = self.archive()
-        with self.assertRaisesRegex(ValueError, "one Linux game directory"):
-            ci.prepare(self.work, self.digest(source), source)
-
-    def test_windows_executable_is_rejected(self):
-        self.files["PrisonArchitect.x86_64"] = b"MZ" + bytes(30)
-        source = self.archive()
-        with self.assertRaisesRegex(ValueError, "not Linux x86-64"):
-            ci.prepare(self.work, self.digest(source), source)
 
     def test_http_is_not_downloaded(self):
         with patch.object(ci.urllib.request, "build_opener") as opener:
@@ -160,11 +117,8 @@ class GameSourceTest(unittest.TestCase):
 
     def test_legacy_gzip_is_rejected(self):
         source = self.root / "old.tar.gz"
-        with tarfile.open(source, "w:gz") as output:
-            info = tarfile.TarInfo("main.dat")
-            info.size = 1
-            output.addfile(info, io.BytesIO(b"x"))
-        with self.assertRaises(tarfile.ReadError):
+        source.write_bytes(b"\x1f\x8b")
+        with self.assertRaisesRegex(ValueError, "Zstandard"):
             ci.prepare(self.work, self.digest(source), source)
         self.assertFalse(self.work.exists())
 

@@ -33,6 +33,18 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
+      - name: Cache Gradle distribution and dependencies
+        uses: actions/cache@v4
+        with:
+          # Keep game assets, project outputs and signing material out of the cache.
+          path: |
+            ~/.gradle/wrapper/dists
+            ~/.gradle/caches/modules-2
+            ~/.gradle/caches/*/generated-gradle-jars
+          key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}-${{ hashFiles('gradle/libs.versions.toml', '**/*.gradle.kts') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}-
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
@@ -47,9 +59,6 @@ jobs:
           echo "Installing Android build tools..."
           sdkmanager "platforms;android-37.2" "build-tools;36.0.0" "ndk;29.0.13113456" "cmake;3.22.1"
           echo "NDK_HOME=$ANDROID_SDK_ROOT/ndk/29.0.13113456" >> $GITHUB_ENV
-
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
 
       - name: Set up Python for game bundle
         uses: actions/setup-python@v7
@@ -67,22 +76,22 @@ jobs:
           GH_TOKEN: ${{ secrets.GAME_BUNDLE_TOKEN }}
         run: python tools/steam-game/prepare-ci.py --work-dir "$RUNNER_TEMP/pabox-steam-game"
 
-      - name: Clean
-        run: ./gradlew clean
-
-      - name: Build Debug APK
-        run: ./gradlew assembleDebug
-        env:
-          ANDROID_NDK_HOME: ${{ env.NDK_HOME }}
-
-      - name: Run unit tests and compile Android tests
+      - name: Build APKs, run unit tests and compile Android tests
         env:
           ANDROID_NDK_HOME: ${{ env.NDK_HOME }}
         run: |
-          if [ "$BUNDLE_GAME" = true ]; then
-            export PABOX_TEST_GAME_ASSETS="$GITHUB_WORKSPACE/app/build/generated/steamGameAssets"
-          fi
-          ./gradlew :app:testDebugUnitTest :gamepatch:testDebugUnitTest :app:compileDebugAndroidTestKotlin
+          ./gradlew --parallel \
+            :app:assembleDebug :app:testDebugUnitTest :gamepatch:testDebugUnitTest \
+            :app:compileDebugAndroidTestKotlin :app:assembleRelease
+
+      - name: Verify embedded game archives
+        if: env.BUNDLE_GAME == 'true'
+        shell: bash
+        run: |
+          set -eo pipefail
+          for apk in app/build/outputs/apk/{debug,release}/*.apk; do
+            unzip -p "$apk" assets/steam-game/game.tar.zst.part | cmp - "$PABOX_STEAM_GAME_ASSETS/steam-game/game.tar.zst.part"
+          done
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
@@ -92,11 +101,6 @@ jobs:
           retention-days: 30
           compression-level: 0
           if-no-files-found: error
-
-      - name: Build Release APK
-        run: ./gradlew assembleRelease
-        env:
-          ANDROID_NDK_HOME: ${{ env.NDK_HOME }}
 
       - name: Sign Release APK
         id: signing
