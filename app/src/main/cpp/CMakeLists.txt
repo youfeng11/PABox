@@ -1,9 +1,5 @@
-cmake_minimum_required(VERSION 3.4.1)
-project(pridroid)
-message(STATUS "CMake configuring at: ${CMAKE_CURRENT_SOURCE_DIR}")
-string(TIMESTAMP BUILD_TIME "%Y-%m-%d %H:%M:%S")
-message(STATUS "Build time: ${BUILD_TIME}")
-cmake_policy(SET CMP0079 NEW)
+cmake_minimum_required(VERSION 3.22.1)
+project(pabox LANGUAGES C CXX)
 set(CMAKE_C_STANDARD 11)
 
 # Steam desktop compatibility tools for the Android APK.

@@ -16,7 +16,8 @@ android {
     defaultConfig {
         minSdk = 30
         ndk {
-            abiFilters += "arm64-v8a"
+            // The standalone touch bridge uses the same 64-bit wire layout on both Android ABIs.
+            abiFilters += listOf("arm64-v8a", "x86_64")
         }
         externalNativeBuild {
             cmake {

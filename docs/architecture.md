@@ -34,8 +34,11 @@
 
 桌面的阻塞工作由 Activity 生命周期启动。容器锁、X11 读取与 EGL 呈现在一次连续的阻塞调用中执行，持锁期间不挂起或切换线程。关闭宿主时同时发出取消信号并请求关闭会话，使阻塞调用能够返回。账号登录与下载预启动可以跨页面复用，普通返回不会直接退出 Steam。
 
-## 验证
+## 构建与验证
 
+- `gamepatch` 的触控 JNI 支持 `arm64-v8a` 和 `x86_64`。主应用依赖 ARM64 的 Box64、PRoot 和图形库，因此 APK 只发布 `arm64-v8a`。随包提供的 x86-64 游戏组件在 Linux 环境中加载。
+- `LauncherActivity` 为 Android 13–15 显式启用预测返回，低版本通过 AndroidX 处理返回键。验证时要区分设置页返回、游戏内 Esc 和首页退出。
+- `./gradlew :app:lintDebug :app:lintRelease :gamepatch:lintDebug :gamepatch:lintRelease --warning-mode=all` 检查两个模块的资源、API 兼容性和构建脚本。
 - `./gradlew :app:testDebugUnitTest :gamepatch:testDebugUnitTest` 覆盖启动决策、设置、报告、账号、安装和窗口切换。
 - `./gradlew :app:connectedDebugAndroidTest` 需要兼容设备。`HiltGraphTest` 使用正式依赖图验证六个 ViewModel 的创建、Activity 重建和跨 Activity 的共享范围。界面用例覆盖导航、报告确认、触控和悬浮控件。
 - 验证完整 Steam 和游戏渲染需要 ARM64 设备。应分别检查本地启动、已登录启动、工坊返回游戏和退出重开。
