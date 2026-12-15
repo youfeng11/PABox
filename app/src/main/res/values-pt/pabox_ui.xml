@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="launcher_github_summary">Código-fonte do projeto</string>
+    <string name="launcher_github_open_error">Nenhum app pode abrir o link do GitHub.</string>
+    <string name="steam_game_title">Prison Architect</string>
+    <string name="launcher_closing">Fechando o PABox…</string>
+    <string name="launcher_local_game">Jogo local</string>
+    <string name="steam_linux_platform">Steam para Linux</string>
+    <string name="steam_workshop_summary">Explore mods e inscreva-se neles</string>
+    <string name="steam_wait">Aguarde um momento.</string>
+    <string name="steam_settings_input">Controles</string>
+    <string name="steam_settings_display">Tela</string>
+    <string name="editor_move_menu">Arrastar o menu de edição</string>
+    <string name="editor_more">Mais opções de edição</string>
+    <string name="editor_preview_hint">Toque em um controle ou arraste-o. Mantenha-o pressionado para editar.</string>
+    <string name="gamepad_mapper_progress">Botão %1$d de %2$d</string>
+    <string name="launcher_settings">Configurações</string>
+    <string name="settings_group_account">Conta</string>
+    <string name="settings_group_display">Tela e taxa de quadros</string>
+    <string name="settings_group_renderer">Renderizador</string>
+    <string name="settings_group_controls">Controles</string>
+    <string name="launcher_settings_summary">Qualidade gráfica e taxa de quadros</string>
+    <string name="launcher_touch_adaptation">Controles por toque</string>
+    <string name="launcher_touch_adaptation_summary">Arraste para mover o mapa, ajuste o zoom de forma contínua e veja os objetos antes de posicioná-los</string>
+</resources>

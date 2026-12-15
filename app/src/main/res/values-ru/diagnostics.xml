@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="report_group">Диагностика</string>
+    <string name="report_title">Отправить журналы</string>
+    <string name="report_summary">Помогите разработчику найти причину неполадок</string>
+    <string name="report_preparing">Подготовка…</string>
+    <string name="report_empty">Нет доступных журналов.</string>
+    <string name="report_confirm">Будут отправлены сведения об устройстве и недавние журналы. Через 7 дней эти данные будут удалены.</string>
+    <string name="report_preview">Показать журналы</string>
+    <string name="report_hide">Скрыть журналы</string>
+    <string name="report_uploading">Отправка…</string>
+    <string name="report_daily_limit">Достигнут дневной лимит отправок. Повторите попытку завтра.</string>
+    <string name="report_minute_limit">Слишком много отправок. Повторите попытку позже.</string>
+    <string name="report_failed">Не удалось отправить журналы. Повторите попытку позже.</string>
+    <string name="report_success">Журналы отправлены. Код отчёта: %1$s</string>
+    <string name="report_copy">Копировать код</string>
+    <string name="report_send">Отправить</string>
+    <string name="report_crash">Работа PABox неожиданно завершилась</string>
+    <string name="report_game_failure">Ошибка игры</string>
+    <string name="report_runtime_failure">Ошибка среды выполнения</string>
+    <string name="report_offer">Отправить журналы для диагностики проблемы? Сведения об устройстве и недавние журналы будут удалены через 7 дней.</string>
+</resources>

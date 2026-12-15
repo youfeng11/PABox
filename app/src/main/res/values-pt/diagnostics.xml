@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="report_group">Diagnóstico</string>
+    <string name="report_title">Enviar registros</string>
+    <string name="report_summary">Ajude o desenvolvedor a identificar problemas</string>
+    <string name="report_preparing">Preparando…</string>
+    <string name="report_empty">Não há registros disponíveis.</string>
+    <string name="report_confirm">Os dados do dispositivo e os registros recentes serão enviados e excluídos após 7 dias.</string>
+    <string name="report_preview">Ver registros</string>
+    <string name="report_hide">Ocultar registros</string>
+    <string name="report_uploading">Enviando…</string>
+    <string name="report_daily_limit">Você atingiu o limite diário de envios. Tente de novo amanhã.</string>
+    <string name="report_minute_limit">Muitos envios. Tente novamente mais tarde.</string>
+    <string name="report_failed">Falha no envio. Tente novamente mais tarde.</string>
+    <string name="report_success">Envio concluído. ID do relatório: %1$s</string>
+    <string name="report_copy">Copiar ID</string>
+    <string name="report_send">Enviar</string>
+    <string name="report_crash">O PABox fechou inesperadamente</string>
+    <string name="report_game_failure">Erro no jogo</string>
+    <string name="report_runtime_failure">Erro no ambiente de execução</string>
+    <string name="report_offer">Enviar registros para ajudar a diagnosticar o problema? Os dados do dispositivo e os registros recentes serão excluídos após 7 dias.</string>
+</resources>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="launcher_github_summary">Исходный код проекта</string>
+    <string name="launcher_github_open_error">Нет приложения для открытия ссылки на GitHub.</string>
+    <string name="steam_game_title">Prison Architect</string>
+    <string name="launcher_closing">Завершение работы PABox…</string>
+    <string name="launcher_local_game">Локальная игра</string>
+    <string name="steam_linux_platform">Steam для Linux</string>
+    <string name="steam_workshop_summary">Просматривайте моды и подписывайтесь на них</string>
+    <string name="steam_wait">Подождите немного.</string>
+    <string name="steam_settings_input">Управление</string>
+    <string name="steam_settings_display">Экран</string>
+    <string name="editor_move_menu">Перетащить меню редактирования</string>
+    <string name="editor_more">Другие параметры редактирования</string>
+    <string name="editor_preview_hint">Коснитесь элемента управления или перетащите его. Удерживайте для редактирования.</string>
+    <string name="gamepad_mapper_progress">Кнопка %1$d из %2$d</string>
+    <string name="launcher_settings">Настройки</string>
+    <string name="settings_group_account">Аккаунт</string>
+    <string name="settings_group_display">Экран и частота кадров</string>
+    <string name="settings_group_renderer">Рендерер</string>
+    <string name="settings_group_controls">Управление</string>
+    <string name="launcher_settings_summary">Качество графики и частота кадров</string>
+    <string name="launcher_touch_adaptation">Сенсорное управление</string>
+    <string name="launcher_touch_adaptation_summary">Перемещение карты пальцем, плавный масштаб и предпросмотр размещения предметов</string>
+</resources>

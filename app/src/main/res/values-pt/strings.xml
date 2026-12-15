@@ -1,9 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Portuguese. Worded for Brazil (the overwhelming majority of the lusophone audience): "tela",
-     "arquivo", "celular", "driver". Deliberately placed in values-pt rather than values-pt-rBR so
-     Portugal gets Portuguese too instead of falling back to English — the pt-PT wording differences
-     (ecrã / ficheiro / telemóvel) are readable, English is not.
-     RimWorld's own pt-BR translation calls pawns "colonos" — keep that so the wording matches the game. -->
 <resources>
     <string name="editor_bg_set">Fundo</string>
     <string name="editor_bg_clear">Sem fundo</string>
@@ -32,4 +27,19 @@
         <item>L3 — Shift</item>
         <item>R3 — Mostrar/ocultar controles</item>
     </string-array>
+    <string name="escape_attack">Atacar</string>
+    <string name="escape_interact">Interagir</string>
+    <string name="escape_floor_pickup">Do chão</string>
+    <string name="escape_pick_up">Pegar</string>
+    <string name="escape_recruit">Recrutar</string>
+    <string name="escape_stash">Esconder</string>
+    <string name="escape_enter_tunnel">Entrar</string>
+    <string name="escape_leave_tunnel">Sair do túnel</string>
+    <string name="escape_dig">Cavar</string>
+    <string name="escape_board">Embarcar</string>
+    <string name="escape_cycle_target">Próximo alvo</string>
+    <string name="escape_surrender">Render-se</string>
+    <string name="escape_end_fight">Parar de lutar</string>
+    <string name="escape_hold_action">Mantenha pressionado para %1$s</string>
+    <string name="escape_hold_hint">Mantenha pressionado</string>
 </resources>

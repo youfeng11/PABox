@@ -1,7 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Spanish (neutral Latin American). Most active testers write in Spanish, and the audience is
-     largely LatAm, so avoid Spain-only vocabulary: "PC" not "ordenador", "teléfono" not "móvil".
-     RimWorld's own Spanish calls pawns "colonos" — keep that so the wording matches the game. -->
 <resources>
     <string name="editor_bg_set">Fondo</string>
     <string name="editor_bg_clear">Sin fondo</string>
@@ -30,4 +27,19 @@
         <item>L3 — Shift</item>
         <item>R3 — Mostrar/ocultar controles</item>
     </string-array>
+    <string name="escape_attack">Atacar</string>
+    <string name="escape_interact">Interactuar</string>
+    <string name="escape_floor_pickup">Del suelo</string>
+    <string name="escape_pick_up">Recoger</string>
+    <string name="escape_recruit">Reclutar</string>
+    <string name="escape_stash">Ocultar</string>
+    <string name="escape_enter_tunnel">Entrar</string>
+    <string name="escape_leave_tunnel">Salir del túnel</string>
+    <string name="escape_dig">Cavar</string>
+    <string name="escape_board">Embarcar</string>
+    <string name="escape_cycle_target">Otro objetivo</string>
+    <string name="escape_surrender">Rendirse</string>
+    <string name="escape_end_fight">Dejar de pelear</string>
+    <string name="escape_hold_action">Mantén presionado para %1$s</string>
+    <string name="escape_hold_hint">Mantén presionado</string>
 </resources>

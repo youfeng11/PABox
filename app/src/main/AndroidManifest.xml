@@ -15,16 +15,16 @@
         android:allowBackup="true"
         android:hasFragileUserData="true"
         android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:theme="@style/AppTheme">
 
-        <!-- Game Mode (Android 12+): tells platform/vendor game services we support the
-             performance profile and must not be downscaled or FPS-capped — see the config. -->
+        <!-- The platform reads the game mode XML on Android 13 and later. -->
         <meta-data
             android:name="android.game_mode_config"
             android:resource="@xml/game_mode_config" />
 
+        <!-- Android 13–15 require explicit opt-in for Navigation 3 predictive back. -->
         <activity
             android:name=".LauncherActivity"
             android:exported="true"

@@ -27,4 +27,19 @@
         <item>L3 — Shift</item>
         <item>R3 — Показать/скрыть кнопки</item>
     </string-array>
+    <string name="escape_attack">Атаковать</string>
+    <string name="escape_interact">Действие</string>
+    <string name="escape_floor_pickup">С пола</string>
+    <string name="escape_pick_up">Поднять</string>
+    <string name="escape_recruit">Нанять</string>
+    <string name="escape_stash">Спрятать</string>
+    <string name="escape_enter_tunnel">Войти</string>
+    <string name="escape_leave_tunnel">Вылезти</string>
+    <string name="escape_dig">Копать</string>
+    <string name="escape_board">На борт</string>
+    <string name="escape_cycle_target">Сменить цель</string>
+    <string name="escape_surrender">Сдаться</string>
+    <string name="escape_end_fight">Завершить бой</string>
+    <string name="escape_hold_action">Удерживайте: %1$s</string>
+    <string name="escape_hold_hint">Удерживать</string>
 </resources>

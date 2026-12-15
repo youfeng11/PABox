@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- The Android head and uniform collar remain legible when the launcher tints the icon. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M31,54 C31,45 36,38 43,34 L39,27 Q38,25 40,24 Q42,23 43,25 L47,32 C52,30 56,30 61,32 L65,25 Q66,23 68,24 Q70,25 69,27 L65,34 C72,38 77,45 77,54 Q54,59 31,54 Z
+            M42,45 a2.7,2.7 0,1 0,5.4 0 a2.7,2.7 0,1 0,-5.4 0
+            M60.6,45 a2.7,2.7 0,1 0,5.4 0 a2.7,2.7 0,1 0,-5.4 0" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M31,58 L42,60 L54,70 L66,60 L77,58 Q83,63 83,71 Q71,83 56,84 L56,74 L52,74 L52,84 Q37,83 25,71 Q25,63 31,58 Z
+            M48,60 Q54,61 60,60 L54,65 Z" />
+</vector>
