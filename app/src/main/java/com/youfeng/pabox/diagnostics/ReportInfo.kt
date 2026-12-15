@@ -132,7 +132,7 @@ object ReportInfo {
         var available = -1L
         var swapTotal = -1L
         var swapFree = -1L
-        runCatching {
+        val meminfo = runCatching {
             File("/proc/meminfo").useLines { lines ->
                 for (entry in lines) {
                     when (entry.substringBefore(':')) {
@@ -145,19 +145,20 @@ object ReportInfo {
             }
         }
         return buildString {
-            if (total < 0) {
+            if (meminfo.isFailure || total < 0) {
                 append("meminfo unavailable")
             } else {
                 append("${gbKb(total)} total")
                 if (available >= 0) append(", ${gbKb(available)} available")
                 if (swapTotal >= 0) append(", swap ${gbKb(maxOf(swapFree, 0L))} free of ${gbKb(swapTotal)}")
             }
-            runCatching {
+            val lowMemory = runCatching {
                 val manager = checkNotNull(context.getSystemService(ActivityManager::class.java))
                 val memory = ActivityManager.MemoryInfo()
                 manager.getMemoryInfo(memory)
-                append(", lowMemory=${memory.lowMemory} (threshold ${gb(memory.threshold)})")
-            }
+                "lowMemory=${memory.lowMemory} (threshold ${gb(memory.threshold)})"
+            }.getOrDefault("lowMemory unavailable")
+            append(", ").append(lowMemory)
         }
     }
 

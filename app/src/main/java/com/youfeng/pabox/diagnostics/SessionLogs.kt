@@ -44,7 +44,9 @@ internal object SessionLogs {
                 val start = if (head) 0L else maxOf(0, size - limit)
                 channel.position(start)
                 val bytes = ByteBuffer.allocate(minOf(size, limit.toLong()).toInt())
-                while (bytes.hasRemaining() && channel.read(bytes) > 0) Unit
+                while (bytes.hasRemaining()) {
+                    if (channel.read(bytes) <= 0) break
+                }
                 val text = String(bytes.array(), 0, bytes.position(), Charsets.UTF_8)
                 if (start == 0L) text else text.substringAfter('\n', "")
             }

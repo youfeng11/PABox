@@ -1,6 +1,7 @@
 package com.youfeng.pabox.data.settings
 
 import androidx.compose.ui.geometry.Offset
+import androidx.core.content.edit
 
 /** Saved game display and input preferences. */
 class InstanceSettings(instanceName: String, private val global: LauncherPreferences) {
@@ -10,44 +11,44 @@ class InstanceSettings(instanceName: String, private val global: LauncherPrefere
     fun usesTouchAdaptation(): Boolean = preferences.getBoolean(prefix + "touch_adaptation", true)
 
     fun setTouchAdaptation(enabled: Boolean) {
-        preferences.edit().putBoolean(prefix + "touch_adaptation", enabled).apply()
+        preferences.edit { putBoolean(prefix + "touch_adaptation", enabled) }
     }
 
     fun isDragPan(): Boolean = preferences.getBoolean(prefix + "drag_pan", false)
 
     fun setDragPan(enabled: Boolean) {
-        preferences.edit().putBoolean(prefix + "drag_pan", enabled).apply()
+        preferences.edit { putBoolean(prefix + "drag_pan", enabled) }
     }
 
     internal fun mobileGLBackend() = MobileGLBackend.from(preferences.getString(prefix + "mobilegl_backend", null))
 
     internal fun setMobileGLBackend(backend: MobileGLBackend) {
-        preferences.edit().putString(prefix + "mobilegl_backend", backend.value).apply()
+        preferences.edit { putString(prefix + "mobilegl_backend", backend.value) }
     }
 
     fun prefersMobileGL(): Boolean = preferences.getBoolean(prefix + "prefer_mobilegl", false)
 
     fun setPreferMobileGL(enabled: Boolean) {
-        preferences.edit().putBoolean(prefix + "prefer_mobilegl", enabled).apply()
+        preferences.edit { putBoolean(prefix + "prefer_mobilegl", enabled) }
     }
 
     fun isFullscreen(): Boolean = preferences.getBoolean(prefix + "fullscreen", true)
 
     fun setFullscreen(enabled: Boolean) {
-        preferences.edit().putBoolean(prefix + "fullscreen", enabled).apply()
+        preferences.edit { putBoolean(prefix + "fullscreen", enabled) }
     }
 
     fun isFpsVisible(): Boolean = preferences.getBoolean(prefix + "show_fps", false)
 
     fun setFpsVisible(visible: Boolean) {
-        preferences.edit().putBoolean(prefix + "show_fps", visible).apply()
+        preferences.edit { putBoolean(prefix + "show_fps", visible) }
     }
 
     fun getFrameRateLimit(): FrameRateLimit =
         FrameRateLimit.fromFps(preferences.getInt(prefix + "max_fps", FrameRateLimit.DEFAULT.fps))
 
     fun setFrameRateLimit(limit: FrameRateLimit) {
-        preferences.edit().putInt(prefix + "max_fps", limit.fps).apply()
+        preferences.edit { putInt(prefix + "max_fps", limit.fps) }
     }
 
     private fun savedPosition(name: String): Offset? {
@@ -62,19 +63,19 @@ class InstanceSettings(instanceName: String, private val global: LauncherPrefere
         savedPosition("settings_button") ?: savedPosition("fps_position") ?: Offset(1f, 1f)
 
     fun setSettingsButtonPosition(position: Offset) {
-        preferences.edit()
-            .putFloat(prefix + "settings_button_x", position.x)
-            .putFloat(prefix + "settings_button_y", position.y)
-            .apply()
+        preferences.edit {
+            putFloat(prefix + "settings_button_x", position.x)
+            putFloat(prefix + "settings_button_y", position.y)
+        }
     }
 
     fun getEditorMenuPosition(): Offset? = savedPosition("editor_menu")
 
     fun setEditorMenuPosition(position: Offset) {
-        preferences.edit()
-            .putFloat(prefix + "editor_menu_x", position.x)
-            .putFloat(prefix + "editor_menu_y", position.y)
-            .apply()
+        preferences.edit {
+            putFloat(prefix + "editor_menu_x", position.x)
+            putFloat(prefix + "editor_menu_y", position.y)
+        }
     }
 
     fun getUiScalePercent(): Int = preferences.getInt(prefix + "ui_scale_pct", 100)
@@ -86,8 +87,9 @@ class InstanceSettings(instanceName: String, private val global: LauncherPrefere
             .coerceIn(LauncherPreferences.RENDER_SCALE_ABS_MIN, 100)
 
     fun setRenderScalePercent(percent: Int) {
-        preferences.edit().putInt(prefix + "render_scale_pct",
-            percent.coerceIn(LauncherPreferences.RENDER_SCALE_ABS_MIN, 100)).apply()
+        preferences.edit {
+            putInt(prefix + "render_scale_pct", percent.coerceIn(LauncherPreferences.RENDER_SCALE_ABS_MIN, 100))
+        }
     }
 
     fun getEffectiveRenderScale(): Float =
@@ -104,7 +106,7 @@ class InstanceSettings(instanceName: String, private val global: LauncherPrefere
             ?: getControlsJson()?.takeIf { getControlsLayoutVersion() < LauncherPreferences.CONTROLS_LAYOUT_VERSION }
 
     internal fun setClassicControlsJson(json: String) {
-        preferences.edit().putString(prefix + "classic_controls", json).apply()
+        preferences.edit { putString(prefix + "classic_controls", json) }
     }
 
     internal fun getEscapeControlsJson(): String? = preferences.getString(prefix + "escape_controls", global.getEscapeControlsJson())
@@ -114,16 +116,19 @@ class InstanceSettings(instanceName: String, private val global: LauncherPrefere
         else global.getEscapeControlsVersion()
 
     internal fun setEscapeControlsJson(json: String) {
-        preferences.edit().putString(prefix + "escape_controls", json)
-            .putInt(prefix + "escape_controls_version", 4).apply()
+        preferences.edit {
+            putString(prefix + "escape_controls", json)
+            putInt(prefix + "escape_controls_version", 4)
+        }
     }
 
     fun setControlsJson(json: String) {
-        val edit = preferences.edit()
-        if (!preferences.contains(prefix + "classic_controls")) {
-            getClassicControlsJson()?.let { edit.putString(prefix + "classic_controls", it) }
+        preferences.edit {
+            if (!preferences.contains(prefix + "classic_controls")) {
+                getClassicControlsJson()?.let { putString(prefix + "classic_controls", it) }
+            }
+            putString(prefix + "controls", json)
+            putInt(prefix + "controls_version", LauncherPreferences.CONTROLS_LAYOUT_VERSION)
         }
-        edit.putString(prefix + "controls", json)
-            .putInt(prefix + "controls_version", LauncherPreferences.CONTROLS_LAYOUT_VERSION).apply()
     }
 }

@@ -5,6 +5,7 @@ import android.os.Process
 import android.util.Log
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -43,7 +44,7 @@ object LauncherLog {
                 "pid           : ${Process.myPid()}\n" +
                 "pabox         : ${ReportInfo.buildId()}\n"
             openFresh(header)
-            logStatus = "header written, logcat stream starting"
+            if (output != null) logStatus = "header written, logcat stream starting"
         }
 
         // The full report probes EGL and reads /proc, so run it outside the UI thread.
@@ -84,9 +85,19 @@ object LauncherLog {
         if (current.isFile && !current.renameTo(previous)) current.delete()
     }
 
-    private fun openFresh(first: String) {
+    private fun closeOutput() {
+        val stream = output ?: return
+        output = null
         try {
-            runCatching { output?.close() }
+            stream.close()
+        } catch (failure: IOException) {
+            Log.w(TAG, "Failed to close launcher log", failure)
+        }
+    }
+
+    private fun openFresh(first: String) {
+        closeOutput()
+        try {
             output = FileOutputStream(file, false)
             size = 0
             writeLocked(first)
@@ -112,8 +123,7 @@ object LauncherLog {
             stream.flush()
             size += bytes.size
         } catch (failure: Throwable) {
-            runCatching { stream.close() }
-            output = null
+            closeOutput()
             logStatus = "write failed: $failure"
         }
     }

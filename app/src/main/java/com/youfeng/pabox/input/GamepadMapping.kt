@@ -2,6 +2,7 @@ package com.youfeng.pabox.input
 
 import android.content.Context
 import android.view.KeyEvent
+import androidx.core.content.edit
 
 /** Maps physical Android keycodes to logical buttons. Adapted from Zomdroid's gamepad mapping. */
 object GamepadMapping {
@@ -41,7 +42,7 @@ object GamepadMapping {
         val parts = csv.split(',').dropLastWhile(String::isEmpty)
         if (parts.size != COUNT) return DEFAULT.clone()
         return IntArray(COUNT) { index ->
-            parts[index].trim { it <= ' ' }.toIntOrNull() ?: return DEFAULT.clone()
+            parts[index].trim().toIntOrNull() ?: return DEFAULT.clone()
         }
     }
 
@@ -55,14 +56,15 @@ object GamepadMapping {
     fun save(context: Context, mapping: IntArray?) {
         if (mapping == null || mapping.size != COUNT) return
         current = mapping.clone()
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY_MAPPING, mapping.joinToString(",")).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putString(KEY_MAPPING, mapping.joinToString(","))
+        }
     }
 
     @JvmStatic
     fun reset(context: Context) {
         current = DEFAULT.clone()
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_MAPPING).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { remove(KEY_MAPPING) }
     }
 
     @JvmStatic

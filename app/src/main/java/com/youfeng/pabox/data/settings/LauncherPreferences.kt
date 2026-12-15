@@ -3,6 +3,7 @@ package com.youfeng.pabox.data.settings
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.content.edit
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -18,10 +19,10 @@ class LauncherPreferences @Inject constructor(@ApplicationContext context: Conte
             prefs.getInt(KEY_BUNDLE_VERSION, 0) >= BUNDLE_VERSION
 
     fun setDependenciesInstalled(value: Boolean) {
-        prefs.edit()
-            .putBoolean(KEY_DEPENDENCIES_INSTALLED, value)
-            .putInt(KEY_BUNDLE_VERSION, if (value) BUNDLE_VERSION else 0)
-            .apply()
+        prefs.edit {
+            putBoolean(KEY_DEPENDENCIES_INSTALLED, value)
+            putInt(KEY_BUNDLE_VERSION, if (value) BUNDLE_VERSION else 0)
+        }
     }
 
     fun getRenderScalePercent(): Int = prefs.getInt("render_scale_pct", 72).coerceIn(RENDER_SCALE_ABS_MIN, 100)

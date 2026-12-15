@@ -3,6 +3,7 @@ package com.youfeng.pabox.diagnostics
 import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.GLES20
+import android.util.Log
 
 /** Detects the GPU by reading the renderer and vendor strings from the system GLES driver. */
 class GpuInfo(
@@ -58,10 +59,10 @@ class GpuInfo(
                         }
                     }
                 }
-            } catch (_: Throwable) {
-                // The system driver remains the fallback after an EGL probe failure.
+            } catch (failure: RuntimeException) {
+                Log.w("PABox/GpuInfo", "Could not read system GPU details", failure)
             } finally {
-                runCatching {
+                try {
                     if (display !== EGL14.EGL_NO_DISPLAY) {
                         EGL14.eglMakeCurrent(
                             display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT
@@ -70,6 +71,8 @@ class GpuInfo(
                         if (context !== EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
                         EGL14.eglTerminate(display)
                     }
+                } catch (failure: RuntimeException) {
+                    Log.w("PABox/GpuInfo", "Could not release EGL probe resources", failure)
                 }
             }
             return GpuInfo(renderer, vendor)

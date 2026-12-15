@@ -1,5 +1,6 @@
 package com.youfeng.pabox.steam.account
 
+import android.util.Log
 import com.youfeng.pabox.di.ApplicationScope
 import com.youfeng.pabox.steam.runtime.SteamClientInstall
 import java.io.IOException
@@ -65,18 +66,26 @@ internal class SteamAccountSession @Inject constructor(@param:ApplicationScope p
                             update(process)
                         } catch (_: IOException) {
                             admission.complete(log.version, SteamLicenseResult.UNAVAILABLE)
-                            runCatching { Files.deleteIfExists(directory.resolve("license-check-granted")) }
+                            clearGrantAfterFailureOrExit()
                             publish(SteamAccountState.VERIFY_FAILED)
                         }
                         delay(1000)
                     }
                     if (!process.isAlive && generation.get() == id) {
-                        runCatching { Files.deleteIfExists(directory.resolve("license-check-granted")) }
+                        clearGrantAfterFailureOrExit()
                         val failed = process.exitValue() != 0
                         publish(if (failed) SteamAccountState.FAILED else SteamAccountState.STOPPED)
                         if (failed && !closing() && generation.get() == id) onUnexpectedExit()
                     }
                 }
+            }
+        }
+
+        private fun clearGrantAfterFailureOrExit() {
+            try {
+                Files.deleteIfExists(directory.resolve("license-check-granted"))
+            } catch (failure: IOException) {
+                Log.w("PABox/SteamAccount", "Could not clear the previous session grant", failure)
             }
         }
 

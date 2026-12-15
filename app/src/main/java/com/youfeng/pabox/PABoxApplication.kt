@@ -67,18 +67,22 @@ class PABoxApplication : Application() {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         val logFile = File(filesDir, CRASH_LOG)
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-            runCatching {
-                PrintWriter(FileWriter(logFile, true)).use { writer ->
-                    writer.println("=== UNCAUGHT ${Date()}  thread='${thread.name}' ===")
-                    error.printStackTrace(writer)
-                    writer.println()
-                }
+            try {
+                Log.e(TAG, "Uncaught exception on thread '${thread.name}'", error)
+                runCatching {
+                    PrintWriter(FileWriter(logFile, true)).use { writer ->
+                        writer.println("=== UNCAUGHT ${Date()}  thread='${thread.name}' ===")
+                        error.printStackTrace(writer)
+                        writer.println()
+                        if (writer.checkError()) Log.w(TAG, "Could not flush crash log")
+                    }
+                }.onFailure { Log.w(TAG, "Could not write crash log", it) }
+                runCatching {
+                    LauncherLog.line("UNCAUGHT on thread '${thread.name}': ${Log.getStackTraceString(error)}")
+                }.onFailure { Log.w(TAG, "Could not append crash to launcher log", it) }
+            } finally {
+                previous?.uncaughtException(thread, error)
             }
-            Log.e(TAG, "Uncaught exception on thread '${thread.name}'", error)
-            runCatching {
-                LauncherLog.line("UNCAUGHT on thread '${thread.name}': ${Log.getStackTraceString(error)}")
-            }
-            previous?.uncaughtException(thread, error)
         }
     }
 

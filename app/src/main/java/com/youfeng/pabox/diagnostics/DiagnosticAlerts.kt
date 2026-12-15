@@ -3,6 +3,7 @@ package com.youfeng.pabox.diagnostics
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
+import androidx.core.content.edit
 import com.youfeng.pabox.PABoxApplication
 import java.io.File
 import java.io.IOException
@@ -34,7 +35,7 @@ internal class DiagnosticAlerts @Inject constructor() {
     fun checkPreviousRun(context: Context, started: Long) {
         val prefs = context.getSharedPreferences("diagnostic-alerts", Context.MODE_PRIVATE)
         val since = prefs.getLong("started", 0L)
-        prefs.edit().putLong("started", started).apply()
+        prefs.edit { putLong("started", started) }
         if (since <= 0 || started <= since) return
         val crash = File(context.filesDir, PABoxApplication.CRASH_LOG).lastModified()
         val exit = try {
