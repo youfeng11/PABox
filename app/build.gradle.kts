@@ -1,5 +1,4 @@
-import com.android.build.gradle.api.ApkVariantOutput
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import com.android.build.api.variant.BuildConfigField
 import java.nio.file.Files
 import java.util.Properties
 import java.io.StringWriter
@@ -15,15 +14,16 @@ import java.nio.file.attribute.PosixFilePermission
 buildscript {
     repositories { mavenCentral() }
     dependencies {
-        classpath("com.github.luben:zstd-jni:1.5.7-6")
-        classpath("org.apache.commons:commons-compress:1.26.1")
+        classpath(libs.zstd)
+        classpath(libs.compress)
     }
 }
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.hilt)
 }
 
 /** Builds a read-only Steam entitlement probe independently of any game bundle. */
@@ -165,11 +165,6 @@ val steamGame = tasks.register<PrepareSteamGame>("prepareSteamGame") {
     outputDirectory.set(layout.buildDirectory.dir("generated/steamGameAssets"))
 }
 
-androidComponents.onVariants { variant ->
-    variant.sources.assets?.addGeneratedSourceDirectory(steamAccountProbe, BuildSteamAccountProbe::outputDirectory)
-    variant.sources.assets?.addGeneratedSourceDirectory(steamGame, PrepareSteamGame::outputDirectory)
-}
-
 val signingPropertiesPath = providers.environmentVariable("PABOX_SIGNING_PROPERTIES").orNull
 val signingPropertiesFile = signingPropertiesPath?.let { rootProject.file(it) }
     ?: rootProject.file("signing/keystore.properties")
@@ -178,19 +173,17 @@ check(signingPropertiesPath == null || signRelease) { "PABOX_SIGNING_PROPERTIES 
 
 android {
     namespace = "com.youfeng.pabox"
-    compileSdk = 36
-    // Pin the exact NDK the working build used; r27 supports 16 KB page size when
-    // opted in via ANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES below (Android 15+ requirement).
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
     ndkVersion = libs.versions.ndk.get()
 
     defaultConfig {
         applicationId = "com.youfeng.pabox"
-        buildConfigField("String", "REQUIRED_GAME_FILES", "\"" + gameFiles.joinToString(",") + "\"")
         minSdk = 30
-        targetSdk = 35
+        targetSdk = 37
         versionCode = 4
         versionName = "0.1.4"
-        multiDexEnabled = true
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         externalNativeBuild {
@@ -210,6 +203,11 @@ android {
     }
 
     packaging {
+        resources {
+            // Bouncy Castle ships license notices and JVM-only OSGi manifests in each JAR.
+            merges += "META-INF/LICENSE.md"
+            excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+        }
         jniLibs {
             // Standalone executables need a filesystem path after installation.
             useLegacyPackaging = true
@@ -264,36 +262,40 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
-
-    applicationVariants.all {
-        val variantBuildType = buildType.name
-        val variantVersion = versionName
-        outputs.withType<ApkVariantOutput>().configureEach {
-            val suffix = if (variantBuildType == "release" && !signRelease) "-unsigned" else ""
-            outputFileName = "PABox-$variantBuildType-$variantVersion$suffix.apk"
-        }
-    }
 }
 
-kotlin {
-    compilerOptions {
-        jvmTarget.set(JvmTarget.JVM_11)
+androidComponents.onVariants { variant ->
+    checkNotNull(variant.buildConfigFields).put(
+        "REQUIRED_GAME_FILES",
+        BuildConfigField("String", "\"${gameFiles.joinToString(",")}\"", null)
+    )
+    val type = variant.buildType
+    val suffix = if (type == "release" && !signRelease) "-unsigned" else ""
+    variant.outputs.forEach { output ->
+        output.outputFileName.set(output.versionName.map { "PABox-$type-$it$suffix.apk" })
     }
+    variant.sources.assets?.addGeneratedSourceDirectory(steamAccountProbe, BuildSteamAccountProbe::outputDirectory)
+    variant.sources.assets?.addGeneratedSourceDirectory(steamGame, PrepareSteamGame::outputDirectory)
 }
 
 dependencies {
+    implementation(libs.hilt.android)
+    ksp(libs.hilt.compiler)
+    // Hilt 2.61's default metadata reader cannot parse Kotlin 2.5 classes.
+    ksp(libs.kotlin.metadata)
     implementation(project(":gamepatch"))
-    testImplementation("junit:junit:4.13.2")
-    testRuntimeOnly("com.github.luben:zstd-jni:1.5.7-6@jar")
+    testImplementation(libs.junit)
+    testRuntimeOnly("com.github.luben:zstd-jni:${libs.versions.zstd.get()}@jar")
 
-    implementation("androidx.appcompat:appcompat:1.6.1")
-    implementation("androidx.activity:activity-compose:1.12.0")
-    implementation("androidx.lifecycle:lifecycle-viewmodel:2.9.4")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
-    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
+    implementation(libs.appcompat)
+    implementation(libs.activity.compose)
+    implementation(libs.lifecycle.viewmodel)
+    implementation(libs.lifecycle.runtime.compose)
+    implementation(libs.coroutines.android)
+    testImplementation(libs.coroutines.test)
     implementation(libs.navigation3.runtime)
     implementation(libs.navigation3.ui)
-    val composeBom = platform("androidx.compose:compose-bom:2025.05.01")
+    val composeBom = platform(libs.compose.bom)
     implementation(composeBom)
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
@@ -304,14 +306,16 @@ dependencies {
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation(libs.ext.junit)
     androidTestImplementation(libs.espresso.core)
-    implementation("com.google.android.material:material:1.11.0")
-    implementation("androidx.core:core:1.12.0")
-    implementation("org.apache.commons:commons-compress:1.26.1")
-    implementation("com.github.omicronapps:7-Zip-JBinding-4Android:Release-16.02-2.03")
-    implementation("org.tukaani:xz:1.11")
-    implementation("com.google.code.gson:gson:2.10.1")
-    implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.0")
-    implementation("org.bouncycastle:bcpkix-jdk18on:1.80.2")
+    implementation(libs.material)
+    implementation(libs.core)
+    implementation(libs.compress)
+    implementation(libs.sevenzip)
+    implementation(libs.xz)
+    implementation(libs.gson)
+    implementation(libs.okio)
+    implementation(libs.okhttp.client)
+    implementation(libs.okhttp.dns)
+    implementation(libs.bcpkix)
     // The Android archive streams need the AAR variant with native zstd libraries.
-    implementation("com.github.luben:zstd-jni:1.5.7-6@aar")
+    implementation("com.github.luben:zstd-jni:${libs.versions.zstd.get()}@aar")
 }
