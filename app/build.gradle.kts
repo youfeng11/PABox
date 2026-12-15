@@ -171,6 +171,11 @@ val signingPropertiesFile = signingPropertiesPath?.let { rootProject.file(it) }
 val signRelease = signingPropertiesFile.isFile
 check(signingPropertiesPath == null || signRelease) { "PABOX_SIGNING_PROPERTIES must point to a file" }
 
+val commitCount = providers.exec {
+    workingDir(rootDir)
+    commandLine("git", "rev-list", "--count", "HEAD")
+}.standardOutput.asText.get().trim().toInt()
+
 android {
     namespace = "com.youfeng.pabox"
     compileSdk {
@@ -182,8 +187,8 @@ android {
         applicationId = "com.youfeng.pabox"
         minSdk = 30
         targetSdk = 37
-        versionCode = 4
-        versionName = "0.1.4"
+        versionCode = commitCount
+        versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         externalNativeBuild {
@@ -272,7 +277,7 @@ androidComponents.onVariants { variant ->
     val type = variant.buildType
     val suffix = if (type == "release" && !signRelease) "-unsigned" else ""
     variant.outputs.forEach { output ->
-        output.outputFileName.set(output.versionName.map { "PABox-$type-$it$suffix.apk" })
+        output.outputFileName.set("PABox-$type$suffix.apk")
     }
     variant.sources.assets?.addGeneratedSourceDirectory(steamAccountProbe, BuildSteamAccountProbe::outputDirectory)
     variant.sources.assets?.addGeneratedSourceDirectory(steamGame, PrepareSteamGame::outputDirectory)
