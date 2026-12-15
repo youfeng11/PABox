@@ -1,5 +1,6 @@
 package com.youfeng.pabox.steam.runtime
 
+import com.youfeng.pabox.steam.installResource
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import org.apache.commons.compress.archivers.tar.TarConstants
@@ -43,6 +44,39 @@ class SteamRuntimeBundleTest {
             }
             assertFalse(Files.exists(root.parent.resolve("escape")))
         }
+    }
+
+    @Test
+    fun wrongEntrySizeNeverReplacesExistingFile() {
+        val root = temporary.newFolder().toPath()
+        val file = Files.write(root.resolve("lib"), byteArrayOf(42))
+        for (size in listOf(2L, 4L)) {
+            assertThrows(IOException::class.java) {
+                ByteArrayInputStream(byteArrayOf(1, 2, 3)).installResource(file, size)
+            }
+            assertArrayEquals(byteArrayOf(42), Files.readAllBytes(file))
+            assertEquals(1L, Files.list(root).use { it.count() })
+        }
+    }
+
+    @Test
+    fun interruptedReplacementKeepsPreviousFileAndRemovesTemporaryData() {
+        val root = temporary.newFolder().toPath()
+        val library = root.resolve("library")
+        Files.write(library, byteArrayOf(42))
+        val data = "abc".repeat(100_000)
+        var checks = 0
+        assertThrows(InterruptedException::class.java) {
+            SteamRuntimeProvisioner.extractBundledRuntime(
+                tar(Item("library", data)), root, BooleanSupplier { ++checks > 1 }
+            )
+        }
+        assertArrayEquals(byteArrayOf(42), Files.readAllBytes(library))
+        assertEquals(1L, Files.list(root).use { it.count() })
+        val bytes = tar(Item("library", data), Item("next", "end"))
+        assertEquals(2, SteamRuntimeProvisioner.extractBundledRuntime(bytes, root, BooleanSupplier { false }))
+        assertEquals(data, String(Files.readAllBytes(library)))
+        assertEquals("end", String(Files.readAllBytes(root.resolve("next"))))
     }
 
     @Test

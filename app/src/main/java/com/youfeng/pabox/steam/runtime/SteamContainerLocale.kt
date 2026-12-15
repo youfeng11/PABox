@@ -3,12 +3,12 @@ package com.youfeng.pabox.steam.runtime
 import android.content.Context
 import android.icu.util.ULocale
 import android.util.Log
+import com.youfeng.pabox.steam.installResource
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.tukaani.xz.XZInputStream
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.util.Locale
 import java.util.Properties
 
@@ -83,7 +83,7 @@ class SteamContainerLocale private constructor(
                 val entry = archive.nextEntry ?: break
                 val destination = pending.remove(entry.name) ?: continue
                 Files.createDirectories(destination.parent)
-                Files.copy(archive, destination, REPLACE_EXISTING)
+                archive.installResource(destination, entry.size)
             }
             if (pending.isNotEmpty()) throw IOException("Incomplete locale profile")
             Files.createFile(directory.resolve(".complete"))

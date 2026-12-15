@@ -2,6 +2,7 @@ package com.youfeng.pabox.steam.install
 
 import com.github.luben.zstd.ZstdInputStream
 import com.youfeng.pabox.game.GameFiles
+import com.youfeng.pabox.steam.copyResource
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -37,16 +38,15 @@ internal object SteamGameBundle {
         Files.createDirectory(staging)
         try {
             val seen = HashSet<String>()
-            val buffer = ByteArray(64 * 1024)
             var files = 0
             var bytes = 0L
             openAsset("steam-game/game.tar.zst.part").use { source ->
-                ZstdInputStream(source.buffered()).use { compressed ->
+                ZstdInputStream(source).buffered(64 * 1024).use { compressed ->
                     TarArchiveInputStream(compressed).use { tar ->
                         while (true) {
                             if (cancelled.asBoolean) throw IOException("Game installation cancelled")
                             val entry = tar.nextEntry ?: break
-                            if (entry.isSymbolicLink || entry.isLink || (!entry.isFile && !entry.isDirectory)) {
+                            if (entry.isSymbolicLink || entry.isLink || entry.isSparse || (!entry.isFile && !entry.isDirectory)) {
                                 throw IOException("Unexpected bundled game entry")
                             }
                             val name = entry.name.removeSuffix("/")
@@ -60,17 +60,12 @@ internal object SteamGameBundle {
                                 Files.createDirectories(destination)
                             } else {
                                 if (++files > expectedFiles) throw IOException("Unexpected bundled game files")
+                                if (entry.size > expectedBytes - bytes) throw IOException("Bundled game exceeds its size")
                                 Files.createDirectories(destination.parent)
-                                Files.newOutputStream(destination).use { output ->
-                                    while (true) {
-                                        if (cancelled.asBoolean) throw IOException("Game installation cancelled")
-                                        val count = tar.read(buffer)
-                                        if (count < 0) break
-                                        if (count.toLong() > expectedBytes - bytes) throw IOException("Bundled game exceeds its size")
-                                        output.write(buffer, 0, count)
-                                        bytes += count
-                                    }
+                                tar.copyResource(destination, entry.size) {
+                                    if (cancelled.asBoolean) throw IOException("Game installation cancelled")
                                 }
+                                bytes += entry.size
                                 if (entry.mode and 64 != 0 && !destination.toFile().setExecutable(true, true)) {
                                     throw IOException("Cannot set game executable permissions")
                                 }
@@ -78,7 +73,8 @@ internal object SteamGameBundle {
                         }
                         // TAR can end before its compressed frame. Read the footer to validate
                         // the Zstandard checksum and detect truncated or damaged packages.
-                        while (compressed.read(buffer) >= 0) {
+                        val footer = ByteArray(8192)
+                        while (compressed.read(footer) >= 0) {
                             if (cancelled.asBoolean) throw IOException("Game installation cancelled")
                         }
                     }

@@ -85,6 +85,27 @@ class SteamGameBundleTest {
         assertFalse(Files.exists(target().parent.resolve(".pabox-game-bundle")))
     }
 
+    @Test fun cancelsInsideLargeEntryAndRestartsWithExactContents() {
+        val data = ByteArray(2 * 1024 * 1024 + 7) { (it * 31).toByte() }
+        val files = linkedMapOf("main.dat" to data)
+        files.putAll(game() - "main.dat")
+        val open = assets(files)
+        val staging = target().parent.resolve(".pabox-game-bundle")
+        var interrupted = false
+        assertThrows(IOException::class.java) {
+            SteamGameBundle.stage(target(), open, BooleanSupplier {
+                val partial = staging.resolve("main.dat")
+                interrupted = Files.exists(partial) && Files.size(partial) in 1L until data.size.toLong()
+                interrupted
+            })
+        }
+        assertTrue(interrupted)
+        assertFalse(Files.exists(staging))
+        assertFalse(Files.exists(target()))
+        assertTrue(SteamGameBundle.stage(target(), open, keepGoing))
+        assertArrayEquals(data, Files.readAllBytes(target().resolve("main.dat")))
+    }
+
     @Test fun cancelledExtractionCanRestart() {
         var checks = 0
         assertThrows(IOException::class.java) {

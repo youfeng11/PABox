@@ -2,6 +2,7 @@ package com.youfeng.pabox.steam.install
 
 import android.content.Context
 import com.youfeng.pabox.game.GameFiles
+import com.youfeng.pabox.steam.copyResource
 import com.youfeng.pabox.steam.runtime.SteamRuntimeProvisioner
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -65,6 +66,7 @@ class SteamGameInstallation @Inject constructor(@param:ApplicationContext privat
             if (!GameFiles.complete(staging.toFile())) {
                 throw IOException("Incomplete Linux game in staging")
             }
+            if (cancelled.asBoolean) throw IOException("Game installation cancelled")
             Files.move(staging, installed, ATOMIC_MOVE)
         } finally {
             if (Files.exists(staging)) {
@@ -89,7 +91,11 @@ class SteamGameInstallation @Inject constructor(@param:ApplicationContext privat
                 val destination = target.resolve(depot.relativize(file))
                 val temporary = Files.createTempFile(destination.parent, ".steam-install-", ".part")
                 try {
-                    Files.copy(file, temporary, REPLACE_EXISTING)
+                    Files.newInputStream(file).use { input ->
+                        input.copyResource(temporary, attrs.size()) {
+                            if (cancelled.asBoolean) throw IOException("Game installation cancelled")
+                        }
+                    }
                     if (Files.isExecutable(file) && !temporary.toFile().setExecutable(true, true)) {
                         throw IOException("Cannot copy the game's executable permissions")
                     }

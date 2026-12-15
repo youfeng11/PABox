@@ -5,6 +5,7 @@ import android.telephony.TelephonyManager
 import android.util.Base64
 import android.util.Log
 import com.github.luben.zstd.ZstdInputStream
+import com.youfeng.pabox.steam.installResource
 import org.apache.commons.compress.archivers.ar.ArArchiveInputStream
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.archivers.zip.ZipFile
@@ -288,7 +289,9 @@ object SteamRuntimeProvisioner {
                 context.assets.open("$BUNDLED_RUNTIME/runtime-${"%03d".format(Locale.ROOT, next++)}.tar.zst.part")
         }
         val count = SequenceInputStream(sources).use { partsStream ->
-            ZstdInputStream(partsStream).use { archive -> extractBundledRuntime(archive, stage, cancelled) }
+            ZstdInputStream(partsStream).buffered(64 * 1024).use { archive ->
+                extractBundledRuntime(archive, stage, cancelled)
+            }
         }
         if (count != index.getProperty("files").toInt() + index.getProperty("links").toInt()) {
             throw IOException("Incomplete bundled Linux runtime")
@@ -309,9 +312,8 @@ object SteamRuntimeProvisioner {
                     entry.isSymbolicLink -> link(root, entry.name, entry.linkName)
                     entry.isFile -> {
                         Files.createDirectories(output.parent)
-                        Files.copy(tar, output, REPLACE_EXISTING)
-                        if (entry.mode and OWNER_EXECUTE != 0 && !output.toFile().setExecutable(true, true)) {
-                            throw IOException("Cannot prepare bundled runtime executable")
+                        tar.installResource(output, entry.size, entry.mode and OWNER_EXECUTE != 0) {
+                            checkCancelled(cancelled)
                         }
                     }
                     else -> throw IOException("Unexpected bundled runtime entry")
@@ -781,14 +783,14 @@ object SteamRuntimeProvisioner {
                 for (entry in outputs) {
                     val output = destination(stage, entry.getString(1))
                     Files.createDirectories(output.parent)
+                    val executable = entry.getInt(2) and OWNER_EXECUTE != 0
                     if (first == null) {
-                        Files.copy(tar, output, REPLACE_EXISTING)
+                        tar.installResource(output, item.size, executable) { checkCancelled(cancelled) }
                         first = output
                     } else {
-                        Files.copy(first, output, REPLACE_EXISTING)
-                    }
-                    if (entry.getInt(2) and OWNER_EXECUTE != 0 && !output.toFile().setExecutable(true, true)) {
-                        throw IOException("Cannot prepare runtime executable")
+                        Files.newInputStream(first).use { input ->
+                            input.installResource(output, item.size, executable) { checkCancelled(cancelled) }
+                        }
                     }
                 }
             }
@@ -805,11 +807,10 @@ object SteamRuntimeProvisioner {
                     entry.isUnixSymlink -> link(root, entry.name, zip.getUnixSymlink(entry))
                     else -> {
                         Files.createDirectories(output.parent)
-                        zip.getInputStream(entry).use { Files.copy(it, output, REPLACE_EXISTING) }
                         val executable = entry.unixMode and OWNER_EXECUTE != 0 ||
                             entry.name.endsWith("/steam") || entry.name.endsWith("/steamwebhelper.sh")
-                        if (executable && !output.toFile().setExecutable(true, true)) {
-                            throw IOException("Cannot prepare Steam client executable")
+                        zip.getInputStream(entry).use { input ->
+                            input.installResource(output, entry.size, executable) { checkCancelled(cancelled) }
                         }
                     }
                 }

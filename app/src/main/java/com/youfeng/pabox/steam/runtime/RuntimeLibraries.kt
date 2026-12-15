@@ -2,10 +2,10 @@ package com.youfeng.pabox.steam.runtime
 
 import android.content.Context
 import com.youfeng.pabox.data.settings.LauncherPreferences
+import com.youfeng.pabox.steam.installResource
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Paths
-import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import javax.inject.Inject
 import javax.inject.Singleton
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
@@ -39,7 +39,7 @@ internal class RuntimeLibraries @Inject constructor(private val preferences: Lau
                         }
                         entry.isFile -> {
                             Files.createDirectories(output.parent)
-                            Files.copy(archive, output, REPLACE_EXISTING)
+                            archive.installResource(output, entry.size)
                         }
                     }
                 }
