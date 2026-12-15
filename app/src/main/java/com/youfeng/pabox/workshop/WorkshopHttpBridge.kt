@@ -4,12 +4,13 @@ import okhttp3.Headers
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSink
+import okio.buffer
+import okio.sink
 import java.io.BufferedInputStream
-import java.io.BufferedOutputStream
 import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
-import java.io.OutputStream
 import java.net.Socket
 import java.nio.file.Files
 import java.nio.file.Path
@@ -25,11 +26,11 @@ internal class WorkshopHttpBridge(private val tls: SSLContext, private val ready
         local.use {
             it.useClientMode = false
             it.startHandshake()
-            exchange(host, BufferedInputStream(it.inputStream), BufferedOutputStream(it.outputStream))
+            exchange(host, BufferedInputStream(it.inputStream), it.outputStream.sink().buffer())
         }
     }
 
-    private fun exchange(host: String, input: InputStream, output: OutputStream) {
+    private fun exchange(host: String, input: InputStream, output: BufferedSink) {
         val requestLine = input.readWorkshopLine().split(' ', limit = 3)
         if (requestLine.size != 3 || requestLine[2] !in workshopHttpVersions) throw IOException("Invalid Workshop request")
         val method = requestLine[0]
@@ -72,12 +73,12 @@ internal class WorkshopHttpBridge(private val tls: SSLContext, private val ready
             return
         }
         response.use {
-            output.write("HTTP/1.1 ${it.code} ${it.message}\r\n".toByteArray(Charsets.ISO_8859_1))
+            output.writeString("HTTP/1.1 ${it.code} ${it.message}\r\n", Charsets.ISO_8859_1)
             it.headers.forward { name, value ->
-                output.write("$name: $value\r\n".toByteArray(Charsets.ISO_8859_1))
+                output.writeString("$name: $value\r\n", Charsets.ISO_8859_1)
             }
-            output.write("Connection: close\r\n\r\n".toByteArray(Charsets.US_ASCII))
-            if (method != "HEAD") it.body?.byteStream()?.copyTo(output)
+            output.writeUtf8("Connection: close\r\n\r\n")
+            if (method != "HEAD") output.writeAll(it.body.source())
             output.flush()
         }
     }
@@ -106,8 +107,8 @@ internal class WorkshopHttpBridge(private val tls: SSLContext, private val ready
         }
     }
 
-    private fun OutputStream.status(code: Int, reason: String) {
-        write("HTTP/1.1 $code $reason\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray(Charsets.US_ASCII))
+    private fun BufferedSink.status(code: Int, reason: String) {
+        writeUtf8("HTTP/1.1 $code $reason\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
         flush()
     }
 

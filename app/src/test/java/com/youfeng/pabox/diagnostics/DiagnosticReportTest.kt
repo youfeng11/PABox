@@ -27,7 +27,7 @@ class DiagnosticReportTest {
         for (part in listOf("画面正常", "previous", "OpenGL Version")) assertTrue(part, part in report)
         for (part in listOf("private", "192.0.2.1", "test@example.org", "76561198000000000")) assertFalse(part in report)
         assertEquals(22, Zstd.maxCompressionLevel())
-        val data = DiagnosticReport.compress(report)
+        val data = DiagnosticReport.compress(report).toByteArray()
         val expected = ZstdCompressCtx().use { it.setLevel(22).setChecksum(true).compress(report.toByteArray()) }
         assertArrayEquals(expected, data)
         assertArrayEquals(report.toByteArray(), Zstd.decompress(data, report.toByteArray().size))
@@ -88,11 +88,11 @@ class DiagnosticReportTest {
         val report = "测试 GPU diagnostic line\n".repeat(44000)
         fun decode(bytes: ByteArray) = ZstdInputStream(bytes.inputStream()).bufferedReader().use { it.readText() }
         assertEquals(4194304, DiagnosticReport.MAX_UPLOAD_BYTES)
-        assertEquals(report, decode(DiagnosticReport.compress(report)))
+        assertEquals(report, decode(DiagnosticReport.compress(report).toByteArray()))
         val varied = (1..5000).joinToString("") { "故障 #$it\n" }
         val limited = DiagnosticReport.compress(varied, 1024)
         assertTrue(limited.size in 1..1024)
-        val prefix = decode(limited)
+        val prefix = decode(limited.toByteArray())
         assertTrue(prefix.endsWith("\n") && varied.startsWith(prefix) && prefix.length < varied.length)
     }
 }

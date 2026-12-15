@@ -6,7 +6,6 @@ import android.content.Context
 import com.github.luben.zstd.Zstd
 import com.github.luben.zstd.ZstdCompressCtx
 import com.youfeng.pabox.data.ReportRepository
-import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -17,6 +16,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okio.Buffer
+import okio.ByteString
 import org.json.JSONObject
 
 /** Only the user-reviewed snapshot is compressed. LauncherLog keeps its plaintext files. */
@@ -48,9 +49,9 @@ internal object DiagnosticReport {
 
     // Concatenated Zstd frames bound the native level-22 workspace. Fit the
     // reviewed UTF-8 report to the actual wire limit, cutting only at line ends.
-    fun compress(report: String, limit: Int = MAX_UPLOAD_BYTES): ByteArray {
+    fun compress(report: String, limit: Int = MAX_UPLOAD_BYTES): ByteString {
         val input = report.toByteArray()
-        val output = ByteArrayOutputStream()
+        val output = Buffer()
         var start = 0
         ZstdCompressCtx().use { ctx ->
             ctx.setLevel(Zstd.maxCompressionLevel()).setChecksum(true)
@@ -59,14 +60,14 @@ internal object DiagnosticReport {
                 while (end < input.size && end > start && input[end - 1] != 10.toByte()) end--
                 if (end == start) break
                 var frame = ctx.compress(input.copyOfRange(start, end))
-                val remaining = limit - output.size()
+                val remaining = limit - output.size.toInt()
                 if (frame.size > remaining) {
                     // Use the observed compression ratio to fit a partial last frame.
                     while (frame.size > remaining) {
                         val length = (end - start).toLong() * remaining * 95 / (frame.size * 100L)
                         end = start + length.toInt()
                         while (end > start && input[end - 1] != 10.toByte()) end--
-                        if (end == start) return output.toByteArray()
+                        if (end == start) return output.readByteString()
                         frame = ctx.compress(input.copyOfRange(start, end))
                     }
                     output.write(frame)
@@ -76,7 +77,7 @@ internal object DiagnosticReport {
                 start = end
             }
         }
-        return output.toByteArray()
+        return output.readByteString()
     }
 
     private val client by lazy {
@@ -84,7 +85,7 @@ internal object DiagnosticReport {
             .followRedirects(false).retryOnConnectionFailure(false).build()
     }
 
-    suspend fun upload(data: ByteArray): String {
+    suspend fun upload(data: ByteString): String {
         require(data.size in 1..MAX_UPLOAD_BYTES)
         val request = Request.Builder()
             .url("https://pabox-logs.youfeng11.workers.dev/upload")
