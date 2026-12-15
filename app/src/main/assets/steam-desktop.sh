@@ -208,7 +208,7 @@ workshop_certutil() (
     run_proot --link2symlink --kill-on-exit -r / -w "$session" \
         -b "$session:/tmp" -b "$runtime/ld-linux-aarch64.so.1:/lib/ld-linux-aarch64.so.1" \
         /system/bin/env -u LD_PRELOAD "$runtime/ld-linux-aarch64.so.1" \
-        --library-path "$linux_libs" "$session/workshop-certutil" "$@"
+        --library-path "$linux_libs" "$native/libpabox_workshop_certutil.so" "$@"
 )
 
 prepare_workshop_trust() {
@@ -382,7 +382,7 @@ start_client() {
     done
 
     if [ -n "${PRIDROID_WORKSHOP_PROXY_PAC:-}" ] &&
-            [ -s "$session/workshop-certutil" ] && [ -s "$session/workshop-ca.der" ]; then
+            [ -s "$native/libpabox_workshop_certutil.so" ] && [ -s "$session/workshop-ca.der" ]; then
         prepare_workshop_trust > "$session/workshop-trust.log" 2>&1 ||
             printf 'Workshop HTTPS forwarding unavailable, keeping TLS tunnels\n' >&2
     fi

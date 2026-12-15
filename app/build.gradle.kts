@@ -26,10 +26,12 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
-/** Builds a read-only Steam entitlement probe independently of any game bundle. */
-abstract class BuildSteamAccountProbe : DefaultTask() {
+/** Build the Linux helpers for the ARM64 Steam probe and the x86-64 game. */
+abstract class BuildSteamHelpers : DefaultTask() {
     @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val sourceDirectory: DirectoryProperty
+    @get:InputFile @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val workshopSource: RegularFileProperty
     @get:Input abstract val ndkRevision: Property<String>
     @get:Input abstract val hostToolchain: Property<String>
     @get:Internal abstract val ndkDirectory: DirectoryProperty
@@ -44,24 +46,33 @@ abstract class BuildSteamAccountProbe : DefaultTask() {
         val sources = sourceDirectory.get().asFile
         val output = outputDirectory.get().asFile.apply { mkdirs() }
         val stub = linkDirectory.get().asFile.apply { mkdirs() }.resolve("libc.so.6")
-        val flags = listOf("--target=aarch64-linux-gnu", "-fuse-ld=lld", "-shared", "-nostdlib",
-            "-ffreestanding", "-fPIC", "-O2", "-fvisibility=hidden", "-Wall", "-Wextra", "-Werror")
+        val flags = listOf("-fuse-ld=lld", "-shared", "-nostdlib", "-fPIC", "-O2",
+            "-fvisibility=hidden", "-Wall", "-Wextra", "-Werror")
+        val armFlags = flags + listOf("--target=aarch64-linux-gnu", "-ffreestanding")
         execOperations.exec {
             executable(clang)
-            args(flags)
+            args(armFlags)
             args("-Wl,-soname,libc.so.6", "-fvisibility=default", "-o", stub, sources.resolve("libc_link_stub.c"))
         }
         execOperations.exec {
             executable(clang)
-            args(flags)
+            args(armFlags)
             args("-Wl,-e,_start", "-Wl,--no-as-needed", "-o",
                 output.resolve("steam-license-probe-arm64.so"), sources.resolve("license_probe.c"), stub)
+        }
+        // This is a guest ELF loaded by Box64. Android must not select an x86-64 app ABI for it.
+        execOperations.exec {
+            executable(clang)
+            args(flags)
+            args("--target=x86_64-linux-gnu", "-Wl,-soname,steam-workshop-link.so", "-s",
+                "-o", output.resolve("steam-workshop-link-x86_64.so"), workshopSource.get().asFile)
         }
     }
 }
 
-val steamAccountProbe = tasks.register<BuildSteamAccountProbe>("buildSteamAccountProbe") {
+val steamHelpers = tasks.register<BuildSteamHelpers>("buildSteamHelpers") {
     sourceDirectory.set(layout.projectDirectory.dir("src/main/cpp/steam_account"))
+    workshopSource.set(layout.projectDirectory.file("src/main/cpp/steam_workshop_link.c"))
     ndkDirectory.set(androidComponents.sdkComponents.ndkDirectory)
     ndkRevision.set(libs.versions.ndk.get())
     hostToolchain.set(providers.systemProperty("os.name").map { name ->
@@ -71,7 +82,7 @@ val steamAccountProbe = tasks.register<BuildSteamAccountProbe>("buildSteamAccoun
             else -> "linux-x86_64"
         }
     })
-    outputDirectory.set(layout.buildDirectory.dir("generated/steamAccountAssets"))
+    outputDirectory.set(layout.buildDirectory.dir("generated/steamHelperAssets"))
     linkDirectory.set(layout.buildDirectory.dir("intermediates/steamAccountLink"))
 }
 
@@ -204,16 +215,12 @@ android {
             }
         }
         ndk {
+            // Only ARM64 has a complete Linux runtime, Box64 and graphics stack.
             abiFilters += "arm64-v8a"
         }
     }
 
     packaging {
-        resources {
-            // Bouncy Castle ships license notices and JVM-only OSGi manifests in each JAR.
-            merges += "META-INF/LICENSE.md"
-            excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
-        }
         jniLibs {
             // Standalone executables need a filesystem path after installation.
             useLegacyPackaging = true
@@ -280,7 +287,7 @@ androidComponents.onVariants { variant ->
     variant.outputs.forEach { output ->
         output.outputFileName.set("PABox-$type$suffix.apk")
     }
-    variant.sources.assets?.addGeneratedSourceDirectory(steamAccountProbe, BuildSteamAccountProbe::outputDirectory)
+    variant.sources.assets?.addGeneratedSourceDirectory(steamHelpers, BuildSteamHelpers::outputDirectory)
     if (preparedGameAssets == null) {
         variant.sources.assets?.addGeneratedSourceDirectory(steamGame, PrepareSteamGame::outputDirectory)
     } else {
@@ -298,7 +305,7 @@ dependencies {
     ksp(libs.kotlin.metadata)
     implementation(project(":gamepatch"))
     testImplementation(libs.junit)
-    testRuntimeOnly("com.github.luben:zstd-jni:${libs.versions.zstd.get()}@jar")
+    testRuntimeOnly(variantOf(libs.zstd) { artifactType("jar") })
 
     implementation(libs.appcompat)
     implementation(libs.activity.compose)
@@ -310,17 +317,17 @@ dependencies {
     implementation(libs.navigation3.ui)
     val composeBom = platform(libs.compose.bom)
     implementation(composeBom)
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-core")
-    implementation("androidx.compose.ui:ui-tooling-preview")
-    debugImplementation("androidx.compose.ui:ui-tooling")
-    debugImplementation("androidx.compose.ui:ui-test-manifest")
+    implementation(libs.compose.material3)
+    implementation(libs.compose.icons)
+    implementation(libs.compose.preview)
+    debugImplementation(libs.compose.tooling)
+    debugImplementation(libs.compose.test.manifest)
     androidTestImplementation(composeBom)
-    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation(libs.compose.test.junit)
     androidTestImplementation(libs.ext.junit)
     androidTestImplementation(libs.espresso.core)
     implementation(libs.material)
-    implementation(libs.core)
+    implementation(libs.core.ktx)
     implementation(libs.compress)
     implementation(libs.sevenzip)
     implementation(libs.xz)
@@ -328,7 +335,7 @@ dependencies {
     implementation(libs.okio)
     implementation(libs.okhttp.client)
     implementation(libs.okhttp.dns)
-    implementation(libs.bcpkix)
+    implementation(libs.bcprov)
     // The Android archive streams need the AAR variant with native zstd libraries.
-    implementation("com.github.luben:zstd-jni:${libs.versions.zstd.get()}@aar")
+    implementation(variantOf(libs.zstd) { artifactType("aar") })
 }

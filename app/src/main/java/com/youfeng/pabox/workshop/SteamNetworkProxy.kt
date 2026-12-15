@@ -3,6 +3,8 @@ package com.youfeng.pabox.workshop
 import android.content.Context
 import android.util.Base64
 import android.util.Log
+import java.io.Closeable
+import java.io.File
 import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -131,12 +133,20 @@ internal class SteamNetworkProxy private constructor(
         }
     }
 
+    private fun Closeable.closeSocket() {
+        try {
+            close()
+        } catch (failure: IOException) {
+            Log.w(TAG, "Failed to close proxy socket", failure)
+        }
+    }
+
     private fun release(socket: Socket) {
-        if (connections.remove(socket)) runCatching { socket.close() }
+        if (connections.remove(socket)) socket.closeSocket()
     }
 
     override fun close() {
-        runCatching { server.close() }
+        server.closeSocket()
         workers.shutdownNow()
         for (socket in connections) release(socket)
     }
@@ -152,10 +162,9 @@ internal class SteamNetworkProxy private constructor(
         fun start(context: Context, session: Path): SteamNetworkProxy {
             val bridge = try {
                 Files.deleteIfExists(session.resolve("workshop-trusted"))
+                val helper = File(context.applicationInfo.nativeLibraryDir, "libpabox_workshop_certutil.so")
+                if (!helper.canExecute()) throw IOException("The NSS helper is unavailable")
                 val tls = WorkshopTls.prepare(session.resolve("workshop-ca.der"))
-                val helper = session.resolve("workshop-certutil")
-                context.assets.open("workshop-certutil-arm64").use { Files.copy(it, helper) }
-                if (!helper.toFile().setExecutable(true, true)) throw IOException("Cannot prepare the NSS helper")
                 WorkshopHttpBridge(tls, session.resolve("workshop-trusted"))
             } catch (failure: Exception) {
                 Log.w(TAG, "Workshop HTTPS forwarding unavailable: ${failure.javaClass.simpleName}")

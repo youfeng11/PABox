@@ -32,6 +32,8 @@ import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.nio.file.StandardOpenOption.CREATE_NEW
+import java.nio.file.StandardOpenOption.WRITE
 import java.util.function.BooleanSupplier
 import java.util.function.Consumer
 import javax.inject.Inject
@@ -152,8 +154,12 @@ class SteamDesktopSession private constructor(
         val script = directory.resolve("start.sh")
         context.assets.open("steam-desktop.sh").use { Files.copy(it, script, REPLACE_EXISTING) }
         if (usesSteam) {
-            context.assets.open("steam-workshop-link-x86_64.so").use {
-                Files.copy(it, directory.resolve("steam-workshop-link.so"))
+            val link = directory.resolve("steam-workshop-link.so")
+            context.assets.open("steam-workshop-link-x86_64.so").use { input ->
+                Files.newOutputStream(link, CREATE_NEW, WRITE).use { output ->
+                    if (!link.toFile().setReadOnly()) throw IOException("Cannot protect the Workshop link library")
+                    input.copyTo(output)
+                }
             }
 
             context.assets.open("steam-license-probe-arm64.so").use {
@@ -231,7 +237,7 @@ class SteamDesktopSession private constructor(
     @Throws(IOException::class)
     fun phase(): String {
         val state = directory.resolve("state")
-        return if (Files.exists(state)) Files.readAllBytes(state).toString(Charsets.US_ASCII).trim { it <= ' ' }
+        return if (Files.exists(state)) Files.readAllBytes(state).toString(Charsets.US_ASCII).trim()
         else ""
     }
 
