@@ -1,0 +1,125 @@
+package com.youfeng.pabox.lab;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.net.LocalSocket;
+import android.net.LocalSocketAddress;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.system.Os;
+import android.system.OsConstants;
+
+import java.io.File;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.util.concurrent.TimeUnit;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+/** Runs in this test APK's sandbox; needs neither a launcher activity nor a privileged shell. */
+public final class BootProbe extends Instrumentation {
+    private String mode;
+    private final StringBuilder results = new StringBuilder();
+
+    @Override public void onCreate(Bundle args) {
+        super.onCreate(args);
+        mode = args.getString("mode", "base");
+        start();
+    }
+
+    private void report(String value) {
+        results.append(value).append('\n');
+        Bundle status = new Bundle();
+        status.putString("stream", value + "\n");
+        sendStatus(0, status);
+    }
+
+    private void unpack(File root) throws Exception {
+        File stamp = new File(root, "unpacked");
+        String current = Long.toString(getTargetContext().getPackageManager()
+                .getPackageInfo(getTargetContext().getPackageName(), 0).lastUpdateTime);
+        if (stamp.exists() && current.equals(new String(Files.readAllBytes(stamp.toPath()), "UTF-8"))) return;
+        Files.deleteIfExists(stamp.toPath());
+        try (InputStream asset = getTargetContext().getAssets().open("lab.zip");
+             ZipInputStream input = new ZipInputStream(asset)) {
+            for (ZipEntry e; (e = input.getNextEntry()) != null;) {
+                File dest = new File(root, e.getName());
+                if (!dest.getCanonicalPath().startsWith(root.getCanonicalPath() + "/")) {
+                    throw new IllegalStateException("Bad payload name");
+                }
+                if (e.isDirectory()) continue;
+                Files.createDirectories(dest.getParentFile().toPath());
+                Files.copy(input, dest.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                if (e.getName().endsWith("/xkbcomp") || e.getName().endsWith("/Xvfb") ||
+                    e.getName().endsWith("ld-linux-aarch64.so.1") || e.getName().endsWith(".x86_64")) {
+                    dest.setExecutable(true, true);
+                }
+                input.closeEntry();
+            }
+        }
+        Files.write(stamp.toPath(), current.getBytes("UTF-8"));
+    }
+
+    private int stage(File root, String name, int seconds) throws Exception {
+        File log = new File(root, name + ".log");
+        long start = SystemClock.elapsedRealtime();
+        String lib = getTargetContext().getApplicationInfo().nativeLibraryDir;
+        Process proc = new ProcessBuilder("/system/bin/sh", new File(root, "probe.sh").getAbsolutePath(),
+                name, root.getAbsolutePath(), lib, mode)
+                .directory(root).redirectErrorStream(true).redirectOutput(log).start();
+        int code;
+        if (proc.waitFor(seconds, TimeUnit.SECONDS)) {
+            code = proc.exitValue();
+        } else {
+            proc.destroy();
+            if (!proc.waitFor(2, TimeUnit.SECONDS)) proc.destroyForcibly();
+            code = 124;
+        }
+        report("LAB " + name + " exit=" + code + " ms=" + (SystemClock.elapsedRealtime() - start));
+        return code;
+    }
+
+    @Override public void onStart() {
+        Bundle result = new Bundle();
+        int status = Activity.RESULT_CANCELED;
+        try {
+            File root = new File(getTargetContext().getFilesDir(), "lab");
+            Files.createDirectories(root.toPath());
+            report("LAB api=" + Build.VERSION.SDK_INT + " abi=" + Build.SUPPORTED_ABIS[0]
+                    + " page=" + Os.sysconf(OsConstants._SC_PAGESIZE)
+                    + " mode=" + mode);
+            unpack(root);
+            if (!mode.matches("proot|base|trace|interpreter|loader(-trace|-interpreter|-preload|-direct|-cwd|-notouch)?"))
+                throw new IllegalArgumentException();
+            boolean ok = true;
+            if (mode.equals("base") || mode.equals("proot")) {
+                ok = stage(root, "proot", 8) == 0;
+            }
+            if (!mode.equals("proot")) {
+                if (mode.equals("base")) {
+                    if (ok) ok = stage(root, "x11", 25) == 0;
+                    else report("LAB x11 skipped=proot");
+                }
+                // A Unix-domain listener for the real host. This probe does not submit any frames.
+                File path = new File(root, "gpu.sock");
+                Files.deleteIfExists(path.toPath());
+                try (LocalSocket socket = new LocalSocket(LocalSocket.SOCKET_STREAM)) {
+                    socket.bind(new LocalSocketAddress(path.getAbsolutePath(), LocalSocketAddress.Namespace.FILESYSTEM));
+                    Os.listen(socket.getFileDescriptor(), 1);
+                    ok = stage(root, "worker", 35) == 0 && ok;
+                } finally {
+                    Files.deleteIfExists(path.toPath());
+                }
+            }
+            status = ok ? Activity.RESULT_OK : Activity.RESULT_CANCELED;
+            report("LAB finished=" + (ok ? "ok" : "failed"));
+        } catch (Exception e) {
+            report("LAB error=" + e.getClass().getSimpleName());
+        } finally {
+            result.putString("summary", results.toString());
+            finish(status, result);
+        }
+    }
+}
