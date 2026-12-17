@@ -46,7 +46,7 @@
     <string name="settings_group_display">显示与帧率</string>
     <string name="settings_group_renderer">渲染器</string>
     <string name="settings_group_controls">操作</string>
-    <string name="launcher_settings_summary">画质和帧率</string>
+    <string name="launcher_settings_summary">%1$s · %2$d FPS</string>
     <string name="launcher_touch_adaptation">移动端触控适配</string>
     <string name="launcher_touch_adaptation_summary">拖动平移、连续缩放与物品放置预览</string>
     <string name="escape_attack">攻击</string>

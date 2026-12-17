@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="72dp"
+    android:height="72dp"
+    android:viewportWidth="1254"
+    android:viewportHeight="1254">
+    <group android:translateY="-20">
+        <path android:name="box" android:fillColor="#08090B"
+            android:pathData="M210 513L627 307L1044 513V943L627 1150L210 943Z" />
+        <path android:name="rim" android:fillColor="#C54100"
+            android:pathData="M243 525L627 335L1011 525L627 699Z" />
+        <path android:name="uniform" android:fillColor="#FF8300"
+            android:pathData="M383 585L503 492H751L871 585L627 699Z" />
+        <path android:name="seams" android:fillColor="#08090B"
+            android:pathData="M370 575L495 479L510 499L385 595ZM884 575L759 479L744 499L869 595Z" />
+        <path android:name="left" android:fillColor="#FF9A00"
+            android:pathData="M238 555L613 725V1111L238 925Z" />
+        <path android:name="right" android:fillColor="#FF6400"
+            android:pathData="M641 725L1016 555V925L641 1111Z" />
+        <path android:name="window" android:fillColor="#08090B"
+            android:pathData="M735 747L963 643V861L735 965Z" />
+        <path android:name="bars" android:fillColor="#999AAB"
+            android:pathData="M772 768L804 753V893L772 908ZM833 740L865 725V865L833 880ZM894 712L926 697V837L894 852Z" />
+        <path android:name="head" android:fillColor="#08090B"
+            android:pathData="M396 379C396 249 497 144 627 144C757 144 858 249 858 379C858 509 755 617 627 617C499 617 396 509 396 379Z" />
+        <path android:name="face" android:fillColor="#FFAE72"
+            android:pathData="M427 397C418 276 508 176 627 176C746 176 836 276 827 397Q627 409 427 397Z" />
+        <path android:name="beard" android:fillColor="#80130E"
+            android:pathData="M427 395Q627 407 827 395C818 501 731 586 627 586C523 586 436 501 427 395Z" />
+        <path android:name="eyes" android:fillColor="#08090B"
+            android:pathData="M534 341a23 23 0 1 0 46 0a23 23 0 1 0 -46 0ZM674 341a23 23 0 1 0 46 0a23 23 0 1 0 -46 0Z" />
+        <path android:name="mouth" android:fillColor="#FFFFFF"
+            android:pathData="M578 455H676V488H578Z" />
+        <path android:name="knuckles" android:fillColor="#08090B"
+            android:pathData="M310 585a73 73 0 1 0 146 0a73 73 0 1 0 -146 0ZM798 585a73 73 0 1 0 146 0a73 73 0 1 0 -146 0Z" />
+        <path android:name="hands" android:fillColor="#FFAE72"
+            android:pathData="M331 585a52 52 0 1 0 104 0a52 52 0 1 0 -104 0ZM819 585a52 52 0 1 0 104 0a52 52 0 1 0 -104 0Z" />
+    </group>
+</vector>

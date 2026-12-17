@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1254" height="1254" viewBox="0 0 1254 1254" role="img" aria-labelledby="title">
+  <title id="title">PABox</title>
+  <defs>
+    <radialGradient id="blueprint" r="71%">
+      <stop stop-color="#00618B"/>
+      <stop offset="1" stop-color="#002342"/>
+    </radialGradient>
+    <pattern id="grid" patternUnits="userSpaceOnUse" width="36" height="36">
+      <path d="M15 0V36M0 15H36" fill="none" stroke="#13A5D8" stroke-opacity=".32" stroke-width="2"/>
+    </pattern>
+  </defs>
+  <g id="background">
+    <rect width="1254" height="1254" fill="url(#blueprint)"/>
+    <rect width="1254" height="1254" fill="url(#grid)"/>
+  </g>
+  <g id="mascot" transform="translate(0 -20)">
+    <path id="box" fill="#08090B" d="M210 513L627 307L1044 513V943L627 1150L210 943Z"/>
+    <path id="rim" fill="#C54100" d="M243 525L627 335L1011 525L627 699Z"/>
+    <path id="uniform" fill="#FF8300" d="M383 585L503 492H751L871 585L627 699Z"/>
+    <path id="seams" fill="#08090B" d="M370 575L495 479L510 499L385 595ZM884 575L759 479L744 499L869 595Z"/>
+    <path id="left" fill="#FF9A00" d="M238 555L613 725V1111L238 925Z"/>
+    <path id="right" fill="#FF6400" d="M641 725L1016 555V925L641 1111Z"/>
+    <path id="window" fill="#08090B" d="M735 747L963 643V861L735 965Z"/>
+    <path id="bars" fill="#999AAB" d="M772 768L804 753V893L772 908ZM833 740L865 725V865L833 880ZM894 712L926 697V837L894 852Z"/>
+    <path id="head" fill="#08090B" d="M396 379C396 249 497 144 627 144C757 144 858 249 858 379C858 509 755 617 627 617C499 617 396 509 396 379Z"/>
+    <path id="face" fill="#FFAE72" d="M427 397C418 276 508 176 627 176C746 176 836 276 827 397Q627 409 427 397Z"/>
+    <path id="beard" fill="#80130E" d="M427 395Q627 407 827 395C818 501 731 586 627 586C523 586 436 501 427 395Z"/>
+    <path id="eyes" fill="#08090B" d="M534 341a23 23 0 1 0 46 0a23 23 0 1 0 -46 0ZM674 341a23 23 0 1 0 46 0a23 23 0 1 0 -46 0Z"/>
+    <path id="mouth" fill="#FFFFFF" d="M578 455H676V488H578Z"/>
+    <path id="knuckles" fill="#08090B" d="M310 585a73 73 0 1 0 146 0a73 73 0 1 0 -146 0ZM798 585a73 73 0 1 0 146 0a73 73 0 1 0 -146 0Z"/>
+    <path id="hands" fill="#FFAE72" d="M331 585a52 52 0 1 0 104 0a52 52 0 1 0 -104 0ZM819 585a52 52 0 1 0 104 0a52 52 0 1 0 -104 0Z"/>
+  </g>
+</svg>

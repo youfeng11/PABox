@@ -2,17 +2,10 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <!-- The Android head and uniform collar remain legible when the launcher tints the icon. -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:fillType="evenOdd"
-        android:pathData="M31,54 C31,45 36,38 43,34 L39,27 Q38,25 40,24 Q42,23 43,25 L47,32 C52,30 56,30 61,32 L65,25 Q66,23 68,24 Q70,25 69,27 L65,34 C72,38 77,45 77,54 Q54,59 31,54 Z
-            M42,45 a2.7,2.7 0,1 0,5.4 0 a2.7,2.7 0,1 0,-5.4 0
-            M60.6,45 a2.7,2.7 0,1 0,5.4 0 a2.7,2.7 0,1 0,-5.4 0" />
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M31,58 L42,60 L54,70 L66,60 L77,58 Q83,63 83,71 Q71,83 56,84 L56,74 L52,74 L52,84 Q37,83 25,71 Q25,63 31,58 Z
-            M48,60 Q54,61 60,60 L54,65 Z" />
+    android:viewportWidth="1881"
+    android:viewportHeight="1881">
+    <group android:translateX="313.5" android:translateY="293.5">
+        <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+            android:pathData="M210 513L399 420C374 270 482 144 627 144C772 144 880 270 855 420L1044 513V943L627 1150L210 943ZM526 341a31 31 0 1 0 62 0a31 31 0 1 0 -62 0ZM666 341a31 31 0 1 0 62 0a31 31 0 1 0 -62 0ZM439 395C430 282 518 187 627 187C736 187 824 282 815 395Q627 407 439 395ZM571 452H683V492H571ZM339 585a44 44 0 1 0 88 0a44 44 0 1 0 -88 0ZM827 585a44 44 0 1 0 88 0a44 44 0 1 0 -88 0ZM248 577L314 607A73 73 0 0 0 425 645L609 729V1101L248 922ZM645 729L829 645A73 73 0 0 0 940 607L1006 577V922L645 1101ZM735 747L963 643V861L735 965ZM772 768L804 753V893L772 908ZM833 740L865 725V865L833 880ZM894 712L926 697V837L894 852ZM254 531L406 456Q421 495 439 518L426 527A73 73 0 0 0 315 558ZM1000 531L848 456Q833 495 815 518L828 527A73 73 0 0 1 939 558ZM463 545C552 641 702 641 791 545L805 555A73 73 0 0 0 803 611L627 691L451 611A73 73 0 0 0 449 555Z" />
+    </group>
 </vector>

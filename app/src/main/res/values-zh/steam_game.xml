@@ -7,7 +7,7 @@
     <string name="game_first_launch">可离线游玩，首次启动会解压游戏文件。</string>
     <string name="game_online_ready">已连接 Steam，启动前将检查云存档。</string>
     <string name="game_sign_in">登录 Steam</string>
-    <string name="game_sign_in_required">本地游戏文件不完整，请登录 Steam 后安装或继续下载。</string>
+    <string name="game_sign_in_required">缺少游戏文件，请登录 Steam 安装或继续下载。</string>
     <string name="game_reconnect">需要重新连接 Steam 才能继续。</string>
     <string name="game_sync_play">同意并同步</string>
     <string name="game_resume_install">同意并继续安装</string>
@@ -88,14 +88,14 @@
     <string name="steam_drag_to_pan">切换为拖动平移地图</string>
     <string name="steam_drag_to_build">切换为拖动建造</string>
     <string name="steam_account_title">Steam 账号</string>
-    <string name="steam_sign_in_summary">登录 Steam 以使用创意工坊和云存档</string>
+    <string name="steam_sign_in_summary">登录后可使用创意工坊和云存档</string>
     <string name="steam_account_stopped">登录与管理 Steam 会话</string>
     <string name="steam_account_starting">正在启动 Steam…</string>
     <string name="steam_account_signed_out">未登录 · 点击登录</string>
     <string name="steam_account_connecting">正在连接 Steam…</string>
     <string name="steam_account_ready">已登录 · 已验证拥有游戏</string>
     <string name="game_offline_ready">Steam 已离线，可使用本地存档游玩。</string>
-    <string name="steam_reconnect_summary">重新连接 Steam 以使用创意工坊和云存档</string>
+    <string name="steam_reconnect_summary">重新连接后可使用创意工坊和云存档</string>
     <string name="steam_account_offline">Steam 处于离线模式</string>
     <string name="steam_account_failed">Steam 已断开 · 点击重新打开</string>
     <string name="steam_account_open">打开 Steam 账号</string>

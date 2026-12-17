@@ -15,10 +15,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.click
@@ -31,9 +34,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.youfeng.pabox.data.ReportSnapshot
+import com.youfeng.pabox.data.settings.FrameRateLimit
 import com.youfeng.pabox.data.settings.GameSettings
 import com.youfeng.pabox.data.settings.RenderQuality
 import com.youfeng.pabox.diagnostics.DiagnosticAlerts.Reason
@@ -100,6 +105,52 @@ class ComposeScreensTest {
     }
 
     @Test
+    fun shortLandscapeKeepsSyncActionBesideCoverAndAboveWorkshop() {
+        var accepted = false
+        compose.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(800.dp, 360.dp))) {
+                PABoxTheme {
+                    LauncherScreen(
+                        LaunchPlan.Register, { accepted = true }, {}, {}, accountState = SteamAccountState.READY,
+                    )
+                }
+            }
+        }
+        val cover = compose.onNodeWithContentDescription(label(R.string.steam_game_title)).fetchSemanticsNode()
+        val action = compose.onNodeWithText(label(R.string.game_sync_play)).assertIsDisplayed()
+        val button = action.fetchSemanticsNode()
+        val workshop = compose.onNodeWithText(label(R.string.steam_workshop_web)).fetchSemanticsNode()
+        assertTrue(cover.boundsInRoot.right <= button.boundsInRoot.left)
+        assertEquals(button.size.height.toFloat(), button.boundsInRoot.height, 1f)
+        assertTrue(button.boundsInRoot.bottom <= workshop.positionInRoot.y)
+        action.performClick()
+        compose.runOnIdle { assertTrue(accepted) }
+    }
+
+    @Test
+    fun launcherReflectsCurrentDisplaySettingsAndOpensSettings() {
+        var settings by mutableStateOf(GameSettings())
+        var opened = false
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        fun summary() = context.getString(
+            R.string.launcher_settings_summary, label(settings.quality.label), settings.frameRate.fps,
+        )
+        compose.setContent {
+            PABoxTheme {
+                LauncherScreen(LaunchPlan.Local, {}, {}, {}, onSettings = { opened = true }, settings = settings)
+            }
+        }
+        val original = summary()
+        compose.onNodeWithText(original).assertExists()
+        compose.runOnIdle {
+            settings = settings.copy(quality = RenderQuality.SHARP, frameRate = FrameRateLimit.FPS_45)
+        }
+        compose.onNodeWithText(original).assertDoesNotExist()
+        compose.onNodeWithText(summary()).performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        compose.runOnIdle { assertTrue(opened) }
+    }
+
+    @Test
     fun reportPreviewIsOptInAndCannotSubmitTwice() {
         val snapshot = ReportSnapshot("sample line")
         var shared: ReportSnapshot? = null
@@ -135,11 +186,14 @@ class ComposeScreensTest {
 
     @Test
     fun primaryActionTracksSignInRegistrationAndLocalFiles() {
-        var ui by mutableStateOf(LauncherUiState(files = GameAvailability.BUNDLED))
+        var ui by mutableStateOf(LauncherUiState())
         var action: LauncherAction? = null
         compose.setContent {
             PABoxTheme { LauncherContent(ui, GameSettings(), { action = it }, {}, {}, {}, {}, {}) }
         }
+        compose.onNodeWithText(label(R.string.steam_preparing_game)).assertIsNotEnabled()
+        compose.onNodeWithText(label(R.string.steam_play)).assertDoesNotExist()
+        compose.runOnIdle { ui = ui.copy(files = GameAvailability.BUNDLED) }
         compose.onNodeWithText(label(R.string.game_first_launch)).assertIsDisplayed()
         compose.onNodeWithText(label(R.string.steam_play)).performClick()
         compose.runOnIdle {

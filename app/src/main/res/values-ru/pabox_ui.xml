@@ -19,7 +19,7 @@
     <string name="settings_group_display">Экран и частота кадров</string>
     <string name="settings_group_renderer">Рендерер</string>
     <string name="settings_group_controls">Управление</string>
-    <string name="launcher_settings_summary">Качество графики и частота кадров</string>
+    <string name="launcher_settings_summary">%1$s · %2$d FPS</string>
     <string name="launcher_touch_adaptation">Сенсорное управление</string>
     <string name="launcher_touch_adaptation_summary">Перемещение карты пальцем, плавный масштаб и предпросмотр размещения предметов</string>
 </resources>
