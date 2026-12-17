@@ -29,6 +29,49 @@
          DEPENDS ${ELFLOADER_SRC} ${INTERPRETER} ${WRAPPEDS} ${WRAPPEDS32} ${WRAPPEDS_HEAD} ${WRAPPEDS32_HEAD}
          VERBATIM)
  endif()
+--- a/src/mallochook.c
++++ b/src/mallochook.c
+@@ -2,6 +2,7 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include "pabox/loader_path.h"
+ #include <errno.h>
+ #include <sys/param.h>
+ #include <sys/mman.h>
+@@ -156,6 +157,6 @@
+ char* box_realpath(const char* path, char* ret)
+ {
+     if(ret)
+-        return realpath(path, ret);
++        return pabox_loader_path(path, ret);
+ #ifdef PATH_MAX
+     size_t path_max = PATH_MAX;
+@@ -165,7 +166,7 @@
+     path_max = 4096;
+ #endif
+     char tmp[path_max];
+-    char* p = realpath(path, tmp);
++    char* p = pabox_loader_path(path, tmp);
+     if(!p)
+         return NULL;
+     return box_strdup(tmp);
+--- a/src/librarian/library.c
++++ b/src/librarian/library.c
+@@ -749,9 +749,9 @@
+             ret=1;
+     } else {
+         char rpath[PATH_MAX];
+-        (void) box_realpath(path, rpath);
+-        if(!strcmp(rpath, lib->path))
++        if(!box_realpath(path, rpath)) rpath[0] = 0;
++        if(rpath[0] && !strcmp(rpath, lib->path))
+             ret=1;
+-        if(lib->type==LIB_EMULATED && lib->e.elf->path && !strcmp(lib->e.elf->path, rpath)) {
++        if(rpath[0] && lib->type==LIB_EMULATED && lib->e.elf->path && !strcmp(lib->e.elf->path, rpath)) {
+             ret=1;
+         }
+         /**
 --- a/src/main.c
 +++ b/src/main.c
 @@ -8,5 +8,7 @@

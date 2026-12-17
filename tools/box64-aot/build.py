@@ -17,6 +17,10 @@ def prepare(upstream, work):
     archive = work / "box64.zip"
     subprocess.run(["git", "-C", upstream, "archive", "--format=zip", "-o", archive, REVISION],
                    check=True)
+    return prepare_archive(archive, work)
+
+
+def prepare_archive(archive, work):
     source = work / "source"
     with zipfile.ZipFile(archive) as checkout:
         checkout.extractall(source)
@@ -24,12 +28,12 @@ def prepare(upstream, work):
     subprocess.run(["git", "apply", HERE / "box64.patch"], cwd=source, check=True,
                    env=dict(os.environ, GIT_CEILING_DIRECTORIES=str(work)))
     for name in ("CMakeLists.txt", "src/main.c", "src/dynarec/arm64/dynarec_arm64_00.c",
-                 "src/dynarec/dynarec_native_pass.c"):
+                 "src/dynarec/dynarec_native_pass.c", "src/mallochook.c", "src/librarian/library.c"):
         path = source / name
         path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n"))
     destination = source / "src/pabox"
     destination.mkdir()
-    for name in ("activate.c", "entry.S", "pabox_aot.h", "regions.c"):
+    for name in ("activate.c", "entry.S", "pabox_aot.h", "regions.c", "loader_path.h"):
         shutil.copyfile(HERE / name, destination / name)
     (source / "src/git_head.h").write_text(f'#define GITREV "{REVISION[:7]}-pabox"\n')
     return source
@@ -41,8 +45,11 @@ def main():
     parser.add_argument("--llvm", type=Path, required=True, help="NDK host toolchain bin directory")
     parser.add_argument("--sysroot", type=Path, required=True, help="ARM64 Linux glibc sysroot")
     parser.add_argument("--output", type=Path, default=OUTPUT)
+    parser.add_argument("--symbols", type=Path, help="Keep the matching unstripped Box64 ELF for llvm-addr2line")
     parser.add_argument("--jobs", type=int, default=6)
     args = parser.parse_args()
+    if args.symbols and args.symbols.resolve() == args.output.resolve():
+        parser.error("--symbols must not overwrite the packaged executable")
     # Keep Box64 build_info.c stable across rebuilds of this revision.
     os.environ.setdefault("SOURCE_DATE_EPOCH", "1797183080")
     os.environ["PYTHONUTF8"] = "1"
@@ -73,6 +80,9 @@ def main():
         if b"PABox AOT active" not in binary.read_bytes():
             raise RuntimeError("Missing PABox game backend")
         args.output.parent.mkdir(parents=True, exist_ok=True)
+        if args.symbols:
+            args.symbols.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(build / "box64", args.symbols)
         shutil.copyfile(binary, args.output)
 
 

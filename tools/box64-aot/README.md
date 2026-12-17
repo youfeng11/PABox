@@ -4,9 +4,19 @@ PABox 为 The Jailhouse 1.02 的 Linux x86-64 版本预编译了少量 ARM64 代
 
 ## 加载范围
 
-游戏补丁模块校验游戏版本并创建当前会话的触控状态文件后，启动脚本才会选择专用转译器。游戏进程使用原有的图形桥。Steam 客户端不加载这些代码。未匹配的版本走原有转译器。专用转译器运行失败时，启动脚本保留 `box64-aot.log` 并尝试原有转译器。
+游戏补丁模块校验游戏版本并创建当前会话的触控状态文件后，启动脚本才会选择专用转译器。游戏进程使用原有的图形桥。Steam 客户端不加载这些代码。未匹配的版本走原有转译器。每次游戏请求只使用选定的转译器和渲染器。
 
-`activate.c` 核对 ELF 入口和关键调用位置。`box64.patch` 只在 ARM64 Dynarec 的指定位置插入代码。由于生成代码可能引用当前进程地址，专用路径关闭 Dynacache。启动日志中的 `PABox AOT active` 表示识别了目标程序，`PABox AOT emitted` 记录每处首次生成。生成记录不能用作调用次数。
+### 动态库路径
+
+`box_realpath` 对普通文件名沿用 glibc。遇到独立的 `.`、`..` 目录分量或末尾斜杠时，`loader_path.h` 用 `O_PATH` 打开原路径，读取 `/proc/self/fd` 的目标并核对设备号和 inode。这样可以保留符号链接的真实含义，并让不存在的目录、非目录分量、断链及循环链接正常返回错误。解析失败时不比较未初始化的路径缓冲区。
+
+这项修复不改变 SDL2 的 RUNPATH 和其他库的搜索顺序。备用转译器没有这项补丁，因此启动器仅在使用备用转译器时按绝对路径预加载游戏自带的 `libsndio.so.6.1`。
+
+在 Linux 上可运行 `cc -O2 -Wall -Wextra -Werror test_loader_path.c -o /tmp/pabox-path-test && /tmp/pabox-path-test`。也可使用 Android NDK 交叉编译同一文件并在设备的可写测试目录运行。
+
+### 转译优化
+
+`activate.c` 核对 ELF 入口和关键调用位置。`box64.patch` 在 ARM64 Dynarec 的指定位置插入优化代码。由于生成代码可能引用当前进程地址，专用路径关闭 Dynacache。启动日志中的 `PABox AOT active` 表示识别了目标程序，`PABox AOT emitted` 记录每处首次生成。生成记录不能用作调用次数。
 
 | 地址 | 实现 |
 | --- | --- |
@@ -30,7 +40,7 @@ LLVM="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
 python tools/box64-aot/build.py --box64 ../box64 --llvm "$LLVM" --sysroot "$SYSROOT"
 ```
 
-脚本在临时目录导出固定提交并应用补丁，保留上游工作区。可用 `--output` 指定独立输出。Windows 请使用较短的系统临时路径，以免上游生成包装函数的命令超过批处理长度限制。
+脚本在临时目录导出固定提交并应用补丁，保留上游工作区。可用 `--output` 指定独立输出。使用 `--symbols gamepatch/build/outputs/symbols/box64-e2345d7/libpabox_box64.so` 额外保留同一次构建的未剥离 ELF。发布时将它和 APK 一起归档，避免使用其他构建的地址表。Windows 请使用较短的系统临时路径，以免上游生成包装函数的命令超过批处理长度限制。
 
 ## 真机回归
 

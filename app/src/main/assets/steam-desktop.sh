@@ -718,7 +718,6 @@ launch_game() {
     launch_stage game-directory
     cd "$game" || return 1
 
-    export BOX64_LD_PRELOAD="$game_preload"
     export BOX64_DYNAREC=1 BOX64_DYNAREC_CALLRET=0 BOX64_LOG=1 BOX64_LD_LIBRARY_PATH="$steam_game_libs"
     export SteamAppId=233450 SteamGameId=233450
     export SDL_AUDIODRIVER="$audio_driver" ALSA_CONFIG_PATH="$session/alsa.conf"
@@ -761,7 +760,11 @@ launch_game() {
     if [ -s "$session/game-touch-state" ] && [ -x "$native/libpabox_box64.so" ]; then
         translator="$native/libpabox_box64.so"
         cache_policy=BOX64_DYNACACHE=0
+    else
+        # The stock translator lacks the directory-path fix in PABox's Box64.
+        game_preload="${game_preload:+$game_preload:}$game/lib64/libsndio.so.6.1"
     fi
+    export BOX64_LD_PRELOAD="$game_preload"
     path=proot
     if [ "$backend" = local ] && [ -s "$session/local-game-path" ]; then path=direct; fi
     printf 'Launching %s + SimpleFPEWrapper\n' "$renderer" >&2
