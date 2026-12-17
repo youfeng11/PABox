@@ -1,5 +1,13 @@
 # glibc-worker graphics bridge
 
+## Runtime
+
+The game and WebHelper bridges use [glibc-worker v0.1.3](https://github.com/Eurya0x13/glibc-worker/releases/tag/v0.1.3).
+The ARM64 SDK supplies its core libraries under `prefixes/core` and the
+matching loader and libc under `borrowed`. Rebuild both hosts with the same SDK
+and update the asset directory in SteamRuntimeProvisioner and the lab probe
+whenever the runtime changes. The current directory is `steam-worker-v6`.
+
 ## PABox's default renderer
 
 The game sends desktop OpenGL calls from the GNU domain through glibc-worker to
@@ -29,6 +37,9 @@ python tools/steam-graphics/glibc-worker/build-worker.py --ndk PATH_TO_NDK --sys
   --desktop-gl-headers PATH_TO_SFPEW/include --mobileglues PATH_TO/libmobileglues.so \
   --sfpew PATH_TO/libSimpleFPEWrapper.so --bundle
 ```
+
+Also rebuild the WebHelper with `python tools/steam-graphics/desktop/build-webhelper.py --ndk PATH_TO_NDK --sysroot PATH_TO_ARM64_SYSROOT --bundle`.
+The sysroot needs both the X11 development headers and the GLX protocol headers.
 
 The worker links the wrapper as a startup dependency to support its static thread-local state.
 Each launch uses exactly one engine, recorded in the session's `engine` file.

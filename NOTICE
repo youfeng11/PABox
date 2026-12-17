@@ -56,9 +56,9 @@ SimpleFPEWrapper (LGPL-3.0), revision 566fb5f1eafea84af5ede4938de87b886862b076
 https://github.com/MobileGL-Dev/SimpleFPEWrapper/tree/566fb5f1eafea84af5ede4938de87b886862b076
 Their licenses and dependency notices are in app/src/main/assets/licenses/mobile-renderer/.
 
-The direct GPU presenter uses glibc-worker v0.1.1 (GPL-3.0) and the matched
+The direct GPU presenter uses glibc-worker v0.1.3 (GPL-3.0) and the matched
 GNU loader and libc from its published ARM64 SDK. The source revision is
-https://github.com/Eurya0x13/glibc-worker/tree/5698602be78f306dd38bc6abe6dfd58669dc4e7f.
+https://github.com/Eurya0x13/glibc-worker/tree/448a55ec3bb21b4e089a6653d6f490459e7a667e.
 Its source tree provides the GNU runtime build recipes and patches. License
 texts are included in app/src/main/assets/licenses/steam-linux-runtime.
 The PABox-side bridge and its build are in tools/steam-graphics/glibc-worker.

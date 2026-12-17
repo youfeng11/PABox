@@ -8,9 +8,9 @@ import subprocess
 import tarfile
 import urllib.request
 
-VERSION = "v0.1.1"
+VERSION = "v0.1.3"
 SDK_FILE = "glibc-worker-android-arm64-v8a.tar.gz"
-SDK_SHA256 = "aa3a840e428eba801638f4ae8b2c4e6de88addc4cb6d5af30a192bf6861fb63c"
+SDK_SHA256 = "49f853e21721939ef71763c312377e0c069603c01927cf7924ce6ac60055ed03"
 SDK_URL = f"https://github.com/Eurya0x13/glibc-worker/releases/download/{VERSION}/{SDK_FILE}"
 SOURCE = Path(__file__).resolve().parent
 
@@ -42,8 +42,8 @@ def sdk_archive(cache):
 def prepare_sdk(package, build):
     prefix = "prefixes/core/"
     files = {
-        "compat/libguest_loader.so": "ld-linux-aarch64.so.1",
-        "compat/libguest_libc.so": "libc.so.6",
+        "borrowed/libguest_loader.so": "ld-linux-aarch64.so.1",
+        "borrowed/libguest_libc.so": "libc.so.6",
         prefix + "lib/libglibc_worker_core.a": "libglibc_worker_core.a",
         prefix + "lib/libglibc_worker_domains.a": "libglibc_worker_domains.a",
         prefix + "include/glibc-worker/core/domain_context.h": "domain_context.h",
@@ -95,7 +95,7 @@ def compile_bridge(ndk, sysroot, build, desktop_headers, sfpew):
 def package_worker(build, native_backends):
     repo = SOURCE.parents[2]
     android_libraries = repo / "app/src/main/jniLibs/arm64-v8a"
-    assets = repo / "app/src/main/assets/steam-worker-v5"
+    assets = repo / "app/src/main/assets/steam-worker-v6"
 
     android_libraries.mkdir(parents=True, exist_ok=True)
     assets.mkdir(parents=True, exist_ok=True)
@@ -103,7 +103,9 @@ def package_worker(build, native_backends):
     for name in ("ld-linux-aarch64.so.1", "libc.so.6", "libpridroid_worker_egl.so"):
         shutil.copyfile(build / name, assets / name)
     for library in native_backends:
-        shutil.copyfile(library, android_libraries / library.name)
+        target = android_libraries / library.name
+        if library.resolve() != target.resolve():
+            shutil.copyfile(library, target)
 
 
 def main():

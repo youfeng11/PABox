@@ -55,7 +55,7 @@ object SteamRuntimeProvisioner {
     private const val MANIFEST = "steam-runtime-1.json"
     private const val BUNDLED_RUNTIME = "steam-runtime-base"
     private const val BUNDLED_MARKER = ".pabox-bundled-runtime-v1"
-    private const val DIRECT_GRAPHICS = "steam-worker-v5"
+    private const val DIRECT_GRAPHICS = "steam-worker-v6"
     private const val DEBIAN_POOL = "https://deb.debian.org/debian/pool/"
     private const val USTC_DEBIAN_POOL = "https://mirrors.ustc.edu.cn/debian/pool/"
     private const val DOWNLOAD_WORKERS = 6
@@ -137,16 +137,22 @@ object SteamRuntimeProvisioner {
             }
         }
 
-        // Upgrades may still have the old game-only library extracted from assets.
-        try {
-            Files.deleteIfExists(directory.resolve("libMobileGL-a54c7b4.so"))
-        } catch (failure: IOException) {
-            Log.w(TAG, "Could not remove obsolete MobileGL copy", failure)
-        }
-
         // SDL and Box64 must share the same translator and GLX state.
         val libGL = directory.resolve("libGL.so.1")
         if (!Files.isSymbolicLink(libGL)) Files.createSymbolicLink(libGL, Paths.get("libpridroid_worker_egl.so"))
+
+        // Retire only the files PABox extracted, and only after the new set is ready.
+        val previous = directory.resolveSibling("steam-worker-v5")
+        if (Files.isDirectory(previous, NOFOLLOW_LINKS)) {
+            try {
+                for (name in assets + arrayOf("libGL.so.1", "libMobileGL-a54c7b4.so")) {
+                    Files.deleteIfExists(previous.resolve(name))
+                }
+                Files.deleteIfExists(previous)
+            } catch (failure: IOException) {
+                Log.w(TAG, "Could not remove previous worker runtime", failure)
+            }
+        }
         return directory
     }
 
