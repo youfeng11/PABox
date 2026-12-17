@@ -9,6 +9,7 @@ import android.util.Log
 class GpuInfo(
     @JvmField val renderer: String?,
     @JvmField val vendor: String?,
+    val driver: String? = null,
 ) {
     fun isKnownGpu(): Boolean = !renderer.isNullOrBlank()
 
@@ -29,6 +30,7 @@ class GpuInfo(
         private fun queryUncached(): GpuInfo {
             var renderer: String? = null
             var vendor: String? = null
+            var driver: String? = null
             var display = EGL14.EGL_NO_DISPLAY
             var context = EGL14.EGL_NO_CONTEXT
             var surface = EGL14.EGL_NO_SURFACE
@@ -56,6 +58,7 @@ class GpuInfo(
                         ) {
                             renderer = GLES20.glGetString(GLES20.GL_RENDERER)
                             vendor = GLES20.glGetString(GLES20.GL_VENDOR)
+                            driver = GLES20.glGetString(GLES20.GL_VERSION)
                         }
                     }
                 }
@@ -75,7 +78,7 @@ class GpuInfo(
                     Log.w("PABox/GpuInfo", "Could not release EGL probe resources", failure)
                 }
             }
-            return GpuInfo(renderer, vendor)
+            return GpuInfo(renderer, vendor, driver)
         }
     }
 }

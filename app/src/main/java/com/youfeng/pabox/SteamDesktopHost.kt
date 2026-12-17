@@ -37,6 +37,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import com.youfeng.pabox.diagnostics.DiagnosticAlerts
+import com.youfeng.pabox.diagnostics.LauncherLog
 import com.youfeng.pabox.gamepatch.GameTouchProtocol
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.CANCEL_DRAG
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.DRAG_BUILD
@@ -595,7 +596,12 @@ internal class SteamDesktopHost(
         } catch (failure: Exception) {
             if (failure !is IOException && failure !is InterruptedException) throw failure
             if (!closed) {
-                Log.w(TAG, "Unable to start Steam", failure)
+                val origin = failure.stackTrace.firstOrNull { it.className.startsWith("com.youfeng.pabox.") }
+                val cause = generateSequence<Throwable>(failure) { it.cause }.take(8).last()
+                val errno = (cause as? android.system.ErrnoException)?.errno
+                LauncherLog.line("startup failed type=${failure.javaClass.simpleName} " +
+                    "cause=${cause.javaClass.simpleName} errno=$errno at=${origin?.fileName}:${origin?.lineNumber}")
+                Log.w(TAG, "Desktop session failed", failure)
                 runOnUiThread {
                     runtimeFailed = true
                     showDesktop(false, false, "")
@@ -622,11 +628,13 @@ internal class SteamDesktopHost(
 
     private fun captureDesktop(session: SteamDesktopSession, process: Process, config: SteamDesktopConfig) {
         if (activityStopped) session.prepareForShutdown()
+        session.recordStartup("stage=x11-connecting")
         DesktopFrames.run(
             session,
             active = { !closed && process.isAlive },
             target = { clientTarget.takeIf { resumed && !closed } },
         ) { frames ->
+            session.recordStartup("stage=x11-connected")
             input = frames.controls
             try {
                 runCaptureLoop(session, process, frames, config)
@@ -637,20 +645,29 @@ internal class SteamDesktopHost(
     }
 
     private fun startGpuOutput(session: SteamDesktopSession): String {
-        val output = gpuOutput ?: return ""
+        val output = gpuOutput ?: run {
+            session.recordStartup("failure=gpu-output-unavailable")
+            return ""
+        }
         return try {
             val directGraphics = sessions.graphics()
-            if (directGraphics.isEmpty()) return ""
+            if (directGraphics.isEmpty()) {
+                session.recordStartup("failure=graphics-runtime-unavailable")
+                return ""
+            }
             output.start(session.directory.resolve("gpu.sock"), object : SteamGpuOutput.Listener {
                 override val frameRateLimit get() = this@SteamDesktopHost.frameRateLimit
                 override fun frameSubmitted() = recordGameFrame()
+                override fun onGpuEvent(event: String) = session.recordStartup(event)
                 override fun displayingFrames(displaying: Boolean) {
                     gpuFrameVisible = displaying
                     desktop.invalidate()
                 }
             })
+            session.recordStartup("stage=gpu-listening")
             directGraphics
         } catch (failure: IOException) {
+            session.recordStartup("failure=gpu-listen type=${failure.javaClass.simpleName}")
             Log.w(TAG, "Could not prepare GPU frame output", failure)
             ""
         }
@@ -754,6 +771,9 @@ internal class SteamDesktopHost(
                             }
                         }
                     }
+                }
+                if (phase != lastPhase || presentation != previous) {
+                    session.recordStartup("phase=$phase visible=${presentation.visible} game=${presentation.game} gpu=$gpuFrameVisible")
                 }
                 if (DiagnosticAlerts.terminalGameFailure(phase, lastPhase, model.requests.awaitingLaunch)) {
                     runOnUiThread(model::gameFailure)

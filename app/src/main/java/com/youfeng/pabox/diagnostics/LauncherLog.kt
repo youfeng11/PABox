@@ -49,6 +49,7 @@ object LauncherLog {
 
         // The full report probes EGL and reads /proc, so run it outside the UI thread.
         Thread({
+            LogShare.prune(app.cacheDir)
             runCatching { alerts.checkPreviousRun(app, started) }
                 .onFailure { Log.w(TAG, "Cannot read previous exit reason", it) }
             val full = try {

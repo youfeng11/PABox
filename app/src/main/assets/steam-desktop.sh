@@ -19,7 +19,6 @@ client=$steam/steamrtarm64
 compat=$runtime/native-compat
 x11=$runtime/x11-test
 root=$runtime/resolver-root
-display=:73
 proot=$native/libpridroid_steam_proot.so
 ldr=$compat/ld-linux-aarch64.so.1
 broker=$session/ipc.sock
@@ -112,8 +111,8 @@ stop_steam() {
 }
 
 read_x_server() {
-    if [ -r "$session/.X73-lock" ]; then
-        x_server=$(tr -d '[:space:]' < "$session/.X73-lock")
+    if [ -r "$session/x-server.pid" ]; then
+        x_server=$(tr -d '[:space:]' < "$session/x-server.pid")
         case "$x_server" in ""|*[!0-9]*|0|1) x_server=;; esac
     fi
 }
@@ -145,7 +144,7 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM HUP
 
 linux_libs=$runtime:$x11/lib:$runtime/ui-libs/lib:$runtime/media-libs/lib:$runtime/software-gl/lib:$runtime/shell-tools/lib:$runtime/desktop-utils/lib
-export HOME="$home" PATH="$runtime/desktop-utils/usr/bin:/system/bin" DISPLAY=$display
+export HOME="$home" PATH="$runtime/desktop-utils/usr/bin:/system/bin"
 export XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_RUNTIME_DIR="$home/run"
 export TMPDIR="$session" STEAM_TMP="$session" STEAM_ARM64_TMP_ROOT="$session"
 export STEAM_ARM64_SHM_ROOT="$session/shm" PRIDROID_STEAM_SHM_DIR="$session/shm"
@@ -230,6 +229,38 @@ exec "$PRIDROID_X11_RUNTIME/ld-linux-aarch64.so.1" \
     "$@" 2>> "$STEAM_TMP/xkb.log"
 XKB
 chmod 700 "$session/xkbcomp"
+# Let Xvfb bind a free display before publishing it to Steam and Android.
+# -displayfd skips the X lock file, so capture the server PID before exec.
+run_proot --sysvipc --link2symlink --kill-on-exit -r / -w "$session" -b "$session:/tmp" \
+    -b "$runtime/ld-linux-aarch64.so.1:/lib/ld-linux-aarch64.so.1" \
+    -b "$x11/usr/share/X11/xkb:/usr/share/X11/xkb" -b "$session/xkbcomp:/usr/bin/xkbcomp" \
+    /system/bin/env -u LD_PRELOAD /system/bin/sh -c '
+        echo "$$" > "$STEAM_TMP/x-server.pid" || exit 21
+        exec "$@"
+    ' sh "$runtime/ld-linux-aarch64.so.1" \
+    --library-path "$linux_libs" --preload "$native/libpridroid_steam_xvfb_ids.so" \
+    "$x11/usr/bin/Xvfb" -displayfd 1 \
+    -screen 0 "${screen_width}x${screen_height}x24" -fbdir "$session/framebuffer" -nolisten tcp -extension MIT-SHM \
+    -fp "$x11/usr/share/fonts/X11/misc" > "$session/x-display.pending" 2> "$session/x.log" &
+x_pid=$!
+checks=0
+while :; do
+    if [ -s "$session/x-display.pending" ] && IFS= read -r number < "$session/x-display.pending"; then
+        case "$number" in ""|*[!0-9]*) exit 21 ;; esac
+        if [ -S "$session/.X11-unix/X$number" ]; then break; fi
+    fi
+    if [ "$checks" -ge 60 ] || ! kill -0 "$x_pid" 2>/dev/null; then
+        echo 'failure=x11-start' >> "$session/startup.log" || :
+        exit 21
+    fi
+    checks=$((checks + 1))
+    sleep 0.25
+done
+read_x_server
+export DISPLAY=":$number"
+echo "stage=x11-ready display=$DISPLAY" >> "$session/startup.log" || :
+mv "$session/x-display.pending" "$session/x-display"
+
 if [ "$backend" = steam ]; then
     start_client_gpu || exit 21
     desktop_libs="$PABOX_CLIENT_GPU_LIBRARY:$TGCOMPAT_LIBRARY_PATH"
@@ -238,23 +269,6 @@ if [ "$backend" = steam ]; then
     ln -sf "$native/libpabox_web_gl.so" "$session/web-gl/libGL.so.1"
     unset PABOX_CLIENT_GPU_LIBRARY
 fi
-run_proot --sysvipc --link2symlink --kill-on-exit -r / -w "$session" -b "$session:/tmp" \
-    -b "$runtime/ld-linux-aarch64.so.1:/lib/ld-linux-aarch64.so.1" \
-    -b "$x11/usr/share/X11/xkb:/usr/share/X11/xkb" -b "$session/xkbcomp:/usr/bin/xkbcomp" \
-    /system/bin/env -u LD_PRELOAD "$runtime/ld-linux-aarch64.so.1" \
-    --library-path "$linux_libs" --preload "$native/libpridroid_steam_xvfb_ids.so" \
-    "$x11/usr/bin/Xvfb" "$display" \
-    -screen 0 "${screen_width}x${screen_height}x24" -fbdir "$session/framebuffer" -nolisten tcp -extension MIT-SHM \
-    -fp "$x11/usr/share/fonts/X11/misc" > "$session/x.log" 2>&1 &
-x_pid=$!
-checks=0
-until [ -S "$session/.X11-unix/X73" ]; do
-    [ "$checks" -lt 60 ] && kill -0 "$x_pid" 2>/dev/null || exit 21
-    checks=$((checks + 1))
-    sleep 0.25
-done
-read_x_server
-
 start_native_steam() {
     rm -f "$session/webhelper-started"
     if [ -n "${PRIDROID_STEAM_UPDATE_URL:-}" ]; then
@@ -493,6 +507,21 @@ open_workshop() {
     esac
 }
 
+# Use boot time to correlate the shell with Android elapsedRealtime. Never log argv or paths.
+trace_launch() {
+    if read -r boot ignored 2>/dev/null < /proc/uptime; then
+        stamp="boot_s=$boot"
+    else
+        stamp="epoch_s=$(date +%s 2>/dev/null || echo unknown)"
+    fi
+    printf '%s shell %s\n' "$stamp" "$1" >> "$session/startup.log" || :
+}
+
+launch_stage() {
+    game_stage=$1
+    trace_launch "stage=$game_stage"
+}
+
 # Use the same translator and GPU worker for both launch paths.
 run_worker() {
     game_dir=$game
@@ -503,7 +532,10 @@ run_worker() {
     fi
     printf '%s\n' "$1" > "$session/game-backend"
     worker_mode=$1
-    set -- /system/bin/env $cache_policy \
+    launch_stage worker
+    trace_launch "path=$worker_mode translator=${translator##*/} renderer=$renderer backend=$mgl_backend audio=$audio_driver"
+    # Only the game translator should emit native and guest signal backtraces.
+    set -- /system/bin/env $cache_policy BOX64_SHOWSEGV=1 BOX64_SHOWBT=1 \
         MG_DIR_PATH="$renderer_config" MG_ANGLE_DIR= \
         PABOX_RENDERER="${renderer%-vulkan}" MOBILEGL_BACKEND_TYPE="$mgl_backend" \
         SFPEW_EGL="$renderer_library" PABOX_SFPEW="$native/libSimpleFPEWrapper.so" \
@@ -547,13 +579,8 @@ run_game() {
 }
 
 wait_for_game() {
-    if [ "$backend" = local ]; then
-        result=0
-        wait "$game_pid" || result=$?
-        game_pid=
-        return "$result"
-    fi
-    while kill -0 "$game_pid" 2>/dev/null; do
+    trace_launch "worker_started pid=$game_pid"
+    while [ "$backend" != local ] && kill -0 "$game_pid" 2>/dev/null; do
         client_alive || return 24
         check_steam_license
         if [ -f "$session/open-account" ]; then
@@ -570,6 +597,16 @@ wait_for_game() {
     result=0
     wait "$game_pid" || result=$?
     game_pid=
+    worker_exit=$result
+    # Shell statuses can also be explicit process exit codes; signal names are hints only.
+    case "$worker_exit" in
+        132) trace_launch "signalHint=SIGILL" ;;
+        134) trace_launch "signalHint=SIGABRT" ;;
+        135) trace_launch "signalHint=SIGBUS" ;;
+        137) trace_launch "signalHint=SIGKILL" ;;
+        139) trace_launch "signalHint=SIGSEGV" ;;
+        143) trace_launch "signalHint=SIGTERM" ;;
+    esac
     return "$result"
 }
 
@@ -579,6 +616,7 @@ same_steam_account() {
 }
 
 launch_game() {
+    launch_stage admission
     if [ "$launch_mode" = steam ]; then
         same_steam_account || return 26
     fi
@@ -588,6 +626,7 @@ launch_game() {
             printf 'account-required\n' > "$session/state"
             return 26
         fi
+        launch_stage installation
         printf 'install\n' > "$session/state"
         ui_log="$steam/logs/webhelper_js.txt"
         if [ -f "$ui_log" ]; then
@@ -628,6 +667,7 @@ launch_game() {
     if [ -s "$session/alsa.conf" ]; then audio_driver=alsa; fi
 
     # Match the game to the private X11 screen and undo the old intro override once.
+    launch_stage preferences
     preferences_dir="$home/.Prison Architect"
     preferences="$preferences_dir/preferences.txt"
     intro_restored="$preferences_dir/.pabox-intro-restored"
@@ -657,6 +697,7 @@ launch_game() {
 
     # The game uses UTF-32LE for save labels and SDL text. Our glibc has an
     # equivalent little-endian conversion built in under the name UCS-4LE.
+    launch_stage encoding
     mkdir -p "$session/game-gconv" || return 1
     printf 'alias UTF-32LE// UCS-4LE//\n' > "$session/game-gconv/gconv-modules" || return 1
 
@@ -674,6 +715,7 @@ launch_game() {
     guest="$runtime/guest-libs"
     steam_game_libs="$game/lib64:$guest/lib:$app_data/files/dependencies/linux-x86_64"
     if [ "$backend" = steam ]; then steam_game_libs="$steam_game_libs:$steam/steamrt64"; fi
+    launch_stage game-directory
     cd "$game" || return 1
 
     export BOX64_LD_PRELOAD="$game_preload"
@@ -682,19 +724,32 @@ launch_game() {
     export SDL_AUDIODRIVER="$audio_driver" ALSA_CONFIG_PATH="$session/alsa.conf"
     worker_host="$native/libpridroid_worker_egl_host.so"
     # Run exactly the selected renderer once, including for a reused Steam session.
+    launch_stage renderer
     renderer=$(cat "$session/engine") || return 9
     mgl_backend=DirectGLES
     case "$renderer" in
         mobilegl-vulkan) renderer_library="$native/libMobileGL.so"; mgl_backend=DirectVulkan ;;
         mobilegl) renderer_library="$native/libMobileGL.so" ;;
         mobileglues) renderer_library="$native/libmobileglues.so" ;;
-        *) return 9 ;;
+        *) trace_launch "failure=invalid-renderer"; return 9 ;;
     esac
-    if [ -z "$worker" ] || [ ! -S "$session/gpu.sock" ] || [ ! -x "$worker_host" ] ||
-        [ ! -r "$renderer_library" ]; then
-        printf 'Selected renderer unavailable: %s\n' "$renderer" >&2
+    if [ -z "$worker" ]; then
+        trace_launch "failure=worker-directory-unavailable"
         return 9
     fi
+    if [ ! -S "$session/gpu.sock" ]; then
+        trace_launch "failure=gpu-socket-missing"
+        return 9
+    fi
+    if [ ! -x "$worker_host" ]; then
+        trace_launch "failure=worker-host-not-executable"
+        return 9
+    fi
+    if [ ! -r "$renderer_library" ]; then
+        trace_launch "failure=renderer-library-unreadable renderer=$renderer"
+        return 9
+    fi
+    launch_stage shader-config
     if [ -f "$app_data/cache/steam-gpu-timings" ]; then export PRIDROID_WORKER_TIMINGS=1; fi
     renderer_config="$home/shader-cache/$renderer-v1"
     mkdir -p "$renderer_config" || return 9
@@ -710,9 +765,23 @@ launch_game() {
     path=proot
     if [ "$backend" = local ] && [ -s "$session/local-game-path" ]; then path=direct; fi
     printf 'Launching %s + SimpleFPEWrapper\n' "$renderer" >&2
-    run_worker "$path" || return $?
-    # Some drivers return success without producing a frame.
-    grep -Eq 'First (nonblack|Vulkan) GPU frame delivered to Android' "$session/game.log" || return 9
+    [ -x "$translator" ] || trace_launch "warning=translator-not-executable"
+    [ -r "$worker/libpridroid_worker_egl.so" ] || trace_launch "warning=worker-egl-unreadable"
+    [ -r "$native/libSimpleFPEWrapper.so" ] || trace_launch "warning=fpe-library-unreadable"
+    [ -r "$game/PrisonArchitect.x86_64" ] || trace_launch "warning=game-binary-unreadable"
+    worker_status=0
+    run_worker "$path" || worker_status=$?
+    if grep -Eq 'First (nonblack|Vulkan) GPU frame delivered to Android' "$session/game.log"; then
+        frame_marker=present
+    else
+        frame_marker=missing
+    fi
+    [ "$worker_status" -eq 0 ] || return "$worker_status"
+    if [ "$frame_marker" = missing ]; then
+        launch_stage first-frame
+        trace_launch "failure=no-first-frame"
+        return 9
+    fi
 
 }
 
@@ -729,18 +798,29 @@ request_workshop() {
 run_requested_game() {
     # Never report an SDK failure left by an earlier launch in this session.
     : > "$session/game.log"
+    worker_exit=none
+    frame_marker=unknown
+    trace_launch "begin mode=$launch_mode session=$backend"
     result=0
     launch_game || result=$?
-    client_alive || exit 24
+    trace_launch "stage=$game_stage result=$result workerExit=$worker_exit frameMarker=$frame_marker"
+    if ! client_alive; then
+        trace_launch "outcome=client-exited"
+        exit 24
+    fi
     if [ "$result" -eq 26 ]; then
+        trace_launch "outcome=sign-in-required"
         printf 'account-required\n' > "$session/state"
     elif [ "$launch_mode" = steam ] && [ -f "$session/game.log" ] &&
             grep -Fq '[SteamWrapper] Failed to launch game through Steam.' "$session/game.log"; then
         # The original game's failed SDK initialization exits with status zero.
+        trace_launch "outcome=steam-init-failed"
         printf 'steam-init-failed\n' > "$session/state"
     elif [ "$result" -eq 0 ]; then
+        trace_launch "outcome=idle"
         printf 'idle\n' > "$session/state"
     else
+        trace_launch "outcome=game-failed"
         printf 'game-failed\n' > "$session/state"
     fi
 }
@@ -768,7 +848,7 @@ while client_alive; do
         case "$launch_request" in
             "steam "*) launch_mode=steam; launch_grant=${launch_request#steam } ;;
             local) launch_mode=local; launch_grant= ;;
-            *) printf 'game-failed\n' > "$session/state"; continue ;;
+            *) trace_launch "failure=invalid-launch-request"; printf 'game-failed\n' > "$session/state"; continue ;;
         esac
         run_requested_game
     elif [ -f "$session/open-account" ]; then

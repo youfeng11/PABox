@@ -1,12 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="report_logs">Журналы диагностики</string>
+    <string name="report_share">Поделиться журналами</string>
+    <string name="report_share_failed">Не удалось поделиться журналами. Повторите попытку.</string>
+    <string name="report_unavailable">Не удалось подготовить журналы.</string>
     <string name="report_group">Диагностика</string>
     <string name="report_title">Отправить журналы</string>
-    <string name="report_summary">Помогите разработчику найти причину неполадок</string>
+    <string name="report_summary">Просмотр, передача и загрузка журналов</string>
     <string name="report_preparing">Подготовка…</string>
     <string name="report_empty">Нет доступных журналов.</string>
-    <string name="report_confirm">Будут отправлены сведения об устройстве и недавние журналы. Через 7 дней эти данные будут удалены.</string>
-    <string name="report_preview">Показать журналы</string>
+    <string name="report_confirm">ZIP содержит полные журналы с удалёнными личными данными. Загруженные сводки удаляются через 7 дней.</string>
+    <string name="report_preview">Просмотр сводки</string>
     <string name="report_hide">Скрыть журналы</string>
     <string name="report_uploading">Отправка…</string>
     <string name="report_daily_limit">Достигнут дневной лимит отправок. Повторите попытку завтра.</string>
@@ -18,5 +22,5 @@
     <string name="report_crash">Работа PABox неожиданно завершилась</string>
     <string name="report_game_failure">Ошибка игры</string>
     <string name="report_runtime_failure">Ошибка среды выполнения</string>
-    <string name="report_offer">Отправить журналы для диагностики проблемы? Сведения об устройстве и недавние журналы будут удалены через 7 дней.</string>
+    <string name="report_offer">ZIP содержит полные журналы с удалёнными личными данными. Загруженные сводки удаляются через 7 дней.</string>
 </resources>

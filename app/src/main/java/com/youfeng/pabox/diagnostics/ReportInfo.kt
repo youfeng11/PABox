@@ -43,7 +43,7 @@ object ReportInfo {
     @JvmStatic
     fun gpu(): String = try {
         val info = GpuInfo.query()
-        info.displayName() + (info.vendor?.let { " / $it" } ?: "")
+        listOfNotNull(info.displayName(), info.vendor, info.driver).joinToString(" / ")
     } catch (failure: Throwable) {
         "probe failed: $failure"
     }

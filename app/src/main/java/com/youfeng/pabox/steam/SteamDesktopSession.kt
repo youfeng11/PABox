@@ -2,12 +2,15 @@ package com.youfeng.pabox.steam
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.os.SystemClock
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import android.util.AtomicFile
 import android.util.Log
 import com.youfeng.pabox.data.settings.GameSettings
+import com.youfeng.pabox.diagnostics.LauncherLog
+import com.youfeng.pabox.diagnostics.ReportInfo
 import com.youfeng.pabox.diagnostics.SessionLogs
 import com.youfeng.pabox.game.GameLanguage
 import com.youfeng.pabox.gamepatch.GamePatches
@@ -98,14 +101,18 @@ class SteamDesktopSession private constructor(
     @Throws(IOException::class, InterruptedException::class)
     fun prepareGame(archiveProgress: Consumer<String>) {
         if (Files.isRegularFile(directory.resolve("game-ready"))) return
+        recordStartup("stage=compat-libraries")
         libraries.prepare(context)
+        recordStartup("stage=game-archives")
         val archives = DatRepacker.prepare(context, gameDirectory, BooleanSupplier(::isCancelled), archiveProgress)
         if (isCancelled()) return
+        recordStartup("stage=patches archives=${archives.size}")
         val patches = try {
             GamePatches.prepare(
                 context.assets, gameDirectory, context.cacheDir.toPath().resolve("game-patches"), directory, steamLaunch
             )
         } catch (failure: IOException) {
+            recordStartup("warning=patches-unavailable")
             Log.w(TAG, "Game patches unavailable; using the Steam executable", failure)
             null
         }
@@ -122,6 +129,7 @@ class SteamDesktopSession private constructor(
             try {
                 LocalGameView.prepare(directory, gameDirectory, overlays)
             } catch (failure: IOException) {
+                recordStartup("warning=local-links-fallback")
                 Log.w(TAG, "Cannot prepare local game links, using PRoot", failure)
             }
         }
@@ -132,6 +140,7 @@ class SteamDesktopSession private constructor(
             Log.w(TAG, "Could not initialize the game language", failure)
         }
         Files.createFile(directory.resolve("game-ready"))
+        recordStartup("stage=game-ready overlays=${overlays.size}")
     }
 
     fun avatarMode(): Int = touchState?.avatarMode ?: 0
@@ -170,6 +179,7 @@ class SteamDesktopSession private constructor(
             }
         }
 
+        recordStartup("stage=locale")
         val locale = SteamContainerLocale.prepare(context, runtimeDirectory, deviceLocale)
         steamLanguage = locale.steamLanguage
         if (mode.runsGame()) syncLauncherResolution(runtimeDirectory, width, height)
@@ -198,6 +208,7 @@ class SteamDesktopSession private constructor(
         }
         starting.run()
         val account = if (usesSteam) accounts.begin(runtimeDirectory, directory, closing = { stopped }) else null
+        recordStartup("stage=container-start")
         val launched = try {
             builder.redirectErrorStream(true)
                 .redirectOutput(directory.resolve("launch.log").toFile()).start()
@@ -206,6 +217,7 @@ class SteamDesktopSession private constructor(
             close()
             throw failure
         }
+        recordStartup("stage=container-running")
         account?.observe(launched, onUnexpectedExit)
         synchronized(this) {
             process = launched
@@ -279,6 +291,7 @@ class SteamDesktopSession private constructor(
             SessionLogs.preserve(directory.toFile(), context.noBackupFilesDir.resolve("reports"))
         }
         val engine = GameOutput.engine(settings.preferMobileGL, settings.mobileGLBackend)
+        recordStartup("stage=request steam=$steamLaunch engine=$engine resolution=${width}x$height")
         recordRuntime("game=${width}x$height engine=$engine fpsLimit=${settings.frameRate.fps} " +
             "quality=${settings.quality} touch=${settings.touchAdaptation} fullscreen=${settings.fullscreen} " +
             "steam=$steamLaunch")
@@ -290,12 +303,14 @@ class SteamDesktopSession private constructor(
         touchState = null
         syncLauncherResolution(runtimeDirectory, width, height)
         if (!SteamGameInstallation.isReadyToLaunch(runtimeDirectory)) {
+            recordStartup("stage=game-import")
             installation.stageForSteam(runtimeDirectory, BooleanSupplier(::isCancelled))
         }
         return SteamGameInstallation.availabilityAt(runtimeDirectory).readyFor(online = account == SteamAccountState.READY)
     }
 
     fun openGame() {
+        recordStartup("stage=dispatch")
         val request = if (steamLaunch) "steam $launchGrant" else "local"
         val temporary = directory.resolve("open-game.new")
         Files.write(temporary, request.toByteArray(Charsets.US_ASCII))
@@ -415,6 +430,17 @@ class SteamDesktopSession private constructor(
         }
     }
 
+    // Match /proc/uptime in the launcher script, including time spent asleep.
+    internal fun recordStartup(event: String) {
+        try {
+            val now = SystemClock.elapsedRealtime()
+            val seconds = "${now / 1000}.${(now % 1000).toString().padStart(3, '0')}"
+            directory.resolve("startup.log").toFile().appendText("boot_s=$seconds android $event\n")
+        } catch (failure: IOException) {
+            Log.w(TAG, "Cannot record startup event", failure)
+        }
+    }
+
     private fun recordRuntime(message: String) {
         try {
             directory.resolve("runtime.log").toFile().appendText("$message\n")
@@ -425,7 +451,10 @@ class SteamDesktopSession private constructor(
 
     fun awaitShutdown() {
         val launched = synchronized(this) { process }
-        launched?.waitFor()?.let { recordRuntime("exitCode=$it") }
+        launched?.waitFor()?.let {
+            recordStartup("containerExit=$it")
+            recordRuntime("exitCode=$it")
+        }
         SessionCache.release(directory, context.noBackupFilesDir.resolve("reports"))
     }
 
@@ -467,6 +496,8 @@ class SteamDesktopSession private constructor(
             val appData = app.dataDir.canonicalFile.toPath()
             val cache = app.cacheDir.canonicalFile.toPath()
             SessionCache.reap(cache, app.noBackupFilesDir.resolve("reports"))
+            LauncherLog.line("startup stage=runtime steam=$usesSteam game=${mode.runsGame()} " +
+                "storage=${ReportInfo.freeSpace(app.filesDir)}")
             val root = SteamRuntimeProvisioner.prepare(app, cancelled, runtimeProgress, usesSteam)
                 .toFile().canonicalFile.toPath()
             if (cancelled.asBoolean) throw InterruptedException("Steam preparation was cancelled")
@@ -474,11 +505,13 @@ class SteamDesktopSession private constructor(
 
             var launchFilesReady = SteamGameInstallation.isReadyToLaunch(root)
             if (!launchFilesReady && mode.runsGame()) {
+                LauncherLog.line("startup stage=game-import")
                 staging.run()
                 installation.stageForSteam(root, cancelled)
                 launchFilesReady = SteamGameInstallation.isReadyToLaunch(root)
             }
             val game = SteamGameInstallation.steamGameDirectory(root).toFile().canonicalFile.toPath()
+            LauncherLog.line("startup stage=files-ready complete=$launchFilesReady")
             if (!usesSteam && !launchFilesReady) throw IOException("Local game files are incomplete")
             if (cancelled.asBoolean) throw InterruptedException("Session preparation was cancelled")
             return SteamDesktopSession(app, mode, cancelled, appData, root, SessionCache.create(cache),

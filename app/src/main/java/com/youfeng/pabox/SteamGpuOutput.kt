@@ -14,6 +14,7 @@ class SteamGpuOutput(context: Context) : SurfaceView(context), SurfaceHolder.Cal
     interface Listener {
         val frameRateLimit: FrameRateLimit
         fun frameSubmitted()
+        fun onGpuEvent(event: String)
         fun displayingFrames(displaying: Boolean)
     }
 
@@ -38,7 +39,10 @@ class SteamGpuOutput(context: Context) : SurfaceView(context), SurfaceHolder.Cal
         try {
             while (!closed) {
                 val client = accept(server)
-                if (client < 0) return
+                if (client < 0) {
+                    if (!closed) listener.onGpuEvent("failure=gpu-accept")
+                    return
+                }
                 if (client > 0) receiveClient(client, listener)
             }
         } catch (_: InterruptedException) {
@@ -51,9 +55,12 @@ class SteamGpuOutput(context: Context) : SurfaceView(context), SurfaceHolder.Cal
     private fun receiveClient(client: Long, listener: Listener) {
         var current: Target? = null
         var layer = 0L
+        val started = android.os.SystemClock.elapsedRealtime()
+        var submitted = false
         var visible = false
         var lastFrameDeadline = 0L
         try {
+            listener.onGpuEvent("stage=gpu-connected surface=${target != null}")
             while (!closed) {
                 // The producer waits for the receiver's acknowledgement on each frame.
                 lastFrameDeadline = listener.frameRateLimit.awaitNextFrame(lastFrameDeadline)
@@ -63,10 +70,16 @@ class SteamGpuOutput(context: Context) : SurfaceView(context), SurfaceHolder.Cal
                     if (layer != 0L) releaseLayer(layer)
                     current = requested
                     layer = current?.let { createLayer(it.surface) } ?: 0L
+                    if (current != null && layer == 0L) listener.onGpuEvent("failure=gpu-layer")
                 }
                 val result = receive(client, layer, current?.width ?: 0, current?.height ?: 0)
                 if (result < 0) return
                 if (result > 0) {
+                    if (!submitted) {
+                        submitted = true
+                        val elapsed = android.os.SystemClock.elapsedRealtime() - started
+                        listener.onGpuEvent("stage=first-frame-submitted elapsedMs=$elapsed size=${current?.width}x${current?.height}")
+                    }
                     listener.frameSubmitted()
                 }
                 if (!visible && result > 0) {
@@ -80,6 +93,7 @@ class SteamGpuOutput(context: Context) : SurfaceView(context), SurfaceHolder.Cal
         } finally {
             if (layer != 0L) releaseLayer(layer)
             closeClient(client)
+            listener.onGpuEvent("stage=gpu-disconnected submitted=$submitted closed=$closed")
             if (visible) post { listener.displayingFrames(false) }
         }
     }

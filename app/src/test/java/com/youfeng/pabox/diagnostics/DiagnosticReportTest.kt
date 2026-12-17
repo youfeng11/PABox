@@ -14,6 +14,35 @@ class DiagnosticReportTest {
 
     private fun snapshot() = SessionLogs.snapshot(temp.root, temp.root, temp.root.resolve("history"))
 
+    @Test fun startupTraceAndRendererErrorsSurviveCleanupInOriginalOrder() {
+        val history = temp.newFolder("history")
+        val cache = temp.newFolder("cache").toPath()
+        val session = SessionCache.create(cache)
+        val trace = listOf(
+            "boot_s=10.45 shell begin mode=local session=local",
+            "boot_s=10.86 android stage=gpu-connected surface=true",
+            "boot_s=11.34 shell failure=no-first-frame",
+            "boot_s=11.34 shell stage=first-frame result=9 workerExit=0 frameMarker=missing",
+        )
+        session.resolve("startup.log").toFile().writeText(trace.joinToString("\n") + "\nCookie: private\n")
+        session.resolve("game.log").toFile().writeText("GL_VERSION vendor\nEGL_BAD_ALLOC\nundefined symbol: glDraw\n")
+        fun checkReport() {
+            val summary = SessionLogs.snapshot(temp.root, cache.toFile(), history)
+            assertTrue(summary.contains(trace.joinToString("\n")))
+            assertTrue(summary.contains("GL_VERSION vendor\nEGL_BAD_ALLOC\nundefined symbol: glDraw"))
+            assertFalse(summary.contains("private"))
+        }
+        checkReport()
+        SessionCache.release(session, history)
+        checkReport()
+        val zip = history.listFiles()!!.single { it.extension == "zip" }
+        java.util.zip.ZipFile(zip).use {
+            val text = it.getInputStream(it.getEntry("startup.log")).bufferedReader().readText()
+            assertTrue(text.startsWith(trace.joinToString("\n")))
+            assertFalse(text.contains("private"))
+        }
+    }
+
     @Test fun uploadUsesMaximumLevelAndDoesNotChangeLocalFiles() {
         val current = temp.newFile("launcher.log")
         val original = "device : test\nI PABox/X11: 画面正常\nI SteamDesktop: token=private\n" +
@@ -56,7 +85,8 @@ class DiagnosticReportTest {
             if (i == 3) SessionCache.reap(cache, history) else SessionCache.release(session, history)
             assertFalse(session.toFile().exists())
         }
-        assertEquals(3, history.listFiles()!!.size)
+        assertEquals(3, history.listFiles()!!.count { it.extension == "log" })
+        assertEquals(3, history.listFiles()!!.count { it.extension == "zip" })
         val report = SessionLogs.snapshot(temp.root, cache.toFile(), history)
         assertFalse("signal 0" in report)
         for (marker in listOf("signal 1", "signal 2", "signal 3", "ANGLE Display failed", "fpsLimit=60")) {

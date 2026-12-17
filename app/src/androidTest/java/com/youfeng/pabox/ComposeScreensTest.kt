@@ -33,6 +33,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import com.youfeng.pabox.data.ReportSnapshot
 import com.youfeng.pabox.data.settings.GameSettings
 import com.youfeng.pabox.data.settings.RenderQuality
 import com.youfeng.pabox.diagnostics.DiagnosticAlerts.Reason
@@ -100,7 +101,9 @@ class ComposeScreensTest {
 
     @Test
     fun reportPreviewIsOptInAndCannotSubmitTwice() {
-        var state by mutableStateOf<ReportState>(ReportState.Review(listOf("sample line")))
+        val snapshot = ReportSnapshot("sample line")
+        var shared: ReportSnapshot? = null
+        var state by mutableStateOf<ReportState>(ReportState.Review(snapshot))
         var uploads = 0
         var copied = ""
         compose.setContent {
@@ -109,6 +112,7 @@ class ComposeScreensTest {
                     ReportDialog(Reason.GAME, state),
                     onUpload = { uploads++; state = ReportState.Uploading },
                     onCopy = { copied = it },
+                    onShare = { shared = it },
                     dismiss = {},
                 )
             }
@@ -116,7 +120,11 @@ class ComposeScreensTest {
         compose.onNodeWithText("sample line").assertDoesNotExist()
         compose.onNodeWithText(label(R.string.report_preview)).performClick()
         compose.onNodeWithText("sample line").assertExists()
-        compose.runOnIdle { assertEquals(0, uploads) }
+        compose.onNodeWithText(label(R.string.report_share)).performClick()
+        compose.runOnIdle {
+            assertTrue(shared === snapshot)
+            assertEquals(0, uploads)
+        }
         compose.onNodeWithText(label(R.string.report_title)).performClick()
         compose.onNodeWithText(label(R.string.report_title)).assertDoesNotExist()
         compose.onNodeWithText(label(R.string.report_uploading)).assertExists()

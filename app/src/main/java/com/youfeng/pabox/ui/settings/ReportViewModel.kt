@@ -18,7 +18,7 @@ internal sealed interface ReportState {
     data object Preparing : ReportState
     data object Empty : ReportState
     data object Unavailable : ReportState
-    data class Review(val lines: List<String>, val error: Failure? = null) : ReportState
+    data class Review(val snapshot: ReportSnapshot, val error: Failure? = null) : ReportState
     data object Uploading : ReportState
     data class Sent(val id: String) : ReportState
     enum class Failure { Network, MinuteLimit, DailyLimit }
@@ -33,19 +33,16 @@ internal class ReportViewModel @Inject constructor(
 ) : ViewModel() {
     private val current = MutableStateFlow<ReportDialog?>(null)
     val dialog = current.asStateFlow()
-    private var snapshot: ReportSnapshot? = null
 
     init {
         viewModelScope.launch {
             alerts.current.collectLatest { reason ->
-                snapshot = null
                 current.value = reason?.let { ReportDialog(it, ReportState.Preparing) }
                 if (reason == null) return@collectLatest
                 val state = try {
                     val report = reports.prepare()
                     if (report.text.isBlank()) ReportState.Empty else {
-                        snapshot = report
-                        ReportState.Review(report.lines)
+                        ReportState.Review(report)
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -63,18 +60,17 @@ internal class ReportViewModel @Inject constructor(
         val shown = current.value ?: return
         if (shown.state == ReportState.Uploading) return
         current.value = null
-        snapshot = null
         alerts.dismiss(shown.reason)
     }
 
     fun upload() {
         val shown = current.value ?: return
         if (shown.state !is ReportState.Review) return
-        val report = snapshot ?: return
+        val report = shown.state.snapshot
         current.value = shown.copy(state = ReportState.Uploading)
         viewModelScope.launch {
             val result = try {
-                ReportState.Sent(reports.upload(report)).also { snapshot = null }
+                ReportState.Sent(reports.upload(report))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (limit: ReportRepository.RateLimited) {

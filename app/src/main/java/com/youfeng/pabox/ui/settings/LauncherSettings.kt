@@ -116,7 +116,7 @@ internal fun LauncherSettingsScreen(
             }
             SettingsGroup(stringResource(R.string.report_group)) {
                 DisplaySetting(
-                    stringResource(R.string.report_title),
+                    stringResource(R.string.report_logs),
                     stringResource(R.string.report_summary),
                     onReport,
                 )

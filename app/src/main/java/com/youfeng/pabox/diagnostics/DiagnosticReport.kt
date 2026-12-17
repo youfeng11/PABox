@@ -3,6 +3,7 @@ package com.youfeng.pabox.diagnostics
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
+import android.os.Build
 import com.github.luben.zstd.Zstd
 import com.github.luben.zstd.ZstdCompressCtx
 import com.youfeng.pabox.data.ReportRepository
@@ -38,8 +39,17 @@ internal object DiagnosticReport {
                     ApplicationExitInfo.REASON_USER_REQUESTED -> "user requested"
                     else -> "reason=" + info.reason
                 }
+                val trace = if (Build.VERSION.SDK_INT >= 31 && info.reason == ApplicationExitInfo.REASON_CRASH_NATIVE) {
+                    try {
+                        info.traceInputStream?.use(AndroidTombstone::read).orEmpty()
+                    } catch (_: IOException) {
+                        "" // A tombstone can expire while the report is being prepared.
+                    } catch (_: RuntimeException) {
+                        "" // An unavailable system trace must not hide other exit reports.
+                    }
+                } else ""
                 "Exit " + info.timestamp + " " + reason + " status=" + info.status +
-                    " pssKiB=" + info.pss + " rssKiB=" + info.rss + "\n"
+                    " pssKiB=" + info.pss + " rssKiB=" + info.rss + "\n" + trace
             }
         } catch (_: RuntimeException) {
             ""

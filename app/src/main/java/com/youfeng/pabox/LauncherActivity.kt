@@ -33,6 +33,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.youfeng.pabox.data.settings.FrameRateLimit
+import com.youfeng.pabox.diagnostics.LogShare
 import com.youfeng.pabox.input.InputControlsView
 import com.youfeng.pabox.steam.SteamSessionRepository
 import com.youfeng.pabox.ui.common.PABoxTheme
@@ -99,7 +100,10 @@ class LauncherActivity : AppCompatActivity() {
                     }
                 }
                 if (!ui.closing) diagnostic?.let { dialog ->
-                    LogUploadDialog(dialog, reports::upload, ::copyReportId, reports::dismiss)
+                    LogUploadDialog(dialog, reports::upload, ::copyReportId, reports::dismiss) { snapshot ->
+                        val send = LogShare.intent(applicationContext, snapshot)
+                        startActivity(Intent.createChooser(send, getString(R.string.report_share)))
+                    }
                 }
             }
         }

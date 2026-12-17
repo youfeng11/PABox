@@ -1,12 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="report_logs">Registros de diagnóstico</string>
+    <string name="report_share">Compartilhar registros completos</string>
+    <string name="report_share_failed">Falha ao compartilhar. Tente novamente.</string>
+    <string name="report_unavailable">Não foi possível preparar os registros.</string>
     <string name="report_group">Diagnóstico</string>
     <string name="report_title">Enviar registros</string>
-    <string name="report_summary">Ajude o desenvolvedor a identificar problemas</string>
+    <string name="report_summary">Ver, compartilhar ou enviar registros</string>
     <string name="report_preparing">Preparando…</string>
     <string name="report_empty">Não há registros disponíveis.</string>
-    <string name="report_confirm">Os dados do dispositivo e os registros recentes serão enviados e excluídos após 7 dias.</string>
-    <string name="report_preview">Ver registros</string>
+    <string name="report_confirm">O ZIP contém registros completos sem dados sensíveis. Os resumos enviados são excluídos após 7 dias.</string>
+    <string name="report_preview">Ver resumo</string>
     <string name="report_hide">Ocultar registros</string>
     <string name="report_uploading">Enviando…</string>
     <string name="report_daily_limit">Você atingiu o limite diário de envios. Tente de novo amanhã.</string>
@@ -18,5 +22,5 @@
     <string name="report_crash">O PABox fechou inesperadamente</string>
     <string name="report_game_failure">Erro no jogo</string>
     <string name="report_runtime_failure">Erro no ambiente de execução</string>
-    <string name="report_offer">Enviar registros para ajudar a diagnosticar o problema? Os dados do dispositivo e os registros recentes serão excluídos após 7 dias.</string>
+    <string name="report_offer">O ZIP contém registros completos sem dados sensíveis. Os resumos enviados são excluídos após 7 dias.</string>
 </resources>

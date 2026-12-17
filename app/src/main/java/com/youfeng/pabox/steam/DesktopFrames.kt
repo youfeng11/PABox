@@ -3,8 +3,10 @@ package com.youfeng.pabox.steam
 import android.os.SystemClock
 import android.util.Log
 import com.youfeng.pabox.data.settings.FrameRateLimit
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.file.Files
+import java.nio.file.Path
 
 /** X11 sockets, mapped pixels and EGL resources are confined to one blocking worker.
  * The game uses X11 for input only. Its frames never enter the desktop texture.
@@ -50,16 +52,24 @@ internal class DesktopFrames private constructor(
     }
 
     companion object {
+        internal fun displaySocket(directory: Path): Path {
+            val number = Files.newBufferedReader(directory.resolve("x-display")).use { it.readLine() }
+            if (number.isNullOrEmpty() || number.any { it !in '0'..'9' }) {
+                throw IOException("Invalid Xvfb display number")
+            }
+            return directory.resolve(".X11-unix/X$number")
+        }
+
         fun run(
             session: SteamDesktopSession,
             active: () -> Boolean,
             target: () -> X11GpuPresenter.Target?,
             connected: (DesktopFrames) -> Unit,
         ) {
-            val socket = session.directory.resolve(".X11-unix/X73")
-            while (active() && !Files.exists(socket)) Thread.sleep(100)
+            val ready = session.directory.resolve("x-display")
+            while (active() && !Files.exists(ready)) Thread.sleep(100)
             if (!active()) return
-            val path = socket.toString()
+            val path = displaySocket(session.directory).toString()
             SteamX11Display(path).use { display ->
                 SteamX11Display(path).use { controls ->
                     controls.enableInput()
