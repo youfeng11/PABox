@@ -14,6 +14,27 @@ import run
 
 
 class LaunchScript(unittest.TestCase):
+    def test_online_game_uses_the_managed_sdk_alias(self):
+        script = run.HERE.parents[1] / "app/src/main/assets/steam-desktop.sh"
+        text = script.read_text(encoding="utf-8")
+        paths = text[text.index('    guest="$runtime/guest-libs"'):text.index('    launch_stage game-directory')]
+        shell = shutil.which("sh")
+        if not shell and os.name == "nt" and shutil.which("git"):
+            shell = str(Path(shutil.which("git")).parents[1] / "bin/sh.exe")
+        for mode in ("local", "steam"):
+            with self.subTest(mode=mode):
+                result = subprocess.run(
+                    [shell, "-eu", "-c", paths + 'printf "%s" "$steam_game_libs"'],
+                    env=dict(os.environ, launch_mode=mode, backend="steam", runtime="runtime",
+                             game="Prison Architect", app_data="app", home="profile"),
+                    text=True, capture_output=True, check=True,
+                )
+                expected = ["Prison Architect/lib64", "runtime/guest-libs/lib",
+                            "app/files/dependencies/linux-x86_64"]
+                if mode == "steam":
+                    expected.append("profile/.steam/sdk64")
+                self.assertEqual(result.stdout.split(":"), expected)
+
     def test_only_stock_translator_needs_the_sndio_preload(self):
         # Execute the real launcher setup with paths containing spaces and both backends.
         shell = shutil.which("sh")

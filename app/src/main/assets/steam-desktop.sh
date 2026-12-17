@@ -714,7 +714,7 @@ launch_game() {
     printf 'game\n' > "$session/state"
     guest="$runtime/guest-libs"
     steam_game_libs="$game/lib64:$guest/lib:$app_data/files/dependencies/linux-x86_64"
-    if [ "$backend" = steam ]; then steam_game_libs="$steam_game_libs:$steam/steamrt64"; fi
+    if [ "$launch_mode" = steam ]; then steam_game_libs="$steam_game_libs:$home/.steam/sdk64"; fi
     launch_stage game-directory
     cd "$game" || return 1
 

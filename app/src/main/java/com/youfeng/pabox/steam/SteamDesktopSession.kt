@@ -24,6 +24,7 @@ import com.youfeng.pabox.steam.install.SteamInstallProgress
 import com.youfeng.pabox.steam.install.pendingPrisonArchitectAgreement
 import com.youfeng.pabox.steam.runtime.DatRepacker
 import com.youfeng.pabox.steam.runtime.RuntimeLibraries
+import com.youfeng.pabox.steam.runtime.SteamClientInstall
 import com.youfeng.pabox.steam.runtime.SteamContainerLocale
 import com.youfeng.pabox.steam.runtime.SteamRuntimeProvisioner
 import com.youfeng.pabox.workshop.SteamNetworkProxy
@@ -138,6 +139,10 @@ class SteamDesktopSession private constructor(
             GameLanguage.initialize(runtimeDirectory.resolve("profile/.Prison Architect"), steamLanguage)
         } catch (failure: IOException) {
             Log.w(TAG, "Could not initialize the game language", failure)
+        }
+        if (steamLaunch) {
+            val sdk = SteamClientInstall.prepareGameSdk(runtimeDirectory)
+            recordStartup("stage=steam-sdk64 directory=$sdk")
         }
         Files.createFile(directory.resolve("game-ready"))
         recordStartup("stage=game-ready overlays=${overlays.size}")

@@ -1,7 +1,11 @@
 package com.youfeng.pabox.steam.runtime
 
+import java.io.DataInputStream
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
@@ -16,6 +20,49 @@ internal object SteamClientInstall {
         Files.isRegularFile(root.resolve(CLIENT + "steam")) &&
             Files.isRegularFile(root.resolve(CLIENT + "steamwebhelper.sh")) &&
             !Files.exists(root.resolve(PENDING))
+
+    // Steam updates itself after provisioning. Resolve the game's SDK just before each launch.
+    // The native client and the license probe continue to use steamrtarm64.
+    @Throws(IOException::class)
+    fun prepareGameSdk(root: Path): String {
+        val profile = root.resolve("profile")
+        val dotSteam = profile.resolve(".steam")
+        val link = dotSteam.resolve("sdk64")
+        if (Files.isSymbolicLink(dotSteam) ||
+            (Files.exists(link, NOFOLLOW_LINKS) && !Files.isSymbolicLink(link))
+        ) return "unmanaged"
+
+        val sdk = listOf("linux64", "steamrt64").firstOrNull { name ->
+            isGameClient(profile.resolve("Steam/$name/steamclient.so"))
+        } ?: return "missing"
+
+        val target = dotSteam.relativize(profile.resolve("Steam/$sdk"))
+        if (Files.isSymbolicLink(link) && Files.readSymbolicLink(link) == target) return sdk
+
+        Files.createDirectories(dotSteam)
+        val pending = dotSteam.resolve(".pabox-sdk64-${System.nanoTime()}")
+        Files.createSymbolicLink(pending, target)
+        try {
+            Files.move(pending, link, REPLACE_EXISTING)
+        } finally {
+            Files.deleteIfExists(pending)
+        }
+        return sdk
+    }
+
+    private fun isGameClient(path: Path): Boolean {
+        if (!Files.isRegularFile(path)) return false
+        val header = ByteArray(64) // ELF64 header
+        try {
+            DataInputStream(Files.newInputStream(path)).use { it.readFully(header) }
+        } catch (_: IOException) {
+            return false
+        }
+        val elf = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+        return elf.getInt(0) == 0x464c457f && // ELF magic
+            header[4].toInt() == 2 && header[5].toInt() == 1 && // ELF64, little-endian
+            elf.getShort(16).toInt() == 3 && elf.getShort(18).toInt() == 62 // ET_DYN, EM_X86_64
+    }
 
     fun install(root: Path, extract: () -> Unit) {
         val marker = root.resolve(PENDING)

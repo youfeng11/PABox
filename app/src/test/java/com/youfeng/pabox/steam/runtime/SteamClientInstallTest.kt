@@ -6,9 +6,81 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.Path
 
 class SteamClientInstallTest {
     @get:Rule val temporary = TemporaryFolder()
+
+    private val runtime get() = temporary.root.toPath()
+    private val sdk get() = runtime.resolve("profile/.steam/sdk64")
+
+    private fun installLibrary(directory: String, machine: Int = 62): Path {
+        val dir = Files.createDirectories(runtime.resolve("profile/Steam/$directory"))
+        val header = ByteArray(64)
+        byteArrayOf(0x7f, 0x45, 0x4c, 0x46, 2, 1, 1).copyInto(header)
+        header[16] = 3
+        header[18] = machine.toByte()
+        return Files.write(dir.resolve("steamclient.so"), header)
+    }
+
+    @Test fun migratesOldSdkLinkAndTracksUpdatesInBothDirections() {
+        val old = installLibrary("steamrt64")
+        assertEquals("steamrt64", SteamClientInstall.prepareGameSdk(runtime))
+        assertTrue(Files.isSameFile(old, sdk.resolve("steamclient.so")))
+
+        // Both directories can still exist after Steam's self-update.
+        val current = installLibrary("linux64")
+        assertEquals("linux64", SteamClientInstall.prepareGameSdk(runtime))
+        assertTrue(Files.isSameFile(current, sdk.resolve("steamclient.so")))
+        assertFalse(Files.readSymbolicLink(sdk).isAbsolute)
+        assertTrue(Files.isRegularFile(old))
+
+        Files.delete(current)
+        assertEquals("steamrt64", SteamClientInstall.prepareGameSdk(runtime))
+        assertTrue(Files.isSameFile(old, sdk.resolve("steamclient.so")))
+    }
+
+    @Test fun repairsLinkAfterOldSdkDirectoryIsRemoved() {
+        val previous = installLibrary("steamrt64")
+        assertEquals("steamrt64", SteamClientInstall.prepareGameSdk(runtime))
+        Files.delete(previous)
+        Files.delete(previous.parent)
+        val current = installLibrary("linux64")
+        assertEquals("linux64", SteamClientInstall.prepareGameSdk(runtime))
+        assertTrue(Files.isSameFile(current, sdk.resolve("steamclient.so")))
+    }
+
+    @Test fun repairsSdkLinkWhenOldDirectoryOnlyContainsLauncher() {
+        val launcher = Files.createFile(Files.createDirectories(runtime.resolve("profile/Steam/steamrt64")).resolve("pv-run.sh"))
+        Files.createDirectories(sdk.parent)
+        Files.createSymbolicLink(sdk, sdk.parent.relativize(launcher.parent))
+        val current = installLibrary("linux64")
+        assertEquals("linux64", SteamClientInstall.prepareGameSdk(runtime))
+        assertTrue(Files.isSameFile(current, sdk.resolve("steamclient.so")))
+        assertTrue(Files.exists(launcher))
+    }
+
+    @Test fun rejectsArmClientAndIncompleteOrMalformedLibraries() {
+        installLibrary("steamrtarm64", 183)
+        installLibrary("linux64", 183)
+        assertEquals("missing", SteamClientInstall.prepareGameSdk(runtime))
+        assertFalse(Files.isSymbolicLink(sdk))
+        val legacy = installLibrary("steamrt64")
+        val current = installLibrary("linux64")
+        Files.write(current, byteArrayOf(0x7f, 0x45))
+        assertEquals("steamrt64", SteamClientInstall.prepareGameSdk(runtime))
+        Files.write(current, ByteArray(64))
+        assertEquals("steamrt64", SteamClientInstall.prepareGameSdk(runtime))
+        assertTrue(Files.isSameFile(legacy, sdk.resolve("steamclient.so")))
+    }
+
+    @Test fun keepsRealSdkDirectoryAndItsContents() {
+        installLibrary("linux64")
+        val existing = Files.createFile(Files.createDirectories(sdk).resolve("keep"))
+        assertEquals("unmanaged", SteamClientInstall.prepareGameSdk(runtime))
+        assertTrue(Files.isRegularFile(existing))
+        assertFalse(Files.isSymbolicLink(sdk))
+    }
 
     @Test fun interruptedInstallMustNotCountAsReady() {
         val root = temporary.root.toPath()

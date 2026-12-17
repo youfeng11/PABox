@@ -4,6 +4,7 @@ import android.content.ContextWrapper
 import android.os.SystemClock
 import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
+import com.youfeng.pabox.steam.runtime.SteamClientInstall
 import com.youfeng.pabox.steam.runtime.SteamRuntimeProvisioner
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -16,6 +17,32 @@ import java.util.function.BooleanSupplier
 
 /** Cold-install check using only the packaged runtime, without a Steam client or network. */
 class SteamRuntimeBundleDeviceTest {
+    @Test
+    fun upgradesSteamSdkWithoutReplacingTheClientDirectory() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = Files.createTempDirectory(context.cacheDir.toPath(), "sdk-migration-")
+        try {
+            val home = root.resolve("profile")
+            val old = Files.createDirectories(home.resolve("Steam/steamrt64"))
+            val launcher = Files.createFile(old.resolve("pv-run.sh"))
+            val link = Files.createDirectories(home.resolve(".steam")).resolve("sdk64")
+            Files.createSymbolicLink(link, link.parent.relativize(old))
+            val current = Files.createDirectories(home.resolve("Steam/linux64"))
+            val elf = ByteArray(64)
+            byteArrayOf(127, 69, 76, 70, 2, 1, 1).copyInto(elf)
+            elf[16] = 3
+            elf[18] = 62
+            val client = Files.write(current.resolve("steamclient.so"), elf)
+            repeat(2) {
+                assertEquals("linux64", SteamClientInstall.prepareGameSdk(root))
+                assertEquals(client.toRealPath(), link.resolve("steamclient.so").toRealPath())
+                assertTrue(Files.isRegularFile(launcher))
+            }
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
     @Test
     fun upgradesTheWorkerWithoutReusingOldLibraries() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
