@@ -15,6 +15,14 @@ internal data class SteamDesktopConfig(
     val steamUiScale: String,
     val locale: Locale,
 ) {
+    // The desktop and WebHelper read the scale once, before the first installation dialog opens.
+    // Keep room for the title, language selector, agreement text and both footer buttons.
+    fun installationScale(): String {
+        val requested = steamUiScale.toFloatOrNull() ?: 1f
+        val fit = minOf(requested, screenHeight / 680f, screenWidth / 720f).coerceAtLeast(0.6f)
+        return if (fit == requested) steamUiScale else String.format(Locale.ROOT, "%.3f", fit)
+    }
+
     companion object {
         fun forLauncher(metrics: WindowMetrics, settings: GameSettings): SteamDesktopConfig {
             val bounds = metrics.bounds

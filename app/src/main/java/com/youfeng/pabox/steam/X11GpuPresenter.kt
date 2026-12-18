@@ -5,6 +5,7 @@ import android.opengl.EGLConfig
 import android.opengl.GLES30.*
 import android.util.Log
 import android.view.Surface
+import com.youfeng.pabox.steam.install.InstallFooter
 import java.io.Closeable
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -26,6 +27,8 @@ internal class X11GpuPresenter(private val width: Int, private val height: Int) 
     private var layoutAt = 0L
     private var ids = IntArray(0)
     private var serial = 0
+    private var footerPixels: ByteBuffer? = null
+    private var releaseFooterAt = 0L
 
     fun pending(web: WebFrames) = serial != web.serial()
     private var first = true
@@ -107,6 +110,7 @@ internal class X11GpuPresenter(private val width: Int, private val height: Int) 
     fun present(
         target: Target, pixels: ByteBuffer?, damage: X11Damage?, web: WebFrames,
         layout: (IntArray, Target, WebFrames) -> List<WebFrames.Layer>,
+        footer: InstallFooter? = null,
     ) {
         if (!target.surface.isValid) return
         try {
@@ -139,6 +143,20 @@ internal class X11GpuPresenter(private val width: Int, private val height: Int) 
             }
             val error = glGetError()
             if (error != GL_NO_ERROR) throw IOException("Steam desktop GL error 0x${error.toString(16)}")
+            // Only during install confirmation, after the WebHelper layers and before swap.
+            if (footer != null) {
+                releaseFooterAt = now + 4_000
+                footer.sample(width, height, target.width, target.height) { x, y, w, h ->
+                    val size = w * h * 4
+                    val bytes = footerPixels?.takeIf { it.capacity() >= size }
+                        ?: ByteBuffer.allocateDirect(size).also { footerPixels = it }
+                    bytes.clear()
+                    glReadPixels(x, y, w, h, GL_RGBA, GL_UNSIGNED_BYTE, bytes)
+                    bytes.takeIf { glGetError() == GL_NO_ERROR }
+                }
+            } else if (footerPixels != null && now >= releaseFooterAt) {
+                footerPixels = null
+            }
             requireEgl(eglSwapBuffers(display, window), "swap")
             first = false
         } catch (failure: Exception) {
@@ -160,6 +178,7 @@ internal class X11GpuPresenter(private val width: Int, private val height: Int) 
     }
 
     override fun close() {
+        footerPixels = null
         detach()
         if (context != EGL_NO_CONTEXT) eglDestroyContext(display, context)
         if (display != EGL_NO_DISPLAY) eglTerminate(display)

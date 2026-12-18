@@ -9,9 +9,8 @@ import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import android.system.StructPollfd
+import com.youfeng.pabox.steam.install.InstallDialog
 import com.youfeng.pabox.steam.install.SteamAgreementButton
-import com.youfeng.pabox.steam.install.steamAgreementButton
-import com.youfeng.pabox.steam.install.steamInstallButton
 import java.io.DataInputStream
 import java.io.IOException
 import java.io.OutputStream
@@ -225,42 +224,30 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : X1
         return true
     }
 
-    @Throws(IOException::class)
-    internal fun acceptSteamAgreement(title: String, scale: Float): Boolean =
-        acceptSteamDialog(title, scale, ::steamAgreementButton)
-
-    @Throws(IOException::class)
-    internal fun acceptSteamInstall(title: String, scale: Float): Boolean =
-        acceptSteamDialog(title, scale, ::steamInstallButton)
-
-    private fun acceptSteamDialog(
-        title: String, scale: Float,
-        findButton: (Int, Int, Float, (Int, Int) -> Int) -> SteamAgreementButton?
-    ): Boolean {
+    // Never search behind another visible window, including a Steam popup.
+    internal fun foregroundInstallDialog(titles: Set<String>): InstallDialog? {
         val ids = rootWindows()
         for (index in (ids.limit() / Int.SIZE_BYTES - 1) downTo 0) {
             val window = ids.getInt(index * Int.SIZE_BYTES)
-            if (readWindowString(window, WM_CLASS) != STEAM_WINDOW_CLASS || !isViewable(window)) continue
-            val name = readWindowString(window, WM_NAME, Charsets.UTF_8)
-            if (name.isEmpty()) continue
-            if (name != title) continue
-            val bounds = windowBounds(window) ?: return false
-            if (bounds.x < 0 || bounds.y < 0 || bounds.x + bounds.width > width ||
-                bounds.y + bounds.height > height
-            ) return false
-
-            raiseAndFocus(window)
-            // Use the actual foreground pixels so a changed layout falls back to Steam's own buttons.
-            val frame = captureFrame() ?: return false
-            val pixels = wrap(frame)
-            val target = findButton(bounds.width, bounds.height, scale) { x, y ->
-                pixels.getInt(((bounds.y + y) * width + bounds.x + x) * 4)
-            } ?: return false
-            pointer(4, 1, bounds.x + target.x, bounds.y + target.y)
-            button(1, false)
-            return true
+            if (!isViewable(window)) continue
+            val bounds = windowBounds(window) ?: return null
+            if (bounds.width <= 1 || bounds.height <= 1 || bounds.x >= width || bounds.y >= height ||
+                bounds.x + bounds.width <= 0 || bounds.y + bounds.height <= 0) continue
+            if (readWindowString(window, WM_CLASS) != STEAM_WINDOW_CLASS) return null
+            val title = readWindowString(window, WM_NAME, Charsets.UTF_8)
+            if (title.isBlank() || title !in titles || bounds.x < 0 || bounds.y < 0 ||
+                bounds.x + bounds.width > width || bounds.y + bounds.height > height) return null
+            return InstallDialog(window, title, bounds.x, bounds.y, bounds.width, bounds.height)
         }
-        return false
+        return null
+    }
+
+    internal fun clickInstallButton(dialog: InstallDialog, point: SteamAgreementButton, allowed: () -> Boolean): Boolean {
+        if (xtest == 0) enableInput()
+        if (foregroundInstallDialog(setOf(dialog.title)) != dialog || !allowed()) return false
+        pointer(4, 1, dialog.x + point.x, dialog.y + point.y)
+        button(1, false)
+        return true
     }
 
     // Walk mapped children from top to bottom. The X server clips XPutImage

@@ -3,6 +3,7 @@ package com.youfeng.pabox.steam
 import android.os.SystemClock
 import android.util.Log
 import com.youfeng.pabox.data.settings.FrameRateLimit
+import com.youfeng.pabox.steam.install.InstallFooter
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.file.Files
@@ -25,7 +26,7 @@ internal class DesktopFrames private constructor(
 
     fun invalidate() { refresh = true }
 
-    fun render(visible: Boolean, deadline: Long): Boolean {
+    fun render(visible: Boolean, deadline: Long, footer: InstallFooter? = null): Boolean {
         val surface = if (visible) target() else null
         if (surface == null || !surface.surface.isValid) {
             frames.pause()
@@ -36,16 +37,16 @@ internal class DesktopFrames private constructor(
             return false
         }
         val mapped = frames.acquire()
-        val force = refresh || renderer.needsFrame(surface)
-        val timeout = if (force || renderer.pending(web)) 0
+        val force = refresh || renderer.needsFrame(surface) || (mapped == null && footer != null)
+        val timeout = if (footer != null || force || renderer.pending(web)) 0
             else (deadline - SystemClock.uptimeMillis()).coerceAtLeast(0L).toInt()
         val dirty = mapped == null || frames.awaitDamage(timeout) || force
-        if (!dirty && !renderer.pending(web) && frames.damage?.layoutChanged != true) return false
+        if (footer == null && !dirty && !renderer.pending(web) && frames.damage?.layoutChanged != true) return false
         lastCapture = FrameRateLimit.DEFAULT.awaitNextFrame(lastCapture)
         if (target() !== surface) return false
         val pixels = if (!dirty) null else mapped ?: display.captureFrame(force || renderer.pending(web))
             ?.let { ByteBuffer.wrap(it) } ?: return false
-        renderer.present(surface, pixels, if (force) null else frames.damage, web, layout)
+        renderer.present(surface, pixels, if (force) null else frames.damage, web, layout, footer)
         frames.damage?.clear()
         refresh = false
         return true

@@ -92,6 +92,8 @@ class SteamDesktopSession private constructor(
     private var steamLaunch = false
     private var launchGrant = ""
     private var steamLanguage = "english"
+    internal var activeSteamScale = 1f
+        private set
     private val steamAgreementTitle by lazy { readSteamDialogTitle("EulaDialog_Header") }
     private val steamInstallTitle by lazy { readSteamDialogTitle("Installer_Install") }
     internal fun installDialogTitle(): String? = steamInstallTitle
@@ -166,7 +168,10 @@ class SteamDesktopSession private constructor(
         config: SteamDesktopConfig, worker: String, starting: Runnable,
         onUnexpectedExit: () -> Unit = {},
     ): Process {
-        val (width, height, gameUiScale, steamUiScale, deviceLocale) = config
+        val (width, height, gameUiScale, _, deviceLocale) = config
+        // Prelaunch and interactive login can hand the same running process to the installer.
+        val steamUiScale = if (usesSteam && !isGameInstalled()) config.installationScale() else config.steamUiScale
+        activeSteamScale = steamUiScale.toFloatOrNull() ?: 1f
         recordRuntime("desktop=${width}x$height scale=$steamUiScale mode=$mode steam=$usesSteam")
         val script = directory.resolve("start.sh")
         context.assets.open("steam-desktop.sh").use { Files.copy(it, script, REPLACE_EXISTING) }

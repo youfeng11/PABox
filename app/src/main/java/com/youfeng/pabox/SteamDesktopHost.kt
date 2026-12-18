@@ -73,6 +73,8 @@ import com.youfeng.pabox.steam.SteamSessionRepository
 import com.youfeng.pabox.steam.SteamX11Display
 import com.youfeng.pabox.steam.X11GpuPresenter
 import com.youfeng.pabox.steam.account.SteamAccountState
+import com.youfeng.pabox.steam.install.InstallConfirmation
+import com.youfeng.pabox.steam.install.InstallFooter
 import com.youfeng.pabox.steam.install.SteamCloudSync
 import com.youfeng.pabox.steam.runtime.SteamRuntimeProvisioner
 import com.youfeng.pabox.ui.controls.ControlsEditorViewModel
@@ -147,6 +149,7 @@ internal class SteamDesktopHost(
     @Volatile private var observedPhase = ""
     private val refreshDesktopControls = AtomicBoolean(false)
     private val installConsent = AtomicBoolean(false)
+    @Volatile private var manualInstall = false
     private var returningToLauncher = false
     private var returnWhenResumed = false
     private var runtimeFailed = false
@@ -681,10 +684,10 @@ internal class SteamDesktopHost(
         val (screenWidth, screenHeight) = config
         val display = frames.display
         desktop.sourceSize = Size(display.width, display.height)
-        val steamUiScale = config.steamUiScale.toFloatOrNull() ?: 1f
+        var confirmation: InstallConfirmation? = null
         val windows = DesktopWindows(
             session.usesSteam,
-            foregroundSteam = { display.foregroundSteam(it, session.installDialogTitles) },
+            foregroundSteam = { display.foregroundSteam(it, if (it) session.installDialogTitles else emptySet()) },
             foregroundGame = display::foregroundGame,
             hideSteam = display::hideSteamDesktop,
             hideCursor = display::setCursorHidden,
@@ -693,11 +696,11 @@ internal class SteamDesktopHost(
         var previous: DesktopWindows.Presentation? = null
         var lastPhase = ""
         var lastCharacterMode = 0
-        var nextAgreementCheck = 0L
         var nextWindowCheck = 0L
 
         while (!closed && process.isAlive) {
             val now = SystemClock.uptimeMillis()
+            var footer: InstallFooter? = null
             if (now >= nextWindowCheck) {
                 val phase = session.phase()
                 observedPhase = phase
@@ -731,6 +734,8 @@ internal class SteamDesktopHost(
                             DownloadKeepAliveService.stop(activity, downloadServiceSession)
                         }
                         install.begin(installed)
+                        manualInstall = false
+                        confirmation = if (!installed && installConsent.get()) InstallConfirmation(session::recordStartup) else null
                         if (!closed && gameRequested && !clientOpen) session.openGame()
                     }
                     is DesktopCommand.Open -> session.openClient(command.destination, command.workshopUrl)
@@ -759,20 +764,27 @@ internal class SteamDesktopHost(
                 val presentation = windows.present(
                     now, phase, route, admissionPhase, install.waiting, resumed, gpuFrameVisible,
                 )
-                if (presentation.visible && !workshop && phase == "install-confirm" &&
-                    installConsent.get() && now >= nextAgreementCheck) {
-                    nextAgreementCheck = now + 750
-                    val agreement = session.pendingAgreementTitle()
-                    val installer = session.installDialogTitle()
-                    submit { display ->
-                        if (resumed && !closed && observedPhase == "install-confirm" && installConsent.get()) {
-                            if (agreement != null && display.acceptSteamAgreement(agreement, steamUiScale)) {
-                                Log.i(TAG, "Confirmed Prison Architect agreement from the install request")
-                            } else if (installer != null && display.acceptSteamInstall(installer, steamUiScale)) {
-                                Log.i(TAG, "Confirmed Prison Architect installation from the install request")
+                val assistant = confirmation
+                if (assistant != null && phase == "install-confirm") {
+                    when {
+                        manualInstall -> assistant.stop("manual-input")
+                        !installConsent.get() -> assistant.stop("no-consent")
+                        !presentation.visible || workshop || !resumed -> assistant.missed("not-visible")
+                        assistant.due(now) -> {
+                            val dialog = display.foregroundInstallDialog(session.installDialogTitles)
+                            when {
+                                dialog == null -> assistant.missed("no-foreground-dialog")
+                                dialog.title == session.installDialogTitle() ->
+                                    footer = InstallFooter(dialog, session.activeSteamScale, agreement = false)
+                                dialog.title == session.pendingAgreementTitle() ->
+                                    footer = InstallFooter(dialog, session.activeSteamScale, agreement = true)
+                                else -> assistant.missed("unverified-agreement")
                             }
                         }
                     }
+                } else if (lastPhase == "install-confirm") {
+                    assistant?.stop(if (phase == "install") "manifest-created" else "dialog-ended")
+                    confirmation = null
                 }
                 if (phase != lastPhase || presentation != previous) {
                     session.recordStartup("phase=$phase visible=${presentation.visible} game=${presentation.game} gpu=$gpuFrameVisible")
@@ -813,7 +825,17 @@ internal class SteamDesktopHost(
             }
 
             val clientVisible = resumed && previous?.let { it.visible && !it.game } == true
-            if (frames.render(clientVisible, nextWindowCheck) && !gpuFrameVisible) recordGameFrame()
+            val sampledTarget = clientTarget
+            if (frames.render(clientVisible, nextWindowCheck, footer) && !gpuFrameVisible) recordGameFrame()
+            if (footer != null) {
+                confirmation?.confirm(now, footer) { point ->
+                    display.clickInstallButton(footer.dialog, point) {
+                        !closed && resumed && !manualInstall && installConsent.get() && !clientOpen &&
+                            sampledTarget === clientTarget && session.phase() == "install-confirm" &&
+                            (!footer.agreement || session.pendingAgreementTitle() == footer.dialog.title)
+                    }
+                }
+            }
         }
     }
 
@@ -1246,7 +1268,10 @@ internal class SteamDesktopHost(
         override fun onTouchEvent(event: MotionEvent): Boolean {
             if (!model.isDesktop) return false
             val action = event.actionMasked
-            if (action == MotionEvent.ACTION_DOWN) requestFocus()
+            if (action == MotionEvent.ACTION_DOWN) {
+                if (observedPhase == "install-confirm") manualInstall = true
+                requestFocus()
+            }
             if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
                 updateMouse(event)
                 return true
