@@ -81,7 +81,7 @@ object SteamRuntimeProvisioner {
     @Throws(IOException::class)
     internal fun prepareClientGraphics(context: Context): String {
         // Keep the GNU client out of the Android server's and the game's library paths.
-        val directory = context.filesDir.toPath().resolve("steam-mobilegl-5bfe17d-v1")
+        val directory = location(context).resolve("steam-mobilegl-5bfe17d-v1")
         Files.createDirectories(directory)
         // Older releases linked libGL.so.1 directly to MobileGL. Replace the link
         // atomically, without following it or recopying the unchanged frontend.
@@ -248,6 +248,7 @@ object SteamRuntimeProvisioner {
                 if (!hasClient(target)) throw IOException("Incomplete Steam client")
             }
             shareInstalledLibraries(target, allPackages, manifestKey, cancelled)
+            HuskRuntime.prepare(context, target, cancelled)
             return target
         } catch (error: JSONException) {
             throw IOException("Cannot prepare Steam runtime", error)
@@ -692,9 +693,10 @@ object SteamRuntimeProvisioner {
                     if (copies.size > 1) shareLibraryCopies(root, copies)
                 }
             }
+            HuskRuntime.removeLegacyShims(root)
             writeRuntimeMarker(marker, key)
         } catch (failure: IOException) {
-            Log.w(TAG, "Could not consolidate duplicated runtime libraries", failure)
+            Log.w(TAG, "Could not finish runtime library cleanup", failure)
         } catch (failure: UnsupportedOperationException) {
             Log.w(TAG, "Runtime filesystem does not support library sharing", failure)
         }

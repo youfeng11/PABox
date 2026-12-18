@@ -1,0 +1,30 @@
+{
+  "rust": "1.99.1",
+  "ndk": "29.0.13113456",
+  "source": {
+    "file": "husk-0.0.41-source-3b5d57f.tar.gz",
+    "url": "https://github.com/xishanp/Husk/releases/download/v0.0.41/husk-0.0.41-source-3b5d57f.tar.gz",
+    "size": 142719053,
+    "sha256": "e3aef23e825e8efa13d2722d35c612c7181fea787685ea053c900a78d3d7c87a"
+  },
+  "sysroot": [
+    {
+      "file": "libc6_2.41-12+deb13u6_arm64.deb",
+      "url": "https://deb.debian.org/debian/pool/main/g/glibc/libc6_2.41-12+deb13u6_arm64.deb",
+      "size": 2480848,
+      "sha256": "ebcfd639bfc151e63d4826ea573aebc2a1cda2e0558b544fe712ea0fbd58ac30"
+    },
+    {
+      "file": "libc6-dev_2.41-12+deb13u6_arm64.deb",
+      "url": "https://deb.debian.org/debian/pool/main/g/glibc/libc6-dev_2.41-12+deb13u6_arm64.deb",
+      "size": 1627404,
+      "sha256": "8d673c98e7eace49037a0133dbb17dd0387ce7d23bee6d9b717df0c4f0e04a77"
+    },
+    {
+      "file": "linux-libc-dev_6.12.121-1_all.deb",
+      "url": "https://deb.debian.org/debian-security/pool/updates/main/l/linux/linux-libc-dev_6.12.121-1_all.deb",
+      "size": 3172564,
+      "sha256": "7fbca56fa4db7ae4c5595b443eb3ff4dec98ab1294a79140d19e6dc9fb8c8904"
+    }
+  ]
+}

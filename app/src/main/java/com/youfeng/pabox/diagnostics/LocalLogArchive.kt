@@ -112,7 +112,7 @@ internal object LocalLogArchive {
             preview.flush()
             zip.closeEntry()
             listOf(LauncherLog.FILE, LauncherLog.PREV, LauncherLog.PREV2, "crash_uncaught.log").forEach { name -> zip.addLog(files.resolve(name), "launcher/$name") }
-            SessionLogs.liveSessions(cache).forEachIndexed { i, dir -> zip.addSession(dir, "live/" + (i + 1) + "/") }
+            SessionLogs.liveSessions(cache, files).forEachIndexed { i, dir -> zip.addSession(dir, "live/" + (i + 1) + "/") }
             SessionLogs.history(reports).take(3).forEach { zip.addHistory(it) }
             val profile = files.canonicalFile.resolve("steam-runtime/profile")
             val logs = profile.resolve("Steam/logs")

@@ -1,0 +1,67 @@
+--- a/crates/path-shim/src/boot.rs
++++ b/crates/path-shim/src/boot.rs
+@@ -927,6 +927,7 @@
+     // 3. the seccomp trap catcher. This device's policy answers some optional
+     //    syscalls with SIGSYS, and a handler can only be installed by us: the
+     //    embedded object has no .init_array of its own that the loader would run.
++    crate::pabox::bind(main_map);
+     crate::install_sigsys();
+ 
+     // 3b. Fake identity is process state read by getuid()/getgid(). Seed it
+--- a/crates/path-shim/src/lib.rs
++++ b/crates/path-shim/src/lib.rs
+@@ -7,8 +7,9 @@
+ #![no_std]
+ 
+ mod boot;
++mod pabox;
+ mod ipc_sem;
+ use ipc_sem::*;
+ mod execpolicy;
+ mod gpuenv;
+ mod plan;
+@@ -2218,7 +2219,7 @@
+ }
+ 
+ unsafe fn pseudo_path(p: &[u8]) -> bool {
+-    for root in [b"/dev".as_ref(), b"/proc".as_ref(), b"/sys".as_ref()] {
++    for root in [b"/dev".as_ref(), b"/proc".as_ref(), b"/sys".as_ref(), b"/system/fonts".as_ref(), b"/product/fonts".as_ref()] {
+         if p == root || (p.len() > root.len() && &p[..root.len()] == root && p[root.len()] == b'/')
+         {
+             return true;
+@@ -9488,6 +9489,11 @@
+     a5: usize,
+     a6: usize,
+ ) -> CLong {
++    if nr == 100 && a1 == 0 {
++        if let Some(rc) = pabox::thread_locks(a2, a3) {
++            return if rc == 0 { 0 } else { set_errno(rc) as CLong };
++        }
++    }
+     // Bun routes some 64-bit file calls through libc's variadic `syscall()`.
+     // Keep the raw number and path visible while validating that the interpose
+     // actually catches Claude instead of letting the call reach Android's /tmp.
+@@ -11966,6 +11972,10 @@
+     if path.is_null() {
+         return set_errno(14);
+     }
++    let host = pabox::android_host(path, argv);
++    if !host.is_null() {
++        return ret_or_errno(syscall4(SYS_EXECVE, host as usize, argv as usize, envp as usize, 0));
++    }
+     // 自我 re-exec：`execve("/proc/self/exe", …)` 必须落到本进程真正在跑的
+     // guest 程序上，而不是加载器自己（见 self_exe_exec_path）。
+     let mut self_exe = [0u8; PATH_MAX];
+@@ -14631,7 +14641,11 @@
+         }
+     };
+     // posix_spawn reports "no such program" synchronously, unlike execve.
+-    if rfd >= 0 && access(gp.as_ptr() as *const CChar, 1) != 0 {
++    let host = pabox::android_host(path, argv);
++    if !host.is_null() {
++        let r = syscall4(SYS_FACCESSAT, AT_FDCWD as usize, host as usize, 1, 0);
++        if r < 0 { return -r as CInt; }
++    } else if rfd >= 0 && access(gp.as_ptr() as *const CChar, 1) != 0 {
+         return *__errno_location();
+     }
+     let mut pz = [0u8; PATH_MAX];

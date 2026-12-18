@@ -1,0 +1,1392 @@
+--- a/crates/path-shim/src/lib.rs
++++ b/crates/path-shim/src/lib.rs
+@@ -7,6 +7,8 @@
+ #![no_std]
+ 
+ mod boot;
++mod ipc_sem;
++use ipc_sem::*;
+ mod execpolicy;
+ mod gpuenv;
+ mod plan;
+@@ -17131,21 +17133,9 @@
+ // between guest processes and the kernel does the coherence; only the
+ // bookkeeping is ours.
+ 
+-const IPC_ROOT: &[u8] = b"/run/husk/ipc\0";
+-const IPC_SHM: &[u8] = b"/run/husk/ipc/shm\0";
+-const IPC_LOCK: &[u8] = b"/run/husk/ipc/lock\0";
+-const IPC_NEXTID: &[u8] = b"/run/husk/ipc/nextid\0";
+-const IPC_KEYS: &[u8] = b"/run/husk/ipc/keys\0";
+-
+-const SYS_FLOCK_NR: usize = 32;
+ const SYS_MUNMAP_NR: usize = 215;
+ 
+-const IPC_CREAT: CInt = 0o1000;
+-const IPC_EXCL: CInt = 0o2000;
+ const SHM_RDONLY: CInt = 0o10000;
+-const IPC_RMID: CInt = 0;
+-const IPC_SET: CInt = 1;
+-const IPC_STAT: CInt = 2;
+ const IPC_INFO: CInt = 3;
+ const SHM_LOCK: CInt = 11;
+ const SHM_UNLOCK: CInt = 12;
+@@ -17192,145 +17182,6 @@
+ 
+ unsafe fn ipc_unlock() {
+     IPC_LOCKW.store(0, Ordering::Release);
+-}
+-
+-unsafe fn ipc_put_dec(out: &mut [u8], at: &mut usize, v: i64) {
+-    let mut d = [0u8; 20];
+-    let mut n = 0usize;
+-    let neg = v < 0;
+-    let mut u = if neg { (-(v as i128)) as u64 } else { v as u64 };
+-    if u == 0 {
+-        d[0] = b'0';
+-        n = 1;
+-    }
+-    while u != 0 {
+-        d[n] = b'0' + (u % 10) as u8;
+-        u /= 10;
+-        n += 1;
+-    }
+-    if neg {
+-        out[*at] = b'-';
+-        *at += 1;
+-    }
+-    while n > 0 {
+-        n -= 1;
+-        out[*at] = d[n];
+-        *at += 1;
+-    }
+-}
+-
+-/// Parses whitespace separated integers; returns how many it filled.
+-unsafe fn ipc_parse_ints(buf: &[u8], out: &mut [i64]) -> usize {
+-    let mut n = 0usize;
+-    let mut i = 0usize;
+-    while i < buf.len() && n < out.len() {
+-        while i < buf.len() && (buf[i] == b' ' || buf[i] == b'\n' || buf[i] == b'\t') {
+-            i += 1;
+-        }
+-        if i >= buf.len() {
+-            break;
+-        }
+-        let mut neg = false;
+-        if buf[i] == b'-' {
+-            neg = true;
+-            i += 1;
+-        }
+-        let mut v = 0i64;
+-        let mut any = false;
+-        while i < buf.len() && buf[i].is_ascii_digit() {
+-            v = v * 10 + (buf[i] - b'0') as i64;
+-            i += 1;
+-            any = true;
+-        }
+-        if !any {
+-            break;
+-        }
+-        out[n] = if neg { -v } else { v };
+-        n += 1;
+-    }
+-    n
+-}
+-
+-unsafe fn ipc_mkdirs() {
+-    mkdirat(AT_FDCWD, IPC_ROOT.as_ptr() as *const CChar, 0o700);
+-    mkdirat(AT_FDCWD, IPC_SHM.as_ptr() as *const CChar, 0o700);
+-}
+-
+-/// Takes the metadata lock. Returns the descriptor, or -1 with errno set.
+-unsafe fn ipc_lockf() -> CInt {
+-    let fd = openat(
+-        AT_FDCWD,
+-        IPC_LOCK.as_ptr() as *const CChar,
+-        0o2 | 0o100,
+-        0o600,
+-    );
+-    if fd < 0 {
+-        return -1;
+-    }
+-    let r = syscall4(SYS_FLOCK_NR, fd as usize, 2 /* LOCK_EX */, 0, 0);
+-    if r < 0 {
+-        rc::close(fd);
+-        return ret_or_errno(r);
+-    }
+-    fd
+-}
+-
+-unsafe fn ipc_unlockf(fd: CInt) {
+-    syscall4(SYS_FLOCK_NR, fd as usize, 8 /* LOCK_UN */, 0, 0);
+-    rc::close(fd);
+-}
+-
+-/// Copies `pref` + decimal `v` + `suf` (NUL terminated) into `out`.
+-unsafe fn ipc_name(pref: &[u8], v: i64, suf: &[u8], out: &mut [u8; 96]) -> usize {
+-    let mut at = 0usize;
+-    out[..pref.len()].copy_from_slice(pref);
+-    at += pref.len();
+-    ipc_put_dec(out, &mut at, v);
+-    out[at..at + suf.len()].copy_from_slice(suf);
+-    at += suf.len();
+-    out[at] = 0;
+-    at
+-}
+-
+-unsafe fn ipc_read_file(path: &[u8], buf: &mut [u8]) -> isize {
+-    let fd = openat(AT_FDCWD, path.as_ptr() as *const CChar, 0, 0);
+-    if fd < 0 {
+-        return -1;
+-    }
+-    let r = syscall4(
+-        SYS_READ,
+-        fd as usize,
+-        buf.as_mut_ptr() as usize,
+-        buf.len(),
+-        0,
+-    ) as isize;
+-    rc::close(fd);
+-    r
+-}
+-
+-unsafe fn ipc_write_file(path: &[u8], data: &[u8]) -> CInt {
+-    let fd = openat(
+-        AT_FDCWD,
+-        path.as_ptr() as *const CChar,
+-        0o1 | 0o100 | 0o1000, // WRONLY|CREAT|TRUNC
+-        0o600,
+-    );
+-    if fd < 0 {
+-        return -1;
+-    }
+-    let mut left = data.len();
+-    let mut p = data.as_ptr();
+-    while left > 0 {
+-        let w = syscall4(SYS_WRITE, fd as usize, p as usize, left, 0) as isize;
+-        if w <= 0 {
+-            rc::close(fd);
+-            return set_errno(5);
+-        }
+-        left -= w as usize;
+-        p = p.add(w as usize);
+-    }
+-    rc::close(fd);
+-    0
+ }
+ 
+ unsafe fn shm_meta_path(id: i32, out: &mut [u8; 96]) -> usize {
+@@ -17455,94 +17306,6 @@
+         at += 1;
+     }
+     ipc_write_file(&p[..n], &out[..at]);
+-}
+-
+-unsafe fn keys_find(key: i32) -> i32 {
+-    let mut buf = [0u8; 4096];
+-    let r = ipc_read_file(IPC_KEYS, &mut buf);
+-    if r <= 0 {
+-        return -1;
+-    }
+-    let mut v = [0i64; 512];
+-    let got = ipc_parse_ints(&buf[..r as usize], &mut v);
+-    let mut i = 0usize;
+-    while i + 1 < got {
+-        if v[i] as i32 == key {
+-            return v[i + 1] as i32;
+-        }
+-        i += 2;
+-    }
+-    -1
+-}
+-
+-unsafe fn keys_add(key: i32, id: i32) {
+-    let fd = openat(
+-        AT_FDCWD,
+-        IPC_KEYS.as_ptr() as *const CChar,
+-        0o2 | 0o100 | 0o2000,
+-        0o600,
+-    );
+-    if fd < 0 {
+-        return;
+-    }
+-    let mut b = [0u8; 48];
+-    let mut at = 0usize;
+-    ipc_put_dec(&mut b, &mut at, key as i64);
+-    b[at] = b' ';
+-    at += 1;
+-    ipc_put_dec(&mut b, &mut at, id as i64);
+-    b[at] = b'\n';
+-    at += 1;
+-    syscall4(SYS_WRITE, fd as usize, b.as_ptr() as usize, at, 0);
+-    rc::close(fd);
+-}
+-
+-/// Drops key lines that point at `id`. A dead segment must not leave a key
+-/// behind: the next `shmget(key, O_CREAT)` would find the stale id, fail to read
+-/// its meta, and answer ENOENT instead of creating a fresh segment.
+-unsafe fn keys_remove_id(id: i32) {
+-    let mut buf = [0u8; 4096];
+-    let r = ipc_read_file(IPC_KEYS, &mut buf);
+-    if r <= 0 {
+-        return;
+-    }
+-    let mut v = [0i64; 512];
+-    let got = ipc_parse_ints(&buf[..r as usize], &mut v);
+-    let mut out = [0u8; 4096];
+-    let mut at = 0usize;
+-    let mut i = 0usize;
+-    while i + 1 < got {
+-        if v[i + 1] as i32 != id {
+-            ipc_put_dec(&mut out, &mut at, v[i]);
+-            out[at] = b' ';
+-            at += 1;
+-            ipc_put_dec(&mut out, &mut at, v[i + 1]);
+-            out[at] = b'\n';
+-            at += 1;
+-        }
+-        i += 2;
+-    }
+-    ipc_write_file(IPC_KEYS, &out[..at]);
+-}
+-
+-/// New id from the counter file. The caller holds the lock.
+-unsafe fn ipc_nextid() -> i32 {
+-    let mut buf = [0u8; 64];
+-    let r = ipc_read_file(IPC_NEXTID, &mut buf);
+-    let mut v = [0i64; 1];
+-    let cur = if r > 0 && ipc_parse_ints(&buf[..r as usize], &mut v) == 1 {
+-        v[0]
+-    } else {
+-        0
+-    };
+-    let next = cur + 1;
+-    let mut b = [0u8; 24];
+-    let mut at = 0usize;
+-    ipc_put_dec(&mut b, &mut at, next);
+-    b[at] = b'\n';
+-    at += 1;
+-    ipc_write_file(IPC_NEXTID, &b[..at]);
+-    next as i32
+ }
+ 
+ unsafe fn shm_destroy(id: i32) {
+@@ -17805,439 +17568,6 @@
+ //
+ //   /run/husk/ipc/sem/<id>     nsems int32 values
+ //   /run/husk/ipc/sem/<id>.m   key nsems mode rmid
+-
+-const IPC_SEM: &[u8] = b"/run/husk/ipc/sem\0";
+-const SYS_PREAD: usize = 67;
+-const SYS_PWRITE: usize = 68;
+-const SEM_MAX: usize = 128;
+-const SEM_UNDO: CInt = 0o1000;
+-const IPC_NOWAIT: CInt = 0o4000;
+-const SETVAL: CInt = 16;
+-const GETVAL: CInt = 12;
+-const GETPID: CInt = 11;
+-const GETNCNT: CInt = 14;
+-const GETZCNT: CInt = 15;
+-const GETALL: CInt = 13;
+-const SETALL: CInt = 17;
+-
+-unsafe fn sem_mkdirs() {
+-    ipc_mkdirs();
+-    mkdirat(AT_FDCWD, IPC_SEM.as_ptr() as *const CChar, 0o700);
+-}
+-
+-unsafe fn sem_meta_path(id: i32, out: &mut [u8; 96]) -> usize {
+-    ipc_name(b"/run/husk/ipc/sem/", id as i64, b".m\0", out);
+-    out.iter().position(|c| *c == 0).unwrap_or(0)
+-}
+-
+-unsafe fn sem_val_path(id: i32, out: &mut [u8; 96]) -> usize {
+-    ipc_name(b"/run/husk/ipc/sem/", id as i64, b"\0", out);
+-    out.iter().position(|c| *c == 0).unwrap_or(0)
+-}
+-
+-/// key nsems mode rmid
+-unsafe fn sem_read_meta(id: i32, out: &mut [i64; 4]) -> bool {
+-    let mut p = [0u8; 96];
+-    let n = sem_meta_path(id, &mut p);
+-    let mut buf = [0u8; 128];
+-    let r = ipc_read_file(&p[..n], &mut buf);
+-    if r <= 0 {
+-        return false;
+-    }
+-    ipc_parse_ints(&buf[..r as usize], out) == 4
+-}
+-
+-unsafe fn sem_write_meta(id: i32, m: &[i64; 4]) -> CInt {
+-    let mut p = [0u8; 96];
+-    let n = sem_meta_path(id, &mut p);
+-    let mut b = [0u8; 96];
+-    let mut at = 0usize;
+-    for v in m.iter() {
+-        ipc_put_dec(&mut b, &mut at, *v);
+-        b[at] = b' ';
+-        at += 1;
+-    }
+-    b[at] = b'\n';
+-    at += 1;
+-    ipc_write_file(&p[..n], &b[..at])
+-}
+-
+-unsafe fn sem_get(id: i32, idx: usize) -> i32 {
+-    let mut p = [0u8; 96];
+-    let n = sem_val_path(id, &mut p);
+-    let fd = openat(AT_FDCWD, p.as_ptr() as *const CChar, 0o2, 0);
+-    if fd < 0 {
+-        return -1;
+-    }
+-    let mut v = 0i32;
+-    let r = syscall4(
+-        SYS_PREAD,
+-        fd as usize,
+-        &mut v as *mut i32 as usize,
+-        4,
+-        idx * 4,
+-    );
+-    rc::close(fd);
+-    if r != 4 {
+-        return -1;
+-    }
+-    v
+-}
+-
+-
+-unsafe fn sem_stamp(fd: CInt, nsems: usize, idx: usize) -> bool {
+-    let pid = syscall4(SYS_GETPID, 0, 0, 0, 0) as i32;
+-    syscall4(SYS_PWRITE, fd as usize, &pid as *const i32 as usize, 4, (nsems + idx) * 4) == 4
+-}
+-
+-unsafe fn sem_set(id: i32, nsems: usize, idx: usize, v: i32) -> bool {
+-    let fd = sem_lock(id);
+-    if fd < 0 { return false; }
+-    let r = syscall4(
+-        SYS_PWRITE,
+-        fd as usize,
+-        &v as *const i32 as usize,
+-        4,
+-        idx * 4,
+-    );
+-    let ok = r == 4 && sem_stamp(fd, nsems, idx);
+-    sem_unlock(fd);
+-    ok
+-}
+-
+-/// Locks the value file for a whole semop, so "check every op, then apply every
+-/// op" is atomic against other processes and other threads.
+-unsafe fn sem_lock(id: i32) -> CInt {
+-    let mut p = [0u8; 96];
+-    let n = sem_val_path(id, &mut p);
+-    let fd = openat(AT_FDCWD, p.as_ptr() as *const CChar, 0o2, 0);
+-    if fd < 0 {
+-        return -1;
+-    }
+-    let r = syscall4(SYS_FLOCK_NR, fd as usize, 2, 0, 0);
+-    if r < 0 {
+-        rc::close(fd);
+-        return ret_or_errno(r);
+-    }
+-    fd
+-}
+-
+-unsafe fn sem_unlock(fd: CInt) {
+-    syscall4(SYS_FLOCK_NR, fd as usize, 8, 0, 0);
+-    rc::close(fd);
+-}
+-
+-#[no_mangle]
+-pub unsafe extern "C" fn semget(key: i32, nsems: CInt, semflg: CInt) -> CInt {
+-    let entry_errno = *__errno_location();
+-    sem_mkdirs();
+-    let lf = ipc_lockf();
+-    if lf < 0 {
+-        return -1;
+-    }
+-    let r = semget_locked(key, nsems, semflg);
+-    ipc_unlockf(lf);
+-    if r >= 0 {
+-        *__errno_location() = entry_errno;
+-    }
+-    r
+-}
+-
+-unsafe fn semget_locked(key: i32, nsems: CInt, semflg: CInt) -> CInt {
+-    let create = semflg & IPC_CREAT != 0;
+-    let excl = semflg & IPC_EXCL != 0;
+-    let private = key == 0;
+-    if !private {
+-        let id = keys_find(key);
+-        if id >= 0 {
+-            let mut m = [0i64; 4];
+-            if !sem_read_meta(id, &mut m) {
+-                keys_remove_id(id);
+-            } else {
+-                if create && excl {
+-                    return set_errno(17);
+-                }
+-                if nsems != 0 && nsems as i64 > m[1] {
+-                    return set_errno(22);
+-                }
+-                return id;
+-            }
+-        }
+-        if !create {
+-            return set_errno(2);
+-        }
+-    }
+-    if nsems <= 0 || nsems as usize > SEM_MAX {
+-        return set_errno(22);
+-    }
+-    let id = ipc_nextid();
+-    let mut p = [0u8; 96];
+-    let n = sem_val_path(id, &mut p);
+-    let fd = openat(AT_FDCWD, p.as_ptr() as *const CChar, 0o2 | 0o100, 0o600);
+-    if fd < 0 {
+-        return -1;
+-    }
+-    let zeros = [0i32; SEM_MAX];
+-    syscall4(
+-        SYS_PWRITE,
+-        fd as usize,
+-        zeros.as_ptr() as usize,
+-        nsems as usize * 4,
+-        0,
+-    );
+-    let _ = syscall4(46, fd as usize, nsems as usize * 8, 0, 0);
+-    rc::close(fd);
+-    let m = [key as i64, nsems as i64, (semflg as u32 & 0o777) as i64, 0];
+-    sem_write_meta(id, &m);
+-    if !private {
+-        keys_add(key, id);
+-    }
+-    id
+-}
+-
+-/// struct sembuf { unsigned short sem_num; short sem_op; short sem_flg; } — 6
+-/// bytes, packed, and that is what crosses this ABI.
+-#[repr(C, packed)]
+-#[derive(Clone, Copy)]
+-struct SembufRaw {
+-    num: u16,
+-    op: i16,
+-    flg: i16,
+-}
+-
+-#[no_mangle]
+-pub unsafe extern "C" fn semop(semid: CInt, sops: usize, nsops: usize) -> CInt {
+-    semop_impl(semid, sops, nsops, None)
+-}
+-
+-#[no_mangle]
+-pub unsafe extern "C" fn semtimedop(
+-    semid: CInt,
+-    sops: usize,
+-    nsops: usize,
+-    timeout: usize,
+-) -> CInt {
+-    semop_impl(semid, sops, nsops, Some(timeout))
+-}
+-
+-unsafe fn semop_impl(semid: CInt, sops: usize, nsops: usize, timeout: Option<usize>) -> CInt {
+-    if sops == 0 || nsops == 0 || nsops > SEM_MAX {
+-        return set_errno(22);
+-    }
+-    let mut m = [0i64; 4];
+-    if !sem_read_meta(semid, &mut m) || m[3] != 0 {
+-        return set_errno(22);
+-    }
+-    let nsems = m[1] as usize;
+-    let ops = core::slice::from_raw_parts(sops as *const SembufRaw, nsops);
+-    for o in ops.iter() {
+-        if o.num as usize >= nsems {
+-            return set_errno(22);
+-        }
+-    }
+-    // SEM_UNDO is not implemented; say so rather than silently changing the
+-    // meaning of a program's semaphores.
+-    for o in ops.iter() {
+-        if o.flg & SEM_UNDO as i16 != 0 {
+-            return set_errno(95); // EOPNOTSUPP
+-        }
+-    }
+-    let nowait = ops.iter().any(|o| o.flg & IPC_NOWAIT as i16 != 0);
+-    let mut deadline = [0i64; 2];
+-    let timed = if let Some(t) = timeout {
+-        if t != 0 {
+-            let ts = core::slice::from_raw_parts(t as *const i64, 2);
+-            deadline = [ts[0], ts[1]];
+-        }
+-        t != 0
+-    } else {
+-        false
+-    };
+-    let mut base = [0i64; 2];
+-    if timed {
+-        syscall4(113, 0, base.as_mut_ptr() as usize, 0, 0); // CLOCK_REALTIME
+-    }
+-    loop {
+-        let fd = sem_lock(semid);
+-        if fd < 0 {
+-            return -1;
+-        }
+-        // Read the whole set once.
+-        let mut vals = [0i32; SEM_MAX];
+-        let mut ok = true;
+-        for i in 0..nsems {
+-            let mut v = 0i32;
+-            let r = syscall4(
+-                SYS_PREAD,
+-                fd as usize,
+-                &mut v as *mut i32 as usize,
+-                4,
+-                i * 4,
+-            );
+-            if r != 4 {
+-                ok = false;
+-                break;
+-            }
+-            vals[i] = v;
+-        }
+-        if !ok {
+-            sem_unlock(fd);
+-            return set_errno(22);
+-        }
+-        let mut ready = true;
+-        for o in ops.iter() {
+-            let v = vals[o.num as usize];
+-            if o.op < 0 && v < -(o.op as i32) {
+-                ready = false;
+-                break;
+-            }
+-            if o.op == 0 && v != 0 {
+-                ready = false;
+-                break;
+-            }
+-        }
+-        if ready {
+-            for o in ops.iter() {
+-                vals[o.num as usize] += o.op as i32;
+-            }
+-            let mut wrote = true;
+-            for i in 0..nsems {
+-                let r = syscall4(
+-                    SYS_PWRITE,
+-                    fd as usize,
+-                    &vals[i] as *const i32 as usize,
+-                    4,
+-                    i * 4,
+-                );
+-                if r != 4 {
+-                    wrote = false;
+-                }
+-            }
+-            for op in ops {
+-                wrote &= sem_stamp(fd, nsems, op.num as usize);
+-            }
+-            sem_unlock(fd);
+-            return if wrote { 0 } else { set_errno(5) };
+-        }
+-        sem_unlock(fd);
+-        if nowait {
+-            return set_errno(11); // EAGAIN
+-        }
+-        if timed {
+-            let mut now = [0i64; 2];
+-            syscall4(113, 0, now.as_mut_ptr() as usize, 0, 0);
+-            let elapsed = (now[0] - base[0]) * 1_000_000_000 + (now[1] - base[1]);
+-            let limit = deadline[0] * 1_000_000_000 + deadline[1];
+-            if elapsed >= limit {
+-                return set_errno(110); // ETIMEDOUT
+-            }
+-        }
+-        let ts = [0i64, 2_000_000];
+-        syscall4(115, ts.as_ptr() as usize, 0, 0, 0);
+-    }
+-}
+-
+-#[no_mangle]
+-pub unsafe extern "C" fn semctl(semid: CInt, semnum: CInt, cmd: CInt, arg: usize) -> CInt {
+-    let lf = ipc_lockf();
+-    if lf < 0 {
+-        return -1;
+-    }
+-    let r = semctl_locked(semid, semnum, cmd, arg);
+-    ipc_unlockf(lf);
+-    r
+-}
+-
+-unsafe fn semctl_locked(semid: CInt, semnum: CInt, cmd: CInt, arg: usize) -> CInt {
+-    let mut m = [0i64; 4];
+-    if !sem_read_meta(semid, &mut m) {
+-        return set_errno(22);
+-    }
+-    let nsems = m[1] as usize;
+-    match cmd {
+-        IPC_RMID => {
+-            m[3] = 1;
+-            sem_write_meta(semid, &m);
+-            keys_remove_id(semid);
+-            let mut p = [0u8; 96];
+-            let n = sem_val_path(semid, &mut p);
+-            unlinkat(AT_FDCWD, p.as_ptr() as *const CChar, 0);
+-            let n = sem_meta_path(semid, &mut p);
+-            unlinkat(AT_FDCWD, p.as_ptr() as *const CChar, 0);
+-            0
+-        }
+-        GETVAL => {
+-            if semnum < 0 || semnum as usize >= nsems {
+-                return set_errno(22);
+-            }
+-            sem_get(semid, semnum as usize)
+-        }
+-        SETVAL => {
+-            if semnum < 0 || semnum as usize >= nsems {
+-                return set_errno(22);
+-            }
+-            if sem_set(semid, nsems, semnum as usize, arg as i32) {
+-                0
+-            } else {
+-                set_errno(22)
+-            }
+-        }
+-        GETPID => {
+-            if semnum < 0 || semnum as usize >= nsems { return set_errno(22); }
+-            let fd = sem_lock(semid);
+-            if fd < 0 { return -1; }
+-            let mut pid = 0i32;
+-            let n = syscall4(SYS_PREAD, fd as usize, &mut pid as *mut i32 as usize,
+-                             4, (nsems + semnum as usize) * 4);
+-            sem_unlock(fd);
+-            // Old value files do not yet have a PID table.
+-            match n { 0 => 0, 4 => pid, _ => set_errno(5) }
+-        }
+-        GETNCNT | GETZCNT => 0,
+-        GETALL => {
+-            if arg == 0 {
+-                return set_errno(14);
+-            }
+-            let out = core::slice::from_raw_parts_mut(arg as *mut u16, nsems);
+-            for i in 0..nsems {
+-                let v = sem_get(semid, i);
+-                if v < 0 {
+-                    return set_errno(22);
+-                }
+-                out[i] = v as u16;
+-            }
+-            0
+-        }
+-        SETALL => {
+-            if arg == 0 {
+-                return set_errno(14);
+-            }
+-            let inp = core::slice::from_raw_parts(arg as *const u16, nsems);
+-            for i in 0..nsems {
+-                if !sem_set(semid, nsems, i, inp[i] as i32) { return set_errno(5); }
+-            }
+-            0
+-        }
+-        IPC_STAT => {
+-            // glibc 2.39 arm64 struct semid_ds, verified field by field on the
+-            // device: ipc_perm 0..48, sem_otime 48, sem_ctime 56, sem_nsems 64.
+-            // Only those 72 bytes are touched; whatever reserved tail the
+-            // caller's struct has is left alone (writing past what we know
+-            // corrupts callers that allocate the smaller layout).
+-            if arg == 0 {
+-                return set_errno(14);
+-            }
+-            let b = arg as *mut u8;
+-            core::ptr::write_bytes(b, 0, 72);
+-            core::ptr::write_unaligned(b as *mut i32, m[0] as i32);
+-            core::ptr::write_unaligned((b.add(20)) as *mut u32, m[2] as u32);
+-            core::ptr::write_unaligned((b.add(64)) as *mut u64, nsems as u64);
+-            0
+-        }
+-        IPC_SET => 0,
+-        _ => set_errno(22),
+-    }
+-}
+ 
+ // -------------------------------------------------- SysV IPC: messages ---
+ //
+--- /dev/null
++++ b/crates/path-shim/src/ipc_sem.rs
+@@ -0,0 +1,675 @@
++// Extracted from Husk 0.0.41 path-shim. Apache-2.0, copyright xishanp.
++// Shared by the desktop loader and the standalone GNU game adapter.
++use super::*;
++
++pub(super) const IPC_ROOT: &[u8] = b"/run/husk/ipc\0";
++pub(super) const IPC_SHM: &[u8] = b"/run/husk/ipc/shm\0";
++pub(super) const IPC_LOCK: &[u8] = b"/run/husk/ipc/lock\0";
++pub(super) const IPC_NEXTID: &[u8] = b"/run/husk/ipc/nextid\0";
++pub(super) const IPC_KEYS: &[u8] = b"/run/husk/ipc/keys\0";
++
++pub(super) const SYS_FLOCK_NR: usize = 32;
++pub(super) const IPC_CREAT: CInt = 0o1000;
++pub(super) const IPC_EXCL: CInt = 0o2000;
++pub(super) const IPC_RMID: CInt = 0;
++pub(super) const IPC_SET: CInt = 1;
++pub(super) const IPC_STAT: CInt = 2;
++pub(super) unsafe fn ipc_put_dec(out: &mut [u8], at: &mut usize, v: i64) {
++    let mut d = [0u8; 20];
++    let mut n = 0usize;
++    let neg = v < 0;
++    let mut u = if neg { (-(v as i128)) as u64 } else { v as u64 };
++    if u == 0 {
++        d[0] = b'0';
++        n = 1;
++    }
++    while u != 0 {
++        d[n] = b'0' + (u % 10) as u8;
++        u /= 10;
++        n += 1;
++    }
++    if neg {
++        out[*at] = b'-';
++        *at += 1;
++    }
++    while n > 0 {
++        n -= 1;
++        out[*at] = d[n];
++        *at += 1;
++    }
++}
++
++/// Parses whitespace separated integers; returns how many it filled.
++pub(super) unsafe fn ipc_parse_ints(buf: &[u8], out: &mut [i64]) -> usize {
++    let mut n = 0usize;
++    let mut i = 0usize;
++    while i < buf.len() && n < out.len() {
++        while i < buf.len() && (buf[i] == b' ' || buf[i] == b'\n' || buf[i] == b'\t') {
++            i += 1;
++        }
++        if i >= buf.len() {
++            break;
++        }
++        let mut neg = false;
++        if buf[i] == b'-' {
++            neg = true;
++            i += 1;
++        }
++        let mut v = 0i64;
++        let mut any = false;
++        while i < buf.len() && buf[i].is_ascii_digit() {
++            v = v * 10 + (buf[i] - b'0') as i64;
++            i += 1;
++            any = true;
++        }
++        if !any {
++            break;
++        }
++        out[n] = if neg { -v } else { v };
++        n += 1;
++    }
++    n
++}
++
++pub(super) unsafe fn ipc_mkdirs() {
++    mkdirat(AT_FDCWD, IPC_ROOT.as_ptr() as *const CChar, 0o700);
++    mkdirat(AT_FDCWD, IPC_SHM.as_ptr() as *const CChar, 0o700);
++}
++
++/// Takes the metadata lock. Returns the descriptor, or -1 with errno set.
++pub(super) unsafe fn ipc_lockf() -> CInt {
++    let fd = openat(
++        AT_FDCWD,
++        IPC_LOCK.as_ptr() as *const CChar,
++        0o2 | 0o100,
++        0o600,
++    );
++    if fd < 0 {
++        return -1;
++    }
++    let r = syscall4(SYS_FLOCK_NR, fd as usize, 2 /* LOCK_EX */, 0, 0);
++    if r < 0 {
++        rc::close(fd);
++        return ret_or_errno(r);
++    }
++    fd
++}
++
++pub(super) unsafe fn ipc_unlockf(fd: CInt) {
++    syscall4(SYS_FLOCK_NR, fd as usize, 8 /* LOCK_UN */, 0, 0);
++    rc::close(fd);
++}
++
++/// Copies `pref` + decimal `v` + `suf` (NUL terminated) into `out`.
++pub(super) unsafe fn ipc_name(pref: &[u8], v: i64, suf: &[u8], out: &mut [u8; 96]) -> usize {
++    let mut at = 0usize;
++    out[..pref.len()].copy_from_slice(pref);
++    at += pref.len();
++    ipc_put_dec(out, &mut at, v);
++    out[at..at + suf.len()].copy_from_slice(suf);
++    at += suf.len();
++    out[at] = 0;
++    at
++}
++
++pub(super) unsafe fn ipc_read_file(path: &[u8], buf: &mut [u8]) -> isize {
++    let fd = openat(AT_FDCWD, path.as_ptr() as *const CChar, 0, 0);
++    if fd < 0 {
++        return -1;
++    }
++    let r = syscall4(
++        SYS_READ,
++        fd as usize,
++        buf.as_mut_ptr() as usize,
++        buf.len(),
++        0,
++    ) as isize;
++    rc::close(fd);
++    r
++}
++
++pub(super) unsafe fn ipc_write_file(path: &[u8], data: &[u8]) -> CInt {
++    let fd = openat(
++        AT_FDCWD,
++        path.as_ptr() as *const CChar,
++        0o1 | 0o100 | 0o1000, // WRONLY|CREAT|TRUNC
++        0o600,
++    );
++    if fd < 0 {
++        return -1;
++    }
++    let mut left = data.len();
++    let mut p = data.as_ptr();
++    while left > 0 {
++        let w = syscall4(SYS_WRITE, fd as usize, p as usize, left, 0) as isize;
++        if w <= 0 {
++            rc::close(fd);
++            return set_errno(5);
++        }
++        left -= w as usize;
++        p = p.add(w as usize);
++    }
++    rc::close(fd);
++    0
++}
++
++pub(super) unsafe fn keys_find(key: i32) -> i32 {
++    let mut buf = [0u8; 4096];
++    let r = ipc_read_file(IPC_KEYS, &mut buf);
++    if r <= 0 {
++        return -1;
++    }
++    let mut v = [0i64; 512];
++    let got = ipc_parse_ints(&buf[..r as usize], &mut v);
++    let mut i = 0usize;
++    while i + 1 < got {
++        if v[i] as i32 == key {
++            return v[i + 1] as i32;
++        }
++        i += 2;
++    }
++    -1
++}
++
++pub(super) unsafe fn keys_add(key: i32, id: i32) {
++    let fd = openat(
++        AT_FDCWD,
++        IPC_KEYS.as_ptr() as *const CChar,
++        0o2 | 0o100 | 0o2000,
++        0o600,
++    );
++    if fd < 0 {
++        return;
++    }
++    let mut b = [0u8; 48];
++    let mut at = 0usize;
++    ipc_put_dec(&mut b, &mut at, key as i64);
++    b[at] = b' ';
++    at += 1;
++    ipc_put_dec(&mut b, &mut at, id as i64);
++    b[at] = b'\n';
++    at += 1;
++    syscall4(SYS_WRITE, fd as usize, b.as_ptr() as usize, at, 0);
++    rc::close(fd);
++}
++
++/// Drops key lines that point at `id`. A dead segment must not leave a key
++/// behind: the next `shmget(key, O_CREAT)` would find the stale id, fail to read
++/// its meta, and answer ENOENT instead of creating a fresh segment.
++pub(super) unsafe fn keys_remove_id(id: i32) {
++    let mut buf = [0u8; 4096];
++    let r = ipc_read_file(IPC_KEYS, &mut buf);
++    if r <= 0 {
++        return;
++    }
++    let mut v = [0i64; 512];
++    let got = ipc_parse_ints(&buf[..r as usize], &mut v);
++    let mut out = [0u8; 4096];
++    let mut at = 0usize;
++    let mut i = 0usize;
++    while i + 1 < got {
++        if v[i + 1] as i32 != id {
++            ipc_put_dec(&mut out, &mut at, v[i]);
++            out[at] = b' ';
++            at += 1;
++            ipc_put_dec(&mut out, &mut at, v[i + 1]);
++            out[at] = b'\n';
++            at += 1;
++        }
++        i += 2;
++    }
++    ipc_write_file(IPC_KEYS, &out[..at]);
++}
++
++/// New id from the counter file. The caller holds the lock.
++pub(super) unsafe fn ipc_nextid() -> i32 {
++    let mut buf = [0u8; 64];
++    let r = ipc_read_file(IPC_NEXTID, &mut buf);
++    let mut v = [0i64; 1];
++    let cur = if r > 0 && ipc_parse_ints(&buf[..r as usize], &mut v) == 1 {
++        v[0]
++    } else {
++        0
++    };
++    let next = cur + 1;
++    let mut b = [0u8; 24];
++    let mut at = 0usize;
++    ipc_put_dec(&mut b, &mut at, next);
++    b[at] = b'\n';
++    at += 1;
++    ipc_write_file(IPC_NEXTID, &b[..at]);
++    next as i32
++}
++
++pub(super) const IPC_SEM: &[u8] = b"/run/husk/ipc/sem\0";
++pub(super) const SYS_PREAD: usize = 67;
++pub(super) const SYS_PWRITE: usize = 68;
++pub(super) const SEM_MAX: usize = 128;
++pub(super) const SEM_UNDO: CInt = 0o1000;
++pub(super) const IPC_NOWAIT: CInt = 0o4000;
++pub(super) const SETVAL: CInt = 16;
++pub(super) const GETVAL: CInt = 12;
++pub(super) const GETPID: CInt = 11;
++pub(super) const GETNCNT: CInt = 14;
++pub(super) const GETZCNT: CInt = 15;
++pub(super) const GETALL: CInt = 13;
++pub(super) const SETALL: CInt = 17;
++
++pub(super) unsafe fn sem_mkdirs() {
++    ipc_mkdirs();
++    mkdirat(AT_FDCWD, IPC_SEM.as_ptr() as *const CChar, 0o700);
++}
++
++pub(super) unsafe fn sem_meta_path(id: i32, out: &mut [u8; 96]) -> usize {
++    ipc_name(b"/run/husk/ipc/sem/", id as i64, b".m\0", out);
++    out.iter().position(|c| *c == 0).unwrap_or(0)
++}
++
++pub(super) unsafe fn sem_val_path(id: i32, out: &mut [u8; 96]) -> usize {
++    ipc_name(b"/run/husk/ipc/sem/", id as i64, b"\0", out);
++    out.iter().position(|c| *c == 0).unwrap_or(0)
++}
++
++/// key nsems mode rmid
++pub(super) unsafe fn sem_read_meta(id: i32, out: &mut [i64; 4]) -> bool {
++    let mut p = [0u8; 96];
++    let n = sem_meta_path(id, &mut p);
++    let mut buf = [0u8; 128];
++    let r = ipc_read_file(&p[..n], &mut buf);
++    if r <= 0 {
++        return false;
++    }
++    ipc_parse_ints(&buf[..r as usize], out) == 4
++}
++
++pub(super) unsafe fn sem_write_meta(id: i32, m: &[i64; 4]) -> CInt {
++    let mut p = [0u8; 96];
++    let n = sem_meta_path(id, &mut p);
++    let mut b = [0u8; 96];
++    let mut at = 0usize;
++    for v in m.iter() {
++        ipc_put_dec(&mut b, &mut at, *v);
++        b[at] = b' ';
++        at += 1;
++    }
++    b[at] = b'\n';
++    at += 1;
++    ipc_write_file(&p[..n], &b[..at])
++}
++
++pub(super) unsafe fn sem_get(id: i32, idx: usize) -> i32 {
++    let mut p = [0u8; 96];
++    sem_val_path(id, &mut p);
++    let fd = openat(AT_FDCWD, p.as_ptr() as *const CChar, 0o2, 0);
++    if fd < 0 {
++        return -1;
++    }
++    let mut v = 0i32;
++    let r = syscall4(
++        SYS_PREAD,
++        fd as usize,
++        &mut v as *mut i32 as usize,
++        4,
++        idx * 4,
++    );
++    rc::close(fd);
++    if r != 4 {
++        return -1;
++    }
++    v
++}
++
++
++pub(super) unsafe fn sem_stamp(fd: CInt, nsems: usize, idx: usize) -> bool {
++    let pid = syscall4(SYS_GETPID, 0, 0, 0, 0) as i32;
++    syscall4(SYS_PWRITE, fd as usize, &pid as *const i32 as usize, 4, (nsems + idx) * 4) == 4
++}
++
++pub(super) unsafe fn sem_set(id: i32, nsems: usize, idx: usize, v: i32) -> bool {
++    let fd = sem_lock(id);
++    if fd < 0 { return false; }
++    let r = syscall4(
++        SYS_PWRITE,
++        fd as usize,
++        &v as *const i32 as usize,
++        4,
++        idx * 4,
++    );
++    let ok = r == 4 && sem_stamp(fd, nsems, idx);
++    sem_unlock(fd);
++    ok
++}
++
++/// Locks the value file for a whole semop, so "check every op, then apply every
++/// op" is atomic against other processes and other threads.
++pub(super) unsafe fn sem_lock(id: i32) -> CInt {
++    let mut p = [0u8; 96];
++    sem_val_path(id, &mut p);
++    let fd = openat(AT_FDCWD, p.as_ptr() as *const CChar, 0o2, 0);
++    if fd < 0 {
++        return -1;
++    }
++    let r = syscall4(SYS_FLOCK_NR, fd as usize, 2, 0, 0);
++    if r < 0 {
++        rc::close(fd);
++        return ret_or_errno(r);
++    }
++    fd
++}
++
++pub(super) unsafe fn sem_unlock(fd: CInt) {
++    syscall4(SYS_FLOCK_NR, fd as usize, 8, 0, 0);
++    rc::close(fd);
++}
++
++#[no_mangle]
++pub unsafe extern "C" fn semget(key: i32, nsems: CInt, semflg: CInt) -> CInt {
++    let entry_errno = *__errno_location();
++    sem_mkdirs();
++    let lf = ipc_lockf();
++    if lf < 0 {
++        return -1;
++    }
++    let r = semget_locked(key, nsems, semflg);
++    ipc_unlockf(lf);
++    if r >= 0 {
++        *__errno_location() = entry_errno;
++    }
++    r
++}
++
++pub(super) unsafe fn semget_locked(key: i32, nsems: CInt, semflg: CInt) -> CInt {
++    let create = semflg & IPC_CREAT != 0;
++    let excl = semflg & IPC_EXCL != 0;
++    let private = key == 0;
++    if !private {
++        let id = keys_find(key);
++        if id >= 0 {
++            let mut m = [0i64; 4];
++            if !sem_read_meta(id, &mut m) {
++                keys_remove_id(id);
++            } else {
++                if create && excl {
++                    return set_errno(17);
++                }
++                if nsems != 0 && nsems as i64 > m[1] {
++                    return set_errno(22);
++                }
++                return id;
++            }
++        }
++        if !create {
++            return set_errno(2);
++        }
++    }
++    if nsems <= 0 || nsems as usize > SEM_MAX {
++        return set_errno(22);
++    }
++    let id = ipc_nextid();
++    let mut p = [0u8; 96];
++    sem_val_path(id, &mut p);
++    let fd = openat(AT_FDCWD, p.as_ptr() as *const CChar, 0o2 | 0o100, 0o600);
++    if fd < 0 {
++        return -1;
++    }
++    let zeros = [0i32; SEM_MAX];
++    syscall4(
++        SYS_PWRITE,
++        fd as usize,
++        zeros.as_ptr() as usize,
++        nsems as usize * 4,
++        0,
++    );
++    let _ = syscall4(46, fd as usize, nsems as usize * 8, 0, 0);
++    rc::close(fd);
++    let m = [key as i64, nsems as i64, (semflg as u32 & 0o777) as i64, 0];
++    sem_write_meta(id, &m);
++    if !private {
++        keys_add(key, id);
++    }
++    id
++}
++
++/// struct sembuf { unsigned short sem_num; short sem_op; short sem_flg; } — 6
++/// bytes, packed, and that is what crosses this ABI.
++#[repr(C, packed)]
++#[derive(Clone, Copy)]
++struct SembufRaw {
++    num: u16,
++    op: i16,
++    flg: i16,
++}
++
++#[no_mangle]
++pub unsafe extern "C" fn semop(semid: CInt, sops: usize, nsops: usize) -> CInt {
++    semop_impl(semid, sops, nsops, None)
++}
++
++#[no_mangle]
++pub unsafe extern "C" fn semtimedop(
++    semid: CInt,
++    sops: usize,
++    nsops: usize,
++    timeout: usize,
++) -> CInt {
++    semop_impl(semid, sops, nsops, Some(timeout))
++}
++
++pub(super) unsafe fn semop_impl(semid: CInt, sops: usize, nsops: usize, timeout: Option<usize>) -> CInt {
++    if sops == 0 || nsops == 0 || nsops > SEM_MAX {
++        return set_errno(22);
++    }
++    let mut m = [0i64; 4];
++    if !sem_read_meta(semid, &mut m) || m[3] != 0 {
++        return set_errno(22);
++    }
++    let nsems = m[1] as usize;
++    let ops = core::slice::from_raw_parts(sops as *const SembufRaw, nsops);
++    for o in ops.iter() {
++        if o.num as usize >= nsems {
++            return set_errno(22);
++        }
++    }
++    // SEM_UNDO is not implemented; say so rather than silently changing the
++    // meaning of a program's semaphores.
++    for o in ops.iter() {
++        if o.flg & SEM_UNDO as i16 != 0 {
++            return set_errno(95); // EOPNOTSUPP
++        }
++    }
++    let nowait = ops.iter().any(|o| o.flg & IPC_NOWAIT as i16 != 0);
++    let mut deadline = [0i64; 2];
++    let timed = if let Some(t) = timeout {
++        if t != 0 {
++            let ts = core::slice::from_raw_parts(t as *const i64, 2);
++            deadline = [ts[0], ts[1]];
++        }
++        t != 0
++    } else {
++        false
++    };
++    let mut base = [0i64; 2];
++    if timed {
++        syscall4(113, 0, base.as_mut_ptr() as usize, 0, 0); // CLOCK_REALTIME
++    }
++    loop {
++        let fd = sem_lock(semid);
++        if fd < 0 {
++            return -1;
++        }
++        // Read the whole set once.
++        let mut vals = [0i32; SEM_MAX];
++        let mut ok = true;
++        for i in 0..nsems {
++            let mut v = 0i32;
++            let r = syscall4(
++                SYS_PREAD,
++                fd as usize,
++                &mut v as *mut i32 as usize,
++                4,
++                i * 4,
++            );
++            if r != 4 {
++                ok = false;
++                break;
++            }
++            vals[i] = v;
++        }
++        if !ok {
++            sem_unlock(fd);
++            return set_errno(22);
++        }
++        let mut ready = true;
++        for o in ops.iter() {
++            let v = vals[o.num as usize];
++            if o.op < 0 && v < -(o.op as i32) {
++                ready = false;
++                break;
++            }
++            if o.op == 0 && v != 0 {
++                ready = false;
++                break;
++            }
++        }
++        if ready {
++            for o in ops.iter() {
++                vals[o.num as usize] += o.op as i32;
++            }
++            let mut wrote = true;
++            for i in 0..nsems {
++                let r = syscall4(
++                    SYS_PWRITE,
++                    fd as usize,
++                    &vals[i] as *const i32 as usize,
++                    4,
++                    i * 4,
++                );
++                if r != 4 {
++                    wrote = false;
++                }
++            }
++            for op in ops {
++                wrote &= sem_stamp(fd, nsems, op.num as usize);
++            }
++            sem_unlock(fd);
++            return if wrote { 0 } else { set_errno(5) };
++        }
++        sem_unlock(fd);
++        if nowait {
++            return set_errno(11); // EAGAIN
++        }
++        if timed {
++            let mut now = [0i64; 2];
++            syscall4(113, 0, now.as_mut_ptr() as usize, 0, 0);
++            let elapsed = (now[0] - base[0]) * 1_000_000_000 + (now[1] - base[1]);
++            let limit = deadline[0] * 1_000_000_000 + deadline[1];
++            if elapsed >= limit {
++                return set_errno(110); // ETIMEDOUT
++            }
++        }
++        let ts = [0i64, 2_000_000];
++        syscall4(115, ts.as_ptr() as usize, 0, 0, 0);
++    }
++}
++
++#[no_mangle]
++pub unsafe extern "C" fn semctl(semid: CInt, semnum: CInt, cmd: CInt, arg: usize) -> CInt {
++    let lf = ipc_lockf();
++    if lf < 0 {
++        return -1;
++    }
++    let r = semctl_locked(semid, semnum, cmd, arg);
++    ipc_unlockf(lf);
++    r
++}
++
++pub(super) unsafe fn semctl_locked(semid: CInt, semnum: CInt, cmd: CInt, arg: usize) -> CInt {
++    let mut m = [0i64; 4];
++    if !sem_read_meta(semid, &mut m) {
++        return set_errno(22);
++    }
++    let nsems = m[1] as usize;
++    match cmd {
++        IPC_RMID => {
++            m[3] = 1;
++            sem_write_meta(semid, &m);
++            keys_remove_id(semid);
++            let mut p = [0u8; 96];
++            sem_val_path(semid, &mut p);
++            unlinkat(AT_FDCWD, p.as_ptr() as *const CChar, 0);
++            sem_meta_path(semid, &mut p);
++            unlinkat(AT_FDCWD, p.as_ptr() as *const CChar, 0);
++            0
++        }
++        GETVAL => {
++            if semnum < 0 || semnum as usize >= nsems {
++                return set_errno(22);
++            }
++            sem_get(semid, semnum as usize)
++        }
++        SETVAL => {
++            if semnum < 0 || semnum as usize >= nsems {
++                return set_errno(22);
++            }
++            if sem_set(semid, nsems, semnum as usize, arg as i32) {
++                0
++            } else {
++                set_errno(22)
++            }
++        }
++        GETPID => {
++            if semnum < 0 || semnum as usize >= nsems { return set_errno(22); }
++            let fd = sem_lock(semid);
++            if fd < 0 { return -1; }
++            let mut pid = 0i32;
++            let n = syscall4(SYS_PREAD, fd as usize, &mut pid as *mut i32 as usize,
++                             4, (nsems + semnum as usize) * 4);
++            sem_unlock(fd);
++            // Old value files do not yet have a PID table.
++            match n { 0 => 0, 4 => pid, _ => set_errno(5) }
++        }
++        GETNCNT | GETZCNT => 0,
++        GETALL => {
++            if arg == 0 {
++                return set_errno(14);
++            }
++            let out = core::slice::from_raw_parts_mut(arg as *mut u16, nsems);
++            for i in 0..nsems {
++                let v = sem_get(semid, i);
++                if v < 0 {
++                    return set_errno(22);
++                }
++                out[i] = v as u16;
++            }
++            0
++        }
++        SETALL => {
++            if arg == 0 {
++                return set_errno(14);
++            }
++            let inp = core::slice::from_raw_parts(arg as *const u16, nsems);
++            for i in 0..nsems {
++                if !sem_set(semid, nsems, i, inp[i] as i32) { return set_errno(5); }
++            }
++            0
++        }
++        IPC_STAT => {
++            // glibc 2.39 arm64 struct semid_ds, verified field by field on the
++            // device: ipc_perm 0..48, sem_otime 48, sem_ctime 56, sem_nsems 64.
++            // Only those 72 bytes are touched; whatever reserved tail the
++            // caller's struct has is left alone (writing past what we know
++            // corrupts callers that allocate the smaller layout).
++            if arg == 0 {
++                return set_errno(14);
++            }
++            let b = arg as *mut u8;
++            core::ptr::write_bytes(b, 0, 72);
++            core::ptr::write_unaligned(b as *mut i32, m[0] as i32);
++            core::ptr::write_unaligned((b.add(20)) as *mut u32, m[2] as u32);
++            core::ptr::write_unaligned((b.add(64)) as *mut u64, nsems as u64);
++            0
++        }
++        IPC_SET => 0,
++        _ => set_errno(22),
++    }
++}

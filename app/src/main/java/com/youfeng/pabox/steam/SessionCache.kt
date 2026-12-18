@@ -1,6 +1,7 @@
 package com.youfeng.pabox.steam
 
 import com.youfeng.pabox.diagnostics.SessionLogs
+import com.youfeng.pabox.steam.runtime.HuskRuntime
 import java.io.File
 import java.io.IOException
 import java.nio.file.FileAlreadyExistsException
@@ -18,7 +19,7 @@ internal object SessionCache {
     private val name = Regex("pa[0-9]{1,20}")
 
     fun create(cache: Path): Path {
-        // PRoot expands /tmp. Chromium appends another 47 bytes for its SingletonSocket.
+        // Keep the guest /tmp target short enough for the Chromium SingletonSocket.
         repeat(8) {
             val path = cache.resolve("pa" + ThreadLocalRandom.current().nextInt(1_000_000))
             try {
@@ -38,16 +39,16 @@ internal object SessionCache {
     }
 
     // Called only after the previous session (including prelaunch) has been released.
-    fun reap(cache: Path, history: File? = null) {
+    fun reap(cache: Path, history: File? = null, legacy: Boolean = true) {
         try {
             Files.newDirectoryStream(cache, "pa*").use { entries ->
                 for (path in entries) {
                     if (!name.matches(path.fileName.toString()) || !Files.isDirectory(path, NOFOLLOW_LINKS)) continue
                     val owned = Files.isRegularFile(path.resolve(MARKER), NOFOLLOW_LINKS)
-                    val legacy = Files.isRegularFile(path.resolve("start.sh"), NOFOLLOW_LINKS) &&
+                    val oldSession = legacy && Files.isRegularFile(path.resolve("start.sh"), NOFOLLOW_LINKS) &&
                         Files.isDirectory(path.resolve(".X11-unix"), NOFOLLOW_LINKS) &&
                         Files.isDirectory(path.resolve("framebuffer"), NOFOLLOW_LINKS)
-                    if (owned || legacy) release(path, history)
+                    if (owned || oldSession) release(path, history)
                 }
             }
         } catch (_: IOException) {
@@ -59,6 +60,7 @@ internal object SessionCache {
         if (!name.matches(path.fileName.toString()) || !Files.isDirectory(path, NOFOLLOW_LINKS)) return
         if (history != null) SessionLogs.preserve(path.toFile(), history)
         try {
+            if (path.parent.fileName.toString() == "steam-runtime") HuskRuntime.unbindSession(path)
             Files.walkFileTree(path, object : SimpleFileVisitor<Path>() {
                 override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                     if (file != path.resolve(MARKER)) Files.deleteIfExists(file)

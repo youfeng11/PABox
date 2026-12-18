@@ -1,0 +1,92 @@
+--- a/crates/path-shim/src/lib.rs
++++ b/crates/path-shim/src/lib.rs
+@@ -17884,13 +17884,15 @@
+     v
+ }
+ 
+-unsafe fn sem_set(id: i32, idx: usize, v: i32) -> bool {
+-    let mut p = [0u8; 96];
+-    let n = sem_val_path(id, &mut p);
+-    let fd = openat(AT_FDCWD, p.as_ptr() as *const CChar, 0o2, 0);
+-    if fd < 0 {
+-        return false;
+-    }
++
++unsafe fn sem_stamp(fd: CInt, nsems: usize, idx: usize) -> bool {
++    let pid = syscall4(SYS_GETPID, 0, 0, 0, 0) as i32;
++    syscall4(SYS_PWRITE, fd as usize, &pid as *const i32 as usize, 4, (nsems + idx) * 4) == 4
++}
++
++unsafe fn sem_set(id: i32, nsems: usize, idx: usize, v: i32) -> bool {
++    let fd = sem_lock(id);
++    if fd < 0 { return false; }
+     let r = syscall4(
+         SYS_PWRITE,
+         fd as usize,
+@@ -17898,8 +17900,9 @@
+         4,
+         idx * 4,
+     );
+-    rc::close(fd);
+-    r == 4
++    let ok = r == 4 && sem_stamp(fd, nsems, idx);
++    sem_unlock(fd);
++    ok
+ }
+ 
+ /// Locks the value file for a whole semop, so "check every op, then apply every
+@@ -17982,7 +17985,7 @@
+         nsems as usize * 4,
+         0,
+     );
+-    let _ = syscall4(46, fd as usize, nsems as usize * 4, 0, 0);
++    let _ = syscall4(46, fd as usize, nsems as usize * 8, 0, 0);
+     rc::close(fd);
+     let m = [key as i64, nsems as i64, (semflg as u32 & 0o777) as i64, 0];
+     sem_write_meta(id, &m);
+@@ -18110,6 +18113,9 @@
+                     wrote = false;
+                 }
+             }
++            for op in ops {
++                wrote &= sem_stamp(fd, nsems, op.num as usize);
++            }
+             sem_unlock(fd);
+             return if wrote { 0 } else { set_errno(5) };
+         }
+@@ -18170,13 +18176,24 @@
+             if semnum < 0 || semnum as usize >= nsems {
+                 return set_errno(22);
+             }
+-            if sem_set(semid, semnum as usize, arg as i32) {
++            if sem_set(semid, nsems, semnum as usize, arg as i32) {
+                 0
+             } else {
+                 set_errno(22)
+             }
+         }
+-        GETPID | GETNCNT | GETZCNT => 0,
++        GETPID => {
++            if semnum < 0 || semnum as usize >= nsems { return set_errno(22); }
++            let fd = sem_lock(semid);
++            if fd < 0 { return -1; }
++            let mut pid = 0i32;
++            let n = syscall4(SYS_PREAD, fd as usize, &mut pid as *mut i32 as usize,
++                             4, (nsems + semnum as usize) * 4);
++            sem_unlock(fd);
++            // Old value files do not yet have a PID table.
++            match n { 0 => 0, 4 => pid, _ => set_errno(5) }
++        }
++        GETNCNT | GETZCNT => 0,
+         GETALL => {
+             if arg == 0 {
+                 return set_errno(14);
+@@ -18197,7 +18214,7 @@
+             }
+             let inp = core::slice::from_raw_parts(arg as *const u16, nsems);
+             for i in 0..nsems {
+-                sem_set(semid, i, inp[i] as i32);
++                if !sem_set(semid, nsems, i, inp[i] as i32) { return set_errno(5); }
+             }
+             0
+         }

@@ -6,7 +6,7 @@ native=$2
 app_data=$3
 session=$4
 game=$5
-app_alias=$6
+husk="$runtime/$6"
 screen_width=${7:-1280}
 screen_height=${8:-720}
 ui_scale=${9:-1.000000}
@@ -18,28 +18,18 @@ steam="$home/Steam"
 client=$steam/steamrtarm64
 compat=$runtime/native-compat
 x11=$runtime/x11-test
-root=$runtime/resolver-root
-proot=$native/libpridroid_steam_proot.so
-ldr=$compat/ld-linux-aarch64.so.1
-broker=$session/ipc.sock
+ldr=$native/libpabox_husk.so
 pipe="$home/.steam/steam.pipe"
 helper=$client/steamwebhelper.sh
 original=$client/steamwebhelper.sh.pridroid-original
 
-mkdir -p "$session/.X11-unix" "$session/shm" "$session/framebuffer" "$home/run" "$home/fc-cache" \
-    "$root$native" "$root$app_data" "$root$app_alias" "$root/etc" "$root/bin" "$root/linkerconfig" \
-    "$root/vendor" "$root/odm" "$root/product" "$root/system_ext" \
-    "$root/sys" "$root/tmp" "$root/dev/shm" "$root/data/data/com.termux/files/usr/glibc/etc" \
-    "$root/data/data/com.termux/files/usr/tmp"
+mkdir -p "$session/.X11-unix" "$session/shm" "$session/framebuffer" "$home/run" "$home/fc-cache"
 chmod 700 "$session" "$session/shm" "$home/run"
-
-termux_etc=$root/data/data/com.termux/files/usr/glibc/etc
-cp "$session/resolv.conf" "$termux_etc/resolv.conf"
-cp "$session/resolv.conf" "$root/etc/resolv.conf"
-cp /system/etc/hosts "$termux_etc/hosts"
-cp /system/etc/hosts "$root/etc/hosts"
-printf 'hosts: files dns\n' > "$termux_etc/nsswitch.conf"
-printf 'hosts: files dns\n' > "$root/etc/nsswitch.conf"
+cp "$session/resolv.conf" "$runtime/etc/resolv.conf"
+cp /system/etc/hosts "$runtime/etc/hosts"
+printf 'hosts: files dns\n' > "$runtime/etc/nsswitch.conf"
+printf 'pabox:x:%s:%s:PABox:/profile:/bin/sh\n' "$(id -u)" "$(id -g)" > "$runtime/etc/passwd"
+printf 'pabox:x:%s:\n' "$(id -g)" > "$runtime/etc/group"
 
 # Recover an interrupted session from older builds. New sessions leave the client intact.
 if [ -f "$original" ]; then
@@ -47,10 +37,8 @@ if [ -f "$original" ]; then
 fi
 
 x_pid=
-x_server=
 steam_pid=
 steam_main=
-broker_pid=
 client_gpu_pid=
 game_pid=
 game_has_run=0
@@ -110,26 +98,24 @@ stop_steam() {
     printf 'Steam stopped by runtime cleanup\n' > "$session/steam-shutdown.log"
 }
 
-read_x_server() {
-    if [ -r "$session/x-server.pid" ]; then
-        x_server=$(tr -d '[:space:]' < "$session/x-server.pid")
-        case "$x_server" in ""|*[!0-9]*|0|1) x_server=;; esac
-    fi
-}
-
 cleanup() {
     trap '' INT TERM HUP
-    [ -z "$game_pid" ] || kill "$game_pid" 2>/dev/null || true
+    if [ -n "$game_pid" ]; then
+        kill "$game_pid" 2>/dev/null || true
+        for attempt in 1 2 3 4; do
+            kill -0 "$game_pid" 2>/dev/null || break
+            sleep .25
+        done
+        kill -KILL "$game_pid" 2>/dev/null || true
+        wait "$game_pid" 2>/dev/null || true
+    fi
     stop_steam
-    [ -z "$broker_pid" ] || kill "$broker_pid" 2>/dev/null || true
     if [ "$backend" = steam ]; then stop_steam_webhelpers; fi
     if [ -f "$session/workshop-trusted" ]; then
         if workshop_certutil -D -d "sql:$home/.pki/nssdb" -n 'PABox Workshop' >/dev/null 2>&1; then
             rm -f "$session/workshop-trusted"
         fi
     fi
-    read_x_server
-    [ -z "$x_server" ] || kill "$x_server" 2>/dev/null || true
     [ -z "$x_pid" ] || kill "$x_pid" 2>/dev/null || true
     if [ -n "$x_pid" ]; then
         wait "$x_pid" 2>/dev/null || true
@@ -146,8 +132,8 @@ trap 'exit 130' INT TERM HUP
 linux_libs=$runtime:$x11/lib:$runtime/ui-libs/lib:$runtime/media-libs/lib:$runtime/software-gl/lib:$runtime/shell-tools/lib:$runtime/desktop-utils/lib
 export HOME="$home" PATH="$runtime/desktop-utils/usr/bin:/system/bin"
 export XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_RUNTIME_DIR="$home/run"
-export TMPDIR="$session" STEAM_TMP="$session" STEAM_ARM64_TMP_ROOT="$session"
-export STEAM_ARM64_SHM_ROOT="$session/shm" PRIDROID_STEAM_SHM_DIR="$session/shm"
+export TMPDIR="$session" STEAM_TMP="$session"
+export PRIDROID_STEAM_SHM_DIR="$session/shm"
 export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe LIBGL_KOPPER_DISABLE=true
 export LIBGL_DRIVERS_PATH="$runtime/software-gl/lib/dri" FONTCONFIG_FILE="$session/fonts.conf"
 export SSL_CERT_FILE="$runtime/ca-certificates.crt"
@@ -157,17 +143,22 @@ export LOCPATH="$runtime/device-locales-v1:$compat/locale"
 # Keep decimal points in Linux game preferences while localizing messages and dates.
 export LC_NUMERIC=C
 export XLOCALEDIR="$x11/usr/share/X11/locale"
-export PROOT_TMP_DIR="$session" PROOT_LOADER="$native/libpridroid_steam_proot_loader.so"
-export TGCOMPAT_ROBUST_LIST=1 TGCOMPAT_SOCKET="$broker" TGCOMPAT_LD_SO="$ldr"
-export PRIDROID_STEAM_LSOF="$native/libpridroid_steam_lsof.so"
-export TGCOMPAT_LIBRARY_PATH="$compat:$client:$client/libs:$linux_libs"
-export TGCOMPAT_EXEC_LD_PRELOAD="$native/libpridroid_steam_peer_lsof_direct.so:$native/libpridroid_steam_posix_shm.so:$compat/libtgcompat-robust.so:$compat/steam-legacy-tmp-shim.so:$compat/steam-unix-socket-shim.so:$compat/steam-cert-shim.so:$compat/steam-open-shim.so:$compat/libtgcompat-exec.so:$compat/steam-proc-self-shim.so"
-
-run_proot() {
-    export LD_LIBRARY_PATH="$native:$linux_libs"
-    export LD_PRELOAD="$native/libpridroid_steam_talloc.so"
-    exec "$proot" "$@"
+# Only the ARM64 desktop runs under Husk. Keep the worker's original loader and libc.
+husk_libs="$husk:$linux_libs"
+husk_env() {
+    export NR_SHARED_STORAGE=0
+    export NR_ROOTFS="$runtime" NR_LD="$ldr" NR_LIBRARY_PATH="$1" NR_SIGSYS=enosys
+    export NR_SIGSYS_LOG="$session/husk.log" NR_PERF_CACHE=0 GLIBC_TUNABLES=glibc.pthread.rseq=0
+    if [ -f "$husk/cache-warm" ]; then export NR_PERF_CACHE=7; fi
+    export PATH=/usr/bin:/bin:/desktop-utils/usr/bin
+    unset LD_PRELOAD LD_LIBRARY_PATH
 }
+printf 'stage=husk runtime=%s\n' "${husk##*/}" >> "$session/startup.log"
+# Steam and its Linux children share the Husk root and its SysV IPC namespace.
+steam_libs="$husk:$client:$client/libs:$linux_libs"
+export PABOX_STEAM_FUTEX=steam
+export PRIDROID_STEAM_LSOF="$native/libpridroid_steam_lsof.so"
+export PABOX_STEAM_PRELOAD="$native/libpabox_husk_steam.so:$native/libpridroid_steam_peer_lsof_direct.so"
 
 # Only Steam and its children use the Linux frontend and the private Android server.
 start_client_gpu() {
@@ -188,26 +179,24 @@ start_client_gpu() {
 }
 
 run_desktop() {
-    if [ "$backend" = steam ]; then
-        unset LIBGL_ALWAYS_SOFTWARE GALLIUM_DRIVER LIBGL_DRIVERS_PATH LIBGL_KOPPER_DISABLE
-        export PABOX_WEB_LAUNCH="$native/libpabox_web_launch.so"
-        export PABOX_WEB_HOST="$native/libpabox_web_host.so"
-        export PABOX_WEB_GL_PATH="$session/web-gl:$TGCOMPAT_LIBRARY_PATH"
-        export PABOX_WEB_GL_PRELOAD="$session/web-gl/libGL.so.1:$TGCOMPAT_EXEC_LD_PRELOAD"
-        export TGCOMPAT_LIBRARY_PATH="$desktop_libs"
-        export MOBILEGL_TRANSPORT=spawn MOBILEGL_IPC_CONTROL="unix:$session/desktop-gpu.sock"
-        export MOBILEGL_IPC_DATA=shm MOBILEGL_IPC_SURFACE=offscreen MOBILEGL_BACKEND_TYPE=DirectGLES
-        export MOBILEGL_GLX_PRESENT=putimage
-    fi
-    run_proot "$@"
+    unset LIBGL_ALWAYS_SOFTWARE GALLIUM_DRIVER LIBGL_DRIVERS_PATH LIBGL_KOPPER_DISABLE
+    # WebHelper's GPU child still boots through the Android host with its own loader.
+    export TGCOMPAT_LD_SO="$compat/ld-linux-aarch64.so.1"
+    export PABOX_WEB_HOST="$native/libpabox_web_host.so"
+    export PABOX_WEB_GL_PATH="$session/web-gl:$compat:$client:$client/libs:$linux_libs"
+    export PABOX_WEB_GL_PRELOAD="$session/web-gl/libGL.so.1:$native/libpridroid_steam_posix_shm.so"
+    export MOBILEGL_TRANSPORT=spawn MOBILEGL_IPC_CONTROL="unix:$session/desktop-gpu.sock"
+    export MOBILEGL_IPC_DATA=shm MOBILEGL_IPC_SURFACE=offscreen MOBILEGL_BACKEND_TYPE=DirectGLES
+    export MOBILEGL_GLX_PRESENT=putimage
+    husk_env "$desktop_libs"
+    export LD_PRELOAD="$PABOX_STEAM_PRELOAD"
+    exec "$@"
 }
 
-
 workshop_certutil() (
-    run_proot --link2symlink --kill-on-exit -r / -w "$session" \
-        -b "$session:/tmp" -b "$runtime/ld-linux-aarch64.so.1:/lib/ld-linux-aarch64.so.1" \
-        /system/bin/env -u LD_PRELOAD "$runtime/ld-linux-aarch64.so.1" \
-        --library-path "$linux_libs" "$native/libpabox_workshop_certutil.so" "$@"
+    cd "$session" || exit 1
+    husk_env "$husk_libs"
+    exec "$ldr" --library-path "$husk_libs" "$native/libpabox_workshop_certutil.so" "$@"
 )
 
 prepare_workshop_trust() {
@@ -221,27 +210,14 @@ prepare_workshop_trust() {
     : > "$session/workshop-trusted"
 }
 
-export PRIDROID_X11_RUNTIME="$runtime" PRIDROID_X11_LIBRARIES="$linux_libs"
-cat > "$session/xkbcomp" <<'XKB'
-#!/system/bin/sh
-exec "$PRIDROID_X11_RUNTIME/ld-linux-aarch64.so.1" \
-    --library-path "$PRIDROID_X11_LIBRARIES" "$PRIDROID_X11_RUNTIME/x11-test/usr/bin/xkbcomp" \
-    "$@" 2>> "$STEAM_TMP/xkb.log"
-XKB
-chmod 700 "$session/xkbcomp"
-# Let Xvfb bind a free display before publishing it to Steam and Android.
-# -displayfd skips the X lock file, so capture the server PID before exec.
-run_proot --sysvipc --link2symlink --kill-on-exit -r / -w "$session" -b "$session:/tmp" \
-    -b "$runtime/ld-linux-aarch64.so.1:/lib/ld-linux-aarch64.so.1" \
-    -b "$x11/usr/share/X11/xkb:/usr/share/X11/xkb" -b "$session/xkbcomp:/usr/bin/xkbcomp" \
-    /system/bin/env -u LD_PRELOAD /system/bin/sh -c '
-        echo "$$" > "$STEAM_TMP/x-server.pid" || exit 21
-        exec "$@"
-    ' sh "$runtime/ld-linux-aarch64.so.1" \
-    --library-path "$linux_libs" --preload "$native/libpridroid_steam_xvfb_ids.so" \
-    "$x11/usr/bin/Xvfb" -displayfd 1 \
-    -screen 0 "${screen_width}x${screen_height}x24" -fbdir "$session/framebuffer" -nolisten tcp -extension MIT-SHM \
-    -fp "$x11/usr/share/fonts/X11/misc" > "$session/x-display.pending" 2> "$session/x.log" &
+# Xvfb allocates the display before its number is published to Android.
+(
+    cd "$runtime" || exit 21
+    husk_env "$husk_libs"
+    exec "$ldr" --library-path "$husk_libs" "$x11/usr/bin/Xvfb" -displayfd 1 \
+        -screen 0 "${screen_width}x${screen_height}x24" -fbdir "$session/framebuffer" -nolisten tcp -extension MIT-SHM \
+        -fp "$x11/usr/share/fonts/X11/misc"
+) > "$session/x-display.pending" 2> "$session/x.log" &
 x_pid=$!
 checks=0
 while :; do
@@ -249,21 +225,22 @@ while :; do
         case "$number" in ""|*[!0-9]*) exit 21 ;; esac
         if [ -S "$session/.X11-unix/X$number" ]; then break; fi
     fi
-    if [ "$checks" -ge 60 ] || ! kill -0 "$x_pid" 2>/dev/null; then
+    if [ "$checks" -ge 68 ] || ! kill -0 "$x_pid" 2>/dev/null; then
         echo 'failure=x11-start' >> "$session/startup.log" || :
         exit 21
     fi
     checks=$((checks + 1))
-    sleep 0.25
+    # Check more often during Xvfb startup while keeping the 15-second budget.
+    if [ "$checks" -le 10 ]; then sleep .05; else sleep .25; fi
 done
-read_x_server
+printf '%s\n' "$x_pid" > "$session/x-server.pid"
 export DISPLAY=":$number"
 echo "stage=x11-ready display=$DISPLAY" >> "$session/startup.log" || :
 mv "$session/x-display.pending" "$session/x-display"
 
 if [ "$backend" = steam ]; then
     start_client_gpu || exit 21
-    desktop_libs="$PABOX_CLIENT_GPU_LIBRARY:$TGCOMPAT_LIBRARY_PATH"
+    desktop_libs="$PABOX_CLIENT_GPU_LIBRARY:$steam_libs"
     # Keep the Android launcher and GNU libGL out of the game library path.
     mkdir -p "$session/web-gl"
     ln -sf "$native/libpabox_web_gl.so" "$session/web-gl/libGL.so.1"
@@ -274,18 +251,11 @@ start_native_steam() {
     if [ -n "${PRIDROID_STEAM_UPDATE_URL:-}" ]; then
         set -- "$@" -overridepackageurl "$PRIDROID_STEAM_UPDATE_URL"
     fi
-    run_desktop --link2symlink --kill-on-exit -r "$root" -w "$steam" \
-        -b "$app_data:$app_data" -b "$app_data:$app_alias" -b "$native:$native" \
-        -b /system:/system -b /system/bin:/bin -b "$session/helper:/bin/bash" -b /apex:/apex \
-        -b /proc:/proc -b /dev:/dev -b /sys:/sys -b /linkerconfig:/linkerconfig \
-        -b /linkerconfig/ld.config.txt:/linkerconfig/ld.config.txt \
-        -b /vendor:/vendor -b /odm:/odm -b /system_ext:/system_ext -b /product:/product \
-        -b "$session:/tmp" -b "$session/shm:/dev/shm" \
-        -b "$session/shm:/data/data/com.termux/files/usr/tmp" \
-        /system/bin/env -u LD_PRELOAD -u LD_LIBRARY_PATH \
-        "$ldr" --argv0 "$client/steam" --library-path "$desktop_libs" \
-        --preload "$TGCOMPAT_EXEC_LD_PRELOAD" "$client/steam" "$@" \
-        > "$session/steam.log" 2>&1 &
+    (
+        cd "$steam" || exit 22
+        export NR_FAKE_ROOT=0 BASH_ENV="$session/helper"
+        run_desktop "$ldr" --library-path "$desktop_libs" "$client/steam" "$@"
+    ) > "$session/steam.log" 2>&1 &
     steam_pid=$!
 }
 remove_applied_steam_archives() (
@@ -311,13 +281,17 @@ check_steam_license() {
     request=$(cat "$session/license-check-pending")
     case "$request" in ''|*[!0-9-]*) return 0 ;; esac
     probe_result=0
-    LD_LIBRARY_PATH="$native:$linux_libs" LD_PRELOAD="$native/libpridroid_steam_talloc.so" \
-        timeout -s KILL 25 "$proot" --link2symlink --kill-on-exit -r / -w "$steam" \
-        -b "$session:/tmp" -b "$session/shm:/dev/shm" \
-        /system/bin/env -u LD_PRELOAD -u LD_LIBRARY_PATH -u SteamAppId -u SteamGameId \
-        "$ldr" --argv0 "$session/steam-license-probe" --library-path "$TGCOMPAT_LIBRARY_PATH" \
-        --preload "$TGCOMPAT_EXEC_LD_PRELOAD" "$session/steam-license-probe" "$client/steamclient.so" \
-        > "$session/license-check.log" 2>&1 || probe_result=$?
+    (
+        cd "$steam" || exit 1
+        husk_env "$steam_libs"
+        export NR_FAKE_ROOT=0
+        unset SteamAppId SteamGameId
+        exec /system/bin/timeout -s KILL 25 /system/bin/sh -c '
+            export LD_PRELOAD="$PABOX_STEAM_PRELOAD"
+            exec "$NR_LD" --library-path "$NR_LIBRARY_PATH" "$@"
+        ' sh "$session/steam-license-probe" "$client/steamclient.so"
+    ) > "$session/license-check.log" 2>&1 || probe_result=$?
+    printf 'stage=steam-probe result=%s\n' "$probe_result" >> "$session/startup.log"
     case "$probe_result" in
         0) verdict=owned ;;
         10) verdict=not-owned ;;
@@ -332,7 +306,14 @@ wait_for_steam_client() {
     last_update=
     while [ ! -f "$session/webhelper-started" ]; do
         check_steam_license
-        kill -0 "$steam_pid" 2>/dev/null || return 22
+        if ! kill -0 "$steam_pid" 2>/dev/null; then
+            code=0
+            wait "$steam_pid" 2>/dev/null || code=$?
+            printf 'stage=steam-start exit=%s\n' "$code" >> "$session/startup.log"
+            steam_pid=
+            [ "$code" -ne 139 ] || return 139
+            return 22
+        fi
         # If Valve changes the interpreter, fail explicitly instead of spinning forever.
         if grep -Fq "steamwebhelper.sh: No such file" "$session/steam.log"; then
             printf 'Steam web helper interpreter unavailable\n' >&2
@@ -386,29 +367,17 @@ steam_signed_in() {
 }
 
 start_client() {
-    "$native/libpridroid_steam_ipc.so" --socket "$broker" > "$session/ipc.log" 2>&1 &
-    broker_pid=$!
-    checks=0
-    until [ -S "$broker" ]; do
-        [ "$checks" -lt 60 ] && kill -0 "$broker_pid" 2>/dev/null || exit 21
-        checks=$((checks + 1))
-        sleep 0.25
-    done
-
     if [ -n "${PRIDROID_WORKSHOP_PROXY_PAC:-}" ] &&
             [ -s "$native/libpabox_workshop_certutil.so" ] && [ -s "$session/workshop-ca.der" ]; then
         prepare_workshop_trust > "$session/workshop-trust.log" 2>&1 ||
             printf 'Workshop HTTPS forwarding unavailable, keeping TLS tunnels\n' >&2
     fi
 
-    # The Linux client invokes steamwebhelper.sh with a /bin/bash shebang. Provide
-    # its interpreter inside this PRoot only, before the first launch. This keeps
-    # the original script intact for the Steam updater and avoids a failed exec.
+    # Bash sources BASH_ENV for the original script. Keep Steam's own files intact.
 cat > "$session/helper" <<'STEAM_WEBHELPER'
-#!/system/bin/sh
-case "$1" in
-    */steamwebhelper.sh|steamwebhelper.sh) shift ;;
-    *) exec /system/bin/sh "$@" ;;
+case "$0" in
+    */steamwebhelper.sh|steamwebhelper.sh) unset BASH_ENV ;;
+    *) return 0 ;;
 esac
 # Keep Chromium's background throttling and avoid speculative page rendering.
 # Merge with Steam's feature list rather than overriding it with a second switch.
@@ -426,11 +395,9 @@ for arg do
 done
 # Initialize before Steam collects GPU capabilities and decides whether to use compositing.
 # The GPU process needs its own Bionic entry point before glibc starts.
-# Forking it from Chromium's GNU zygote would bypass the worker.
 set -- "$@" "--disable-features=$disabled" --use-gl=angle --use-angle=gles \
-    --no-zygote \
-    --enable-gpu-rasterization --ignore-gpu-blocklist
-# Use the session bind mount for Chromium's temporary sockets.
+    --no-zygote --enable-gpu-rasterization --ignore-gpu-blocklist
+# Use the short guest path for Chromium sockets.
 export TMPDIR=/tmp
 export TGCOMPAT_PROC_SELF_EXE="$PRIDROID_STEAM_CLIENT/steamwebhelper"
 cd "$PRIDROID_STEAM_CLIENT" || exit 1
@@ -442,13 +409,15 @@ if [ -n "${PRIDROID_STEAM_UI_SCALE:-}" ]; then
 fi
 [ -x "$PRIDROID_STEAM_CLIENT/steamwebhelper" ] || exit 1
 : > "$STEAM_TMP/webhelper-started" || exit 1
-exec "$TGCOMPAT_LD_SO" --argv0 "$PRIDROID_STEAM_CLIENT/steamwebhelper" \
-    --library-path "$TGCOMPAT_LIBRARY_PATH" --preload "$PABOX_WEB_LAUNCH:$TGCOMPAT_EXEC_LD_PRELOAD" \
-    "$PRIDROID_STEAM_CLIENT/steamwebhelper" "$@" --disable-dev-shm-usage \
+# Keep libnm loaded for the life of browser initialization. Reopening it can
+# register its GTypes twice. Android supplies the actual network monitor.
+export GIO_USE_NETWORK_MONITOR=base GIO_USE_VFS=local
+export LD_PRELOAD="$PABOX_STEAM_PRELOAD:$NR_ROOTFS/libnm.so.0"
+exec "$PRIDROID_STEAM_CLIENT/steamwebhelper" "$@" --disable-dev-shm-usage \
     >> "$STEAM_TMP/webhelper.log" 2>&1
 STEAM_WEBHELPER
     chmod 700 "$session/helper"
-    export PRIDROID_STEAM_CLIENT="$client" TGCOMPAT_PROC_SELF_EXE="$client/steam"
+    export PRIDROID_STEAM_CLIENT="$client"
     login_log="$steam/logs/steamui_login.txt"
 
     set -- -nobootstrapperupdate
@@ -476,8 +445,7 @@ STEAM_WEBHELPER
         fi
 
         # Retry a native-client crash during bootstrap once.
-        if [ "$retried_native_start" -ne 0 ] ||
-                ! grep -q 'terminated with signal 11' "$session/steam.log"; then
+        if [ "$retried_native_start" -ne 0 ] || [ "$failure" -ne 139 ]; then
             exit "$failure"
         fi
         printf 'retrying\n' > "$session/state"
@@ -522,18 +490,17 @@ launch_stage() {
     trace_launch "stage=$game_stage"
 }
 
-# Use the same translator and GPU worker for both launch paths.
+# Both modes use the same direct glibc-worker path. Only Steam uses the client SDK.
 run_worker() {
-    game_dir=$game
-    preloads="$worker/libpridroid_worker_egl.so"
-    if [ "$1" = direct ]; then
-        game_dir=$(cat "$session/local-game-path") || return 1
-        preloads="$preloads:$native/libpridroid_steam_posix_shm.so"
+    game_dir=$(cat "$session/local-game-path") || return 1
+    preloads="$worker/libpridroid_worker_egl.so:$native/libpridroid_steam_posix_shm.so"
+    if [ "$launch_mode" = steam ]; then
+        # The x86-64 Steam SDK uses the same named events as the ARM64 client.
+        preloads="$preloads:$native/libpabox_game_ipc.so"
     fi
-    printf '%s\n' "$1" > "$session/game-backend"
-    worker_mode=$1
+    printf 'direct\n' > "$session/game-backend"
     launch_stage worker
-    trace_launch "path=$worker_mode translator=${translator##*/} renderer=$renderer backend=$mgl_backend audio=$audio_driver"
+    trace_launch "path=direct translator=${translator##*/} renderer=$renderer backend=$mgl_backend audio=$audio_driver"
     # Only the game translator should emit native and guest signal backtraces.
     set -- /system/bin/env $cache_policy BOX64_SHOWSEGV=1 BOX64_SHOWBT=1 PABOX_STEAM_FUTEX="$launch_mode" \
         MG_DIR_PATH="$renderer_config" MG_ANGLE_DIR= \
@@ -546,34 +513,13 @@ run_worker() {
         --game "$worker/ld-linux-aarch64.so.1" "$worker:$linux_libs" \
         "$preloads" "$translator" \
         "$game_dir/PrisonArchitect.x86_64" "$session/gpu.sock"
-    if [ "$worker_mode" = proot ]; then
-        run_game "$@"
-        return $?
-    fi
     (
         cd "$game_dir" || exit 1
         unset LD_PRELOAD LD_LIBRARY_PATH
+        if [ "$launch_mode" = steam ]; then export PABOX_STEAM_ROOT="$runtime"; fi
         export GCONV_PATH="$session/game-gconv${GCONV_PATH:+:$GCONV_PATH}"
         exec "$@"
     ) > "$session/game.log" 2>&1 &
-    game_pid=$!
-    wait_for_game
-}
-
-run_game() {
-    set -- /system/bin/env -u LD_PRELOAD "GCONV_PATH=$session/game-gconv${GCONV_PATH:+:$GCONV_PATH}" "$@"
-    if [ -s "$session/game-bindings" ]; then
-        while IFS= read -r binding; do
-            set -- -b "$binding" "$@"
-        done < "$session/game-bindings"
-    fi
-    run_proot --sysvipc --link2symlink --kill-on-exit -r / \
-        -b "$session:/tmp" -b "$session/shm:/dev/shm" \
-        -b "$session/resolv.conf:/etc/resolv.conf" \
-        -b "$runtime/ld-linux-aarch64.so.1:/lib/ld-linux-aarch64.so.1" \
-        -b "$runtime/software-gl/etc/fonts:/etc/fonts" \
-        -b "$runtime/software-gl/usr/share/fonts/truetype:/usr/share/fonts/truetype" \
-        "$@" > "$session/game.log" 2>&1 &
     game_pid=$!
     wait_for_game
 }
@@ -765,17 +711,16 @@ launch_game() {
         game_preload="${game_preload:+$game_preload:}$game/lib64/libsndio.so.6.1"
     fi
     export BOX64_LD_PRELOAD="$game_preload"
-    path=proot
-    if [ "$backend" = local ] && [ -s "$session/local-game-path" ]; then path=direct; fi
     printf 'Launching %s + SimpleFPEWrapper\n' "$renderer" >&2
     [ -x "$translator" ] || trace_launch "warning=translator-not-executable"
     [ -r "$worker/libpridroid_worker_egl.so" ] || trace_launch "warning=worker-egl-unreadable"
     [ -r "$native/libSimpleFPEWrapper.so" ] || trace_launch "warning=fpe-library-unreadable"
     [ -r "$game/PrisonArchitect.x86_64" ] || trace_launch "warning=game-binary-unreadable"
     worker_status=0
-    run_worker "$path" || worker_status=$?
+    run_worker || worker_status=$?
     if grep -Eq 'First (nonblack|Vulkan) GPU frame delivered to Android' "$session/game.log"; then
         frame_marker=present
+        touch "$husk/cache-warm" || true
     else
         frame_marker=missing
     fi

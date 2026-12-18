@@ -23,7 +23,7 @@ LAB_ENV = """lab_log=1
     esac
     trace_launch "lab mode=$lab_mode box64Log=$lab_log jit=$lab_jit"
     export BOX64_DYNAREC=$lab_jit BOX64_DYNAREC_CALLRET=0 BOX64_LOG=$lab_log"""
-CHOICE = '    path=proot\n'
+CHOICE = '    run_worker || worker_status=$?\n'
 LAB_CHOICE = """    if [ "$lab_mode" != base ]; then
         translator="$native/libpabox_box64_lab.so"
         cache_policy=BOX64_DYNACACHE=0

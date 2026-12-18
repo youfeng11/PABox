@@ -26,6 +26,17 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+val verifyHuskRuntime = tasks.register<Exec>("verifyHuskRuntime") {
+    group = "verification"
+    description = "Verify that the bundled Husk binaries match their source build record"
+    workingDir(rootProject.projectDir)
+    commandLine(
+        if (System.getProperty("os.name").startsWith("Windows")) "python" else "python3",
+        "tools/steam-graphics/prepare-husk.py", "--check",
+    )
+}
+tasks.named("preBuild").configure { dependsOn(verifyHuskRuntime) }
+
 /** Build the Linux helpers for the ARM64 Steam probe and the x86-64 game. */
 abstract class BuildSteamHelpers : DefaultTask() {
     @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE)
@@ -224,6 +235,8 @@ android {
         jniLibs {
             // Standalone executables need a filesystem path after installation.
             useLegacyPackaging = true
+            // The Husk loader carries its own appended executable segment.
+            keepDebugSymbols += "**/libpabox_husk.so"
         }
     }
 

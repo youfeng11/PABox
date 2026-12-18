@@ -15,20 +15,22 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 HERE = Path(__file__).resolve().parent
-KIT = HERE if (HERE / "PABox-PRoot.apk").exists() else HERE.parents[1] / "_device-lab"
+KIT = HERE if (HERE / "PABox-HuskStart.apk").exists() else HERE.parents[1] / "_device-lab"
 SDK = Path(os.environ.get("ANDROID_HOME", os.environ.get("ANDROID_SDK_ROOT", "D:/SDK")))
 ADB = shutil.which("adb") or str(SDK / "platform-tools/adb.exe")
 CLI = shutil.which("android") or "android"
 LAB = "com.youfeng.pabox.lab"
 GAME = "com.youfeng.pabox.labgame"
 MAIN = "com.youfeng.pabox.LauncherActivity"
-SIZES = {"PRoot": 100000, "Probe": 10000000, "Loader": 20000000, "GameLab": 400000000}
+SIZES = {"HuskStart": 100000, "Probe": 10000000, "Loader": 20000000, "GameLab": 400000000}
 SAFETY = 12  # reserve time for the final log read
+ELF_ALIGNMENT = "ELF load command address/offset not page-aligned"
 LABELS = {
     "OK": "检查通过",
-    "PROOT_DENIED": "PRoot 的 ptrace 被拒绝，X11 无法启动",
+    "PROOT_DENIED": "旧版 PRoot 的 ptrace 被拒绝，X11 无法启动",
     "ABI_MISMATCH": "ARM64 预加载库与宿主加载器架构不符",
-    "PROOT_FAILED": "PRoot 子进程未通过，检查 proot.log",
+    "ELF_PAGE_ALIGNMENT": "ELF 段未按系统页大小对齐，请核对设备页大小和报错组件的版本",
+    "HUSK_FAILED": "Husk 子进程未通过，检查 runtime.log",
     "X11_FAILED": "X11 未就绪，检查 x.log",
     "EARLY_ILL": "X11 连接前非法指令或退出 132，进程位置待查",
     "SIGSEGV_AFTER_UUID": "加载记录停在 libuuid，尚未见 libsndio，进程发生段错误",
@@ -124,8 +126,8 @@ SAFE_GAME = re.compile(
     r"Applying [0-9]+ .*Relocation|Refreshing .*TLS|Loading needed|[Rr]elocating symbols|"
     r"^WindowManagerSDL2 :: Main|^PABox AOT|First (?:nonblack|Vulkan) GPU frame|"
     r"^OpenGL (?:Renderer|Vendor|Version)|Could not connect to the GPU|Could not load the selected renderer|"
-    r"error (?:loading|initializing)|undefined symbol|symbol lookup error|"
-    r"^LAB |^INSTRUMENTATION_(?:STATUS|RESULT|CODE)|^LAB_PROOT_OK|^LAB_X11_OK|^stage=|"
+    rf"error (?:loading|initializing)|undefined symbol|symbol lookup error|{re.escape(ELF_ALIGNMENT)}|"
+    r"^LAB |^INSTRUMENTATION_(?:STATUS|RESULT|CODE)|^LAB_HUSK_OK|^LAB_X11_OK|^stage=|"
     r"^boot_s=|^epoch_s=|^failure=|^game=|^desktop=|^exitCode=|^touchPatch=|"
     r"^proot (?:error|info)|ptrace\(TRACEME\)|Illegal instruction|Segmentation fault|"
     r"CANNOT LINK EXECUTABLE|is for EM_|exec format error|^Launching |^Fatal server error|"
@@ -175,6 +177,8 @@ def select_log(text):
 
 def classify(log, stage="session"):
     # Classify observations, never attribute a crash to the last printed library.
+    if ELF_ALIGNMENT in log:
+        return "ELF_PAGE_ALIGNMENT"
     if "ptrace(TRACEME)" in log and "Operation not permitted" in log:
         return "PROOT_DENIED"
     if re.search(r"is for EM_AARCH64 .*instead of EM_X86_64|Exec format error", log, re.I):
@@ -184,8 +188,8 @@ def classify(log, stage="session"):
         return "EARLY_ILL"
     if "failure=x11-start" in log or "containerExit=21" in log:
         return "X11_FAILED"
-    if re.search(r"LAB proot exit=(?!0\b)\d+", log):
-        return "PROOT_FAILED"
+    if re.search(r"LAB runtime exit=(?!0\b)\d+", log):
+        return "HUSK_FAILED"
     if re.search(r"LAB x11 exit=(?!0\b)\d+", log):
         return "X11_FAILED"
     sig = re.search(r"(?:workerExit=|LAB worker exit=)139\b|Segmentation fault", log)
@@ -203,7 +207,7 @@ def classify(log, stage="session"):
         return "WORKER_FAILED"
     if re.search(r"First (?:nonblack|Vulkan) GPU frame delivered to Android|frameMarker=present|visible=true game=true gpu=true", log):
         return "FRAME"
-    if stage == "proot" and "LAB_PROOT_OK" in log and "LAB proot exit=0" in log:
+    if stage == "runtime" and "LAB_HUSK_OK" in log and "LAB runtime exit=0" in log:
         return "OK"
     if "LAB worker exit=0" in log:
         if stage.startswith("loader") and "LAB_GAME_ENTRY_READY" in log:
@@ -219,7 +223,7 @@ def zip_report(path):
     with zipfile.ZipFile(path) as z:
         if len(z.infolist()) > 2000:
             raise LabError("Unexpected archive size")
-        prefix = re.compile(r"^(live/\d+|history/session-\d+)/(?:runtime\.log|startup\.log|x\.log|launch\.log|game\.log)$")
+        prefix = re.compile(r"^(live/\d+|history/session-\d+)/(runtime|startup|x|launch|game|husk|steam|webhelper)\.log$")
         for f in z.infolist():
             m = prefix.fullmatch(f.filename)
             if not m:
@@ -227,7 +231,13 @@ def zip_report(path):
             if f.file_size > 32 * 1024 * 1024:
                 raise LabError("Log too large for offline reader")
             # Read only known log entries. Never extract arbitrary paths or execute log text.
-            groups.setdefault(m.group(1), []).append(select_log(z.read(f).decode("utf-8", "replace")))
+            body = z.read(f).decode("utf-8", "replace")
+            if m.group(2) in {"steam", "webhelper"}:
+                # Only the loader verdict is relevant here. Never mix browser logs with game crashes.
+                if ELF_ALIGNMENT not in body:
+                    continue
+                body = ELF_ALIGNMENT
+            groups.setdefault(m.group(1), []).append(select_log(body))
     rows = []
     for name, logs in sorted(groups.items()):
         text = "\n".join(logs)
@@ -242,8 +252,8 @@ def zip_report(path):
 def kit_files(depth):
     if depth == "game-only":
         return ["GameLab"]
-    names = ["PRoot"]
-    if depth != "proot":
+    names = ["HuskStart"]
+    if depth != "runtime":
         names += ["Probe" if depth == "probe" else "Loader"]
     if depth == "game":
         names.append("GameLab")
@@ -261,7 +271,7 @@ def check_files(depth, detail=True):
             raise LabError(f"Missing or incomplete build: {target.name}")
         with zipfile.ZipFile(target) as z:
             entries = set(z.namelist())
-            needed = {"AndroidManifest.xml", "classes.dex", "lib/arm64-v8a/libpridroid_steam_proot.so"}
+            needed = {"AndroidManifest.xml", "classes.dex", "lib/arm64-v8a/libpabox_husk.so"}
             if name == "GameLab":
                 needed.update(["assets/steam-game/game.tar.zst.part", "lib/arm64-v8a/libpabox_box64_lab.so"])
                 if GAME.encode("utf-16le") not in z.read("AndroidManifest.xml"):
@@ -377,7 +387,7 @@ class Runner:
     def install(self, tag):
         package = GAME if tag == "GameLab" else LAB
         size = apk(tag).stat().st_size
-        reserve = 104 if package == GAME else (12 if tag == "PRoot" else 35)
+        reserve = 104 if package == GAME else (12 if tag == "HuskStart" else 35)
         available = self.remaining - reserve - SAFETY
         if available < 5:
             raise Deadline("Insufficient time for next install")
@@ -419,10 +429,10 @@ class Runner:
     def probe(self, mode):
         start = time.monotonic()
         text = self.shell(f"echo LAB_TIME=$(date +%s); am instrument -w -r -e mode {mode} {LAB}/.BootProbe",
-                          timeout=85 if mode != "proot" else 32)
+                          timeout=85 if mode != "runtime" else 32)
         paths = {
-            "proot": "proot.log",
-            "base": "proot.log x11.log session/x.log session/xkb.log session/startup.log worker.log",
+            "runtime": "runtime.log",
+            "base": "runtime.log x11.log runtime/session/x.log runtime/session/husk.log runtime/session/startup.log worker.log",
         }.get(mode, "worker.log")
         text += "\n" + self.shell(
             f"""run-as {LAB} sh -c 'cd files/lab || exit 1; for f in {paths}; do """
@@ -453,8 +463,9 @@ class Runner:
     def game_logs(self, tail=False):
         # Read only lab app files and a bounded subset of launcher.log. Never export device logcat.
         amount = 35 if tail else 1150
-        query = ("cd cache || exit 1; for f in pa[0-9]*/startup.log pa[0-9]*/runtime.log "
-                 "pa[0-9]*/x.log pa[0-9]*/launch.log pa[0-9]*/game.log; do "
+        # Read the link owned by the active Husk session, never a prior run's directory.
+        query = ("cd files/steam-runtime/tmp 2>/dev/null || exit 0; [ -f .pabox-session ] || exit 0; "
+                 "for f in startup.log runtime.log x.log husk.log launch.log game.log; do "
                  "if [ -f \"$f\" ];then echo ===$f; "
                  f"tail -n {amount} \"$f\"; fi;done")
         return self.shell(f"run-as {GAME} sh -c '{query}'", check=False)
@@ -517,12 +528,12 @@ class Runner:
         if depth == "game-only":
             self.full_game()
             return
-        self.install("PRoot")
-        if self.probe("proot") != "OK" or depth == "proot":
+        self.install("HuskStart")
+        if self.probe("runtime") != "OK" or depth == "runtime":
             return
         self.install("Probe" if depth == "probe" else "Loader")
         basic = self.probe("base")
-        if basic in ("PROOT_DENIED", "PROOT_FAILED", "ABI_MISMATCH", "X11_FAILED", "DEVICE_IO"):
+        if basic in ("PROOT_DENIED", "HUSK_FAILED", "ABI_MISMATCH", "ELF_PAGE_ALIGNMENT", "X11_FAILED", "DEVICE_IO"):
             return
         if basic != "OK" and self.remaining > 60:
             self.probe("interpreter")
@@ -554,7 +565,7 @@ class Runner:
             return
         self.shell(f"cmd locale set-app-locales {GAME} --locales zh-CN", check=False)
         status = self.game("base")
-        if status in ("FRAME", "PROOT_DENIED", "X11_FAILED", "ABI_MISMATCH", "EARLY_ILL"):
+        if status in ("FRAME", "PROOT_DENIED", "X11_FAILED", "ABI_MISMATCH", "ELF_PAGE_ALIGNMENT", "EARLY_ILL"):
             return
         if self.remaining > 70:
             self.game("trace")
@@ -807,7 +818,7 @@ def report(out, steps, release, problem, seconds):
                 lines += ["匹配该轮 Box64 的函数", "", *["- " + f for f in decoded], ""]
         except (OSError, LabError, struct.error) as e:
             lines.append("地址未解析，已保留对应日志。")
-    lines += ["## 判读范围", "", "PRoot 与 X11 失败时尚未运行游戏。合成探针验证基础加载能力。"
+    lines += ["## 判读范围", "", "Husk 与 X11 失败时尚未运行游戏。合成探针验证基础加载能力。"
               "私有加载测试在游戏入口前停止。完整包以首帧作为此次验证终点。"
               "最后出现的库名、信号处理器收到的信号均不能单独确认根因。", ""]
     (out / "report.md").write_text("\n".join(lines), encoding="utf-8")
@@ -824,7 +835,7 @@ def main():
     z.add_argument("archive", type=Path, nargs="+")
     for key in ("run", "cloud"):
         p = sub.add_parser(key)
-        p.add_argument("--depth", choices=("proot", "probe", "loader", "game", "game-only"), default="probe")
+        p.add_argument("--depth", choices=("runtime", "probe", "loader", "game", "game-only"), default="probe")
         p.add_argument("--matrix", action="store_true", help="Additional pre-entry comparisons only")
         p.add_argument("--repeat", type=int, choices=(1, 2, 3), default=2)
         p.add_argument("--seconds", type=int, default=420)

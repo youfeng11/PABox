@@ -16,7 +16,7 @@ internal object SessionLogs {
         "state" to 1, "engine" to 1, "game-backend" to 1,
         "game.log" to 1024, "launch.log" to 128, "steam-initial-crash.log" to 128,
         "steam.log" to 192, "webhelper.log" to 192, "desktop-gpu.log" to 96,
-        "x.log" to 64, "ipc.log" to 64, "workshop-trust.log" to 32, "xkb.log" to 16,
+        "x.log" to 64, "husk.log" to 32, "steam-shutdown.log" to 4, "workshop-trust.log" to 32, "xkb.log" to 16,
     )
     val steamFiles = listOf(
         "connection_log.txt", "content_log.txt", "cloud_log.txt", "webhelper_gpu.txt", "workshop_log.txt"
@@ -123,13 +123,14 @@ internal object SessionLogs {
         }
     }
 
-    fun liveSessions(cache: File) = cache.listFiles().orEmpty().filter {
+    fun liveSessions(cache: File, files: File? = null) = (cache.listFiles().orEmpty().asList() +
+        files?.resolve("steam-runtime")?.listFiles().orEmpty()).filter {
         it.name.matches(Regex("pa[0-9]+")) && Files.isDirectory(it.toPath(), NOFOLLOW_LINKS) &&
             Files.isRegularFile(it.resolve(".pabox-session").toPath(), NOFOLLOW_LINKS)
     }.sortedByDescending { it.lastModified() }
 
     fun snapshot(files: File, cache: File, folder: File): String = buildString {
-        val live = liveSessions(cache).firstOrNull()
+        val live = liveSessions(cache, files).firstOrNull()
         append(extract(File(files, "crash_uncaught.log"), 64))
         if (live != null) append(session(live))
         append(extract(File(files, LauncherLog.FILE), 384, launcher = true))

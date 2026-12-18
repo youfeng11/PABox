@@ -23,9 +23,8 @@ TOOLS = SDK / "build-tools/36.0.0"
 JAR = SDK / "platforms/android-37.2/android.jar"
 LLVM = SDK / "ndk/29.0.13113456/toolchains/llvm/prebuilt/windows-x86_64/bin"
 NATIVE = "lib/arm64-v8a/"
-PROOT = ["libpridroid_steam_proot.so", "libpridroid_steam_proot_loader.so",
-         "libpridroid_steam_talloc.so", "libandroid-shmem.so"]
-WORKER = ["libpridroid_worker_egl_host.so", "libpridroid_steam_xvfb_ids.so",
+HUSK = ["libpabox_husk.so"]
+WORKER = ["libpridroid_worker_egl_host.so",
           "libpridroid_steam_posix_shm.so", "libmobileglues.so",
           "libSimpleFPEWrapper.so", "libpabox_box64.so"]
 
@@ -42,15 +41,14 @@ def shell(apk):
         i = original.index(start)
         return original[i:original.index(end, i)].rstrip()
 
-    script = script.replace("# @PROOT@", section("run_proot() {", "\n}\n") + "\n}")
-    script = script.replace("# @READ_SERVER@", section("read_x_server() {", "\ncleanup()"))
-    script = script.replace("# @X11@", section("export PRIDROID_X11_RUNTIME=", '\nif [ "$backend" = steam ]; then'))
-    if "Xvfb" not in script or "run_proot()" not in script or "stage=x11-ready" not in script:
+    script = script.replace("# @HUSK@", section('husk_libs=', "steam_libs="))
+    script = script.replace("# @X11@", section("# Xvfb allocates", '\nif [ "$backend" = steam ]; then'))
+    if "Xvfb" not in script or "husk_env()" not in script or "stage=x11-ready" not in script:
         raise ValueError("Review launcher changes")
     return script.encode()
 
 
-def synthetic():
+def synthetic(*, futex=False):
     # No game libraries. The linker-only import stubs never enter the APK.
     clang = LLVM / "clang.exe"
     linker = LLVM / "ld.lld.exe"
@@ -59,7 +57,7 @@ def synthetic():
     base = [linker, "-m", "elf_x86_64", "--no-as-needed", "--build-id=none"]
     stubs = {
         "libz.so.1": [], "libresolv.so.2": [], "libuuid.so.1": ["uuid_unparse_lower"],
-        "libc.so.6": ["_exit", "write"], "ld-linux-x86-64.so.2": ["__tls_get_addr"],
+        "libc.so.6": ["_exit", "write"] + (["syscall"] if futex else []), "ld-linux-x86-64.so.2": ["__tls_get_addr"],
         "libasound.so.2": ["snd_asoundlib_version"], "libm.so.6": [], "libGL.so.1": [],
     }
     for name, functions in stubs.items():
@@ -100,7 +98,7 @@ def runtime(apk):
             name = entry.name
             if entry.issym():
                 links[name] = entry.linkname
-            elif entry.isfile() and (name.startswith(("x11-test/", ".pabox-library-data/"))
+            elif entry.isfile() and (name.startswith(("x11-test/", "shell-tools/usr/bin/bash", ".pabox-library-data/"))
                     or str(PurePosixPath(name).parent) in {d[:-1] or "." for d in dirs}):
                 if entry.size < 40 * 1024 * 1024:
                     data[name] = archive.extractfile(entry).read()
@@ -114,10 +112,16 @@ def runtime(apk):
             name = posixpath.normpath(posixpath.join(posixpath.dirname(name), links[name]))
         raise ValueError("Link loop")
 
-    output = {}
+    output = {"runtime/bin/sh": data["shell-tools/usr/bin/bash"]}
+    with tarfile.open(fileobj=BytesIO(apk.read("assets/husk-0.0.41.tar.xz")), mode="r:xz") as bundle:
+        for entry in bundle:
+            if not entry.isfile() or "/" in entry.name:
+                raise ValueError("Invalid Husk asset")
+            output["runtime/husk-0.0.41/" + entry.name] = bundle.extractfile(entry).read()
     queue = deque(["ld-linux-aarch64.so.1", "libz.so.1", "libuuid.so.1", "libasound.so.2",
                    "libresolv.so.2", "libm.so.6", "libpthread.so.0", "libdl.so.2", "libbsd.so.0",
                    "librt.so.1", "libgcc_s.so.1", "libstdc++.so.6", "libutil.so.1"])
+    queue.extend(dependencies(output["runtime/bin/sh"]))
     for name in ("x11-test/usr/bin/Xvfb", "x11-test/usr/bin/xkbcomp"):
         output["runtime/" + name] = data[name]
         queue.extend(dependencies(data[name]))
@@ -148,7 +152,7 @@ def runtime(apk):
     return output
 
 
-def package(apk, tag, payload, libraries):
+def package(apk, tag, payload, libraries, *, extra_native=None):
     # Use only the Android development key. Never touch the PABox release keystore.
     development_key = Path.home() / ".android/debug.keystore"
     if not development_key.exists():
@@ -165,13 +169,17 @@ def package(apk, tag, payload, libraries):
         z.write(WORK / "lab.zip", "assets/lab.zip", ZIP_STORED)
         for entry in libraries:
             z.writestr(NATIVE + entry, apk.read(NATIVE + entry), ZIP_DEFLATED)
+        for name, data in (extra_native or {}).items():
+            if not re.fullmatch(r"lib[\w-]+\.so", name):
+                raise ValueError("Invalid test library name")
+            z.writestr(NATIVE + name, data, ZIP_DEFLATED)
         if tag == "Loader":
             diag = OUT / "work/trace/arm64-v8a/libpabox_box64_loader.so"
             z.write(diag, NATIVE + diag.name, ZIP_DEFLATED)
         for entry in apk.namelist():
             if not entry.startswith("assets/licenses/") or entry.endswith("/"):
                 continue
-            if tag != "PRoot" or any(part in entry for part in ("proot-", "libtalloc-", "libandroid-shmem-")):
+            if tag != "HuskStart" or any(part in entry for part in ("husk-", "glibc-", "bash-", "ncurses-")):
                 z.writestr(entry, apk.read(entry), ZIP_DEFLATED)
     run(TOOLS / "zipalign.exe", "-f", "-P", "16", "4", "empty.apk", "aligned.apk")
     out = OUT / ("PABox-" + tag + ".apk")
@@ -211,18 +219,20 @@ def main():
     WORK.mkdir(parents=True, exist_ok=True)
     (WORK / "classes").mkdir(exist_ok=True)
     run(JAVA / "javac.exe", "-encoding", "UTF-8", "--release", "11", "-classpath", JAR,
-        "-d", "classes", SRC / "BootProbe.java")
+        "-d", "classes", SRC / "BootProbe.java", SRC / "ProbeActivity.java")
     run(TOOLS / "d8.bat", "--min-api", "30", "--lib", JAR, "--output", WORK,
-        WORK / "classes/com/youfeng/pabox/lab/BootProbe.class")
+        *sorted((WORK / "classes/com/youfeng/pabox/lab").glob("*.class")))
     with ZipFile(args.apk) as apk:
         files = {"probe.sh": shell(apk)}
-        package(apk, "PRoot", files, PROOT)
+        bundle = runtime(apk)
+        files.update({k: v for k, v in bundle.items() if k.startswith(("runtime/husk-", "runtime/bin/sh", "runtime/libtinfo."))})
+        package(apk, "HuskStart", files, HUSK)
         files.update(synthetic())
-        files.update(runtime(apk))
-        package(apk, "Probe", files, PROOT + WORKER)
+        files.update(bundle)
+        package(apk, "Probe", files, HUSK + WORKER)
         if args.private_loader:
             files.update(private_files(apk))
-            package(apk, "Loader", files, PROOT + WORKER)
+            package(apk, "Loader", files, HUSK + WORKER)
 
 
 if __name__ == "__main__":

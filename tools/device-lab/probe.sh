@@ -12,34 +12,36 @@ case "$variant" in
 esac
 runtime=$root/runtime
 worker=$root/worker
-session=$root/session
+session=$runtime/session
 screen_width=1300
 screen_height=585
 x11=$runtime/x11-test
 home=$root/home
-proot=$native/libpridroid_steam_proot.so
+ldr=$native/libpabox_husk.so
+husk=$runtime/husk-0.0.41
 linux_libs=$runtime
 mkdir -p "$session"/.X11-unix "$session"/shm "$session"/framebuffer "$home"/run "$root/shader"
 export HOME="$home" PATH=/system/bin LANG=C LC_ALL=C TMPDIR="$session" STEAM_TMP="$session"
-export STEAM_ARM64_TMP_ROOT="$session" STEAM_ARM64_SHM_ROOT="$session/shm" PRIDROID_STEAM_SHM_DIR="$session/shm"
+export PRIDROID_STEAM_SHM_DIR="$session/shm"
 export XDG_RUNTIME_DIR="$home/run" XLOCALEDIR="$x11/usr/share/X11/locale"
-export PROOT_TMP_DIR="$session" PROOT_LOADER="$native/libpridroid_steam_proot_loader.so"
 export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe LIBGL_KOPPER_DISABLE=true
-# @PROOT@
+mkdir -p "$runtime/usr/bin" "$runtime/usr/share/X11" "$runtime/var/lib/xkb" "$runtime/run/husk/ipc" "$runtime/dev"
+[ -L "$runtime/tmp" ] || ln -s session "$runtime/tmp"
+[ -L "$runtime/dev/shm" ] || ln -s ../session/shm "$runtime/dev/shm"
+# @HUSK@
 
-if [ "$mode" = proot ]; then
-    run_proot --sysvipc --link2symlink --kill-on-exit -r / -w "$session" -b "$session:/tmp" \
-        /system/bin/env -u LD_PRELOAD /system/bin/sh -c 'printf "LAB_PROOT_OK\n"'
+if [ "$mode" = runtime ]; then
+    (cd "$runtime"; husk_env "$husk_libs"
+        exec "$ldr" --library-path "$husk_libs" bin/sh -c 'test -d /tmp/shm && printf "LAB_HUSK_OK\n"')
+    exit $?
 fi
 
 if [ "$mode" = x11 ]; then
     x_pid=
-    x_server=
-    # @READ_SERVER@
+    ln -sf ../../x11-test/usr/bin/xkbcomp "$runtime/usr/bin/xkbcomp"
+    ln -sf ../../../x11-test/usr/share/X11/xkb "$runtime/usr/share/X11/xkb"
     cleanup() {
         trap '' INT TERM HUP
-        read_x_server
-        [ -z "$x_server" ] || kill "$x_server" 2>/dev/null || :
         [ -z "$x_pid" ] || kill "$x_pid" 2>/dev/null || :
         wait "$x_pid" 2>/dev/null || :
     }

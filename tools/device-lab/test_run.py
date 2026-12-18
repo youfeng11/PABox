@@ -45,7 +45,7 @@ class LaunchScript(unittest.TestCase):
         subprocess.run([shell, "-n", str(script)], check=True)
         text = script.read_text(encoding="utf-8")
         setup = text[text.index("    game_preload="):text.index("    game_has_run=1")]
-        choice = text[text.index('    translator="$runtime/box64-linux"'):text.index("    path=proot")]
+        choice = text[text.index('    translator="$runtime/box64-linux"'):text.index("    printf 'Launching %s")]
         program = 'session="$PWD"\ngame="$session/Prison Architect"\nnative="$session"\nruntime="$session"\n' + setup + "\n" + choice + """
 printf '%s\\n' "$BOX64_LD_PRELOAD"
 """
@@ -122,6 +122,18 @@ class Analysis(unittest.TestCase):
                 f.writestr("../other", "ignored")
             self.assertEqual(dict(run.zip_report(z)), {"live/1": "SIGSEGV_AFTER_UUID", "history/session-1": "PROOT_DENIED"})
 
+    def test_alignment_error_in_steam_log_has_its_own_verdict(self):
+        line = "steam: error while loading shared libraries: " + run.ELF_ALIGNMENT
+        self.assertEqual(run.classify(run.select_log(line + "\ncontainerExit=21")), "ELF_PAGE_ALIGNMENT")
+        with tempfile.TemporaryDirectory() as tmp:
+            z = Path(tmp) / "alignment.zip"
+            with zipfile.ZipFile(z, "w") as f:
+                f.writestr("live/1/steam.log", line)
+                f.writestr("live/1/startup.log", "stage=steam-start exit=127")
+                f.writestr("history/session-2/webhelper.log", "Segmentation fault")
+                f.writestr("history/session-2/game.log", "First nonblack GPU frame delivered to Android")
+            self.assertEqual(dict(run.zip_report(z)), {"live/1": "ELF_PAGE_ALIGNMENT", "history/session-2": "FRAME"})
+
     def test_only_tap_correct_action(self):
         xml = '<?xml version="1.0"?><hierarchy><node text="开始游戏" package="' + run.GAME + '" bounds="[4,6][40,60]"/></hierarchy>'
         self.assertEqual(run.lab_tap(xml), ("开始游戏", 22, 33))
@@ -137,15 +149,36 @@ class Workflow(unittest.TestCase):
         self.out = Path(tmp.name)
         self.r = run.Runner("lab", self.out, time.monotonic() + 410)
 
+    def test_live_game_logs_only_read_the_bound_desktop(self):
+        shell = shutil.which("sh")
+        if not shell and os.name == "nt" and shutil.which("git"):
+            shell = str(Path(shutil.which("git")).parents[1] / "bin/sh.exe")
+        root = self.out / "files/steam-runtime"
+        active = root / "tmp"
+        active.mkdir(parents=True)
+        (active / "husk.log").write_text("active only")
+        (self.out / "cache/pa1").mkdir(parents=True)
+        (self.out / "cache/pa1/game.log").write_text("obsolete")
+        def read(command, check):
+            prefix = f"run-as {run.GAME} sh -c '"
+            self.assertTrue(command.startswith(prefix) and command.endswith("'"))
+            return subprocess.check_output([shell, "-c", command[len(prefix):-1]], text=True, cwd=self.out)
+        with patch.object(self.r, "shell", side_effect=read):
+            self.assertEqual(self.r.game_logs(), "")
+            (active / ".pabox-session").touch()
+            result = self.r.game_logs(tail=True)
+            self.assertIn("active only", result)
+            self.assertNotIn("obsolete", result)
+
     def test_abi_error_ends_after_small_package(self):
         with patch.object(self.r, "install") as install, patch.object(self.r, "probe", return_value="ABI_MISMATCH"):
             self.r.execute("game", 3)
-            install.assert_called_once_with("PRoot")
+            install.assert_called_once_with("HuskStart")
 
     def test_matrix_no_full_game_and_precise_phase(self):
         with patch.object(self.r, "install") as install, patch.object(self.r, "probe", return_value="OK") as probe:
             self.r.execute("loader", 1, True)
-            self.assertEqual([i.args[0] for i in install.call_args_list], ["PRoot", "Loader"])
+            self.assertEqual([i.args[0] for i in install.call_args_list], ["HuskStart", "Loader"])
             self.assertIn("loader-preload", [i.args[0] for i in probe.call_args_list])
             self.assertEqual(probe.call_count, 9)
         detail = "LAB worker exit=139\nLAB_ELF library begin libsndio.so.6.1\nLAB_IO header begin"
@@ -153,11 +186,11 @@ class Workflow(unittest.TestCase):
         self.assertEqual(run.classify(detail + "\nLAB_ELF library end libsndio.so.6.1"), "WORKER_SEGV")
 
     def test_loader_reproduction_does_not_transfer_game(self):
-        result = {"proot": "OK", "base": "OK", "loader": "SIGSEGV_AFTER_UUID",
+        result = {"runtime": "OK", "base": "OK", "loader": "SIGSEGV_AFTER_UUID",
                   "loader-trace": "WORKER_SEGV", "loader-interpreter": "OK"}
         with patch.object(self.r, "install") as install, patch.object(self.r, "probe", side_effect=result.get) as probe:
             self.r.execute("game", 2)
-            self.assertEqual([i.args[0] for i in install.call_args_list], ["PRoot", "Loader"])
+            self.assertEqual([i.args[0] for i in install.call_args_list], ["HuskStart", "Loader"])
             self.assertEqual([i.args[0] for i in probe.call_args_list], list(result))
 
     def test_complete_branch_and_first_frame(self):

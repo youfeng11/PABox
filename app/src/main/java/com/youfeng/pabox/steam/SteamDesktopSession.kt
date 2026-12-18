@@ -24,6 +24,7 @@ import com.youfeng.pabox.steam.install.SteamGameInstallation
 import com.youfeng.pabox.steam.install.SteamInstallProgress
 import com.youfeng.pabox.steam.install.pendingPrisonArchitectAgreement
 import com.youfeng.pabox.steam.runtime.DatRepacker
+import com.youfeng.pabox.steam.runtime.HuskRuntime
 import com.youfeng.pabox.steam.runtime.RuntimeLibraries
 import com.youfeng.pabox.steam.runtime.SteamClientInstall
 import com.youfeng.pabox.steam.runtime.SteamContainerLocale
@@ -123,20 +124,8 @@ class SteamDesktopSession private constructor(
         if (isCancelled()) return
         val overlays = archives + patches?.overlays.orEmpty()
         recordRuntime("touchPatch=${patches?.touchState != null} overlays=${overlays.size}")
-        if (overlays.isNotEmpty()) {
-            val bindings = overlays.map { (name, overlay) ->
-                "${overlay.toFile().canonicalPath}:${gameDirectory.resolve(name)}"
-            }
-            Files.write(directory.resolve("game-bindings"), bindings, Charsets.UTF_8)
-        }
-        if (!usesSteam && !Files.exists(context.cacheDir.toPath().resolve("force-game-proot"))) {
-            try {
-                LocalGameView.prepare(directory, gameDirectory, overlays)
-            } catch (failure: IOException) {
-                recordStartup("warning=local-links-fallback")
-                Log.w(TAG, "Cannot prepare local game links, using PRoot", failure)
-            }
-        }
+        // Steam and local games both run directly, with the same session-owned overlays.
+        LocalGameView.prepare(directory, gameDirectory, overlays)
         touchState = patches?.touchState?.apply {
             configureRoomTool(context.getString(R.string.map_clear_rooms), touchAdaptation)
         }
@@ -199,7 +188,7 @@ class SteamDesktopSession private constructor(
 
         val builder = ProcessBuilder(
             "/system/bin/sh", script.toString(), runtimeDirectory.toString(), context.applicationInfo.nativeLibraryDir,
-            appData.toString(), directory.toString(), gameDirectory.toString(), context.dataDir.path,
+            appData.toString(), directory.toString(), gameDirectory.toString(), HuskRuntime.BUNDLE,
             width.toString(), height.toString(), gameUiScale, worker,
             if (usesSteam) "steam" else "local",
         )
@@ -310,7 +299,6 @@ class SteamDesktopSession private constructor(
             "steam=$steamLaunch")
         Files.write(directory.resolve("engine"), engine.toByteArray(Charsets.US_ASCII))
         Files.deleteIfExists(directory.resolve("game-ready"))
-        Files.deleteIfExists(directory.resolve("game-bindings"))
         Files.deleteIfExists(directory.resolve("local-game-path"))
         Files.deleteIfExists(directory.resolve("game-touch-state"))
         touchState = null
@@ -527,8 +515,16 @@ class SteamDesktopSession private constructor(
             LauncherLog.line("startup stage=files-ready complete=$launchFilesReady")
             if (!usesSteam && !launchFilesReady) throw IOException("Local game files are incomplete")
             if (cancelled.asBoolean) throw InterruptedException("Session preparation was cancelled")
-            return SteamDesktopSession(app, mode, cancelled, appData, root, SessionCache.create(cache),
-                game, usesSteam, launchFilesReady, installation, libraries, accounts)
+            SessionCache.reap(root, app.noBackupFilesDir.resolve("reports"), legacy = false)
+            val session = SessionCache.create(root)
+            try {
+                HuskRuntime.bindSession(root, session)
+                return SteamDesktopSession(app, mode, cancelled, appData, root, session,
+                    game, usesSteam, launchFilesReady, installation, libraries, accounts)
+            } catch (failure: Exception) {
+                SessionCache.release(session)
+                throw failure
+            }
         }
     }
 

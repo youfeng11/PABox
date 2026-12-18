@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "inputs": {
+    "tools/steam-graphics/husk/build.json": "27e040092e30f92d770187d8c893fea513fb91acba80c70bdf5355ee2533dfed",
+    "tools/steam-graphics/prepare-husk.py": "c58a1e318a6b7431f573b5b090b274105ac9261c1cedada24d031cdf35609391",
+    "tools/steam-graphics/build-husk-loader.py": "44d53f78bb4d9ac5daef08368762f3f9d1a7c6f26f760ab030f8b646d082ac8b",
+    "tools/steam-graphics/pack-runtime.py": "978d55274bc5f7c70b75e7d7b7c5bf1873703893fa33c81219105a37df3eacef",
+    "tools/steam-graphics/game-ipc.rs": "e90c76362fde769d6dc12873ac8ff2a59e03ad6c47c98d71b819ae076b6b8a9c",
+    "tools/steam-graphics/pabox-husk.rs": "23d5c6319d49ee0b772ba2f2341e6d8c279927413cebd4d6291f1303996605b7",
+    "tools/steam-graphics/desktop/husk-steam.c": "2dd2521e51f5bd6e4f29587df809ce9350727837fc918a3c74ac369480f1201e",
+    "tools/box64-aot/steam_futex.h": "ceb6ebbc14964677d1f4eb60ecc3816626620243fad13039891e78f762be8852",
+    "tools/steam-graphics/husk/desktop.patch": "94289359129082a52e46065f4edd7b0f58f132cf4bff502b71037f1286603eaa",
+    "tools/steam-graphics/husk/ipc-module.patch": "848b42143765493382617d1e0dac6150cb1e449ce30f6bb4bc4248490cd94497",
+    "tools/steam-graphics/husk/semaphore-pid.patch": "9d0b4cf884f9933c8ed07cdf58e8f6bf7e293c49fd99a3ee19b41bed026baa93"
+  },
+  "outputs": {
+    "libpabox_husk.so": "2f3f8e733c1560ce7fc05c0663ff25be6694f8b2d0ddecde995757ee699cb6b8",
+    "libpabox_husk_steam.so": "20043afeeebbc155daa2b3ac823a946f6869e7039c6063d8037af236fb09a398",
+    "libpabox_game_ipc.so": "3274cdbc6c42cd10d28d8147bc70e43d244501cd518cfc80f9a7d71d9514790d"
+  },
+  "rust": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+  "ndk": "29.0.13113456"
+}

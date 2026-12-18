@@ -3,6 +3,8 @@
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="37" />
     <application android:allowBackup="false" android:debuggable="true"
         android:allowNativeHeapPointerTagging="false" android:extractNativeLibs="true"
-        android:label="PABox Lab" />
+        android:label="PABox Lab">
+        <activity android:name=".ProbeActivity" android:exported="false" android:screenOrientation="landscape" />
+    </application>
     <instrumentation android:name=".BootProbe" android:targetPackage="com.youfeng.pabox.lab" />
 </manifest>

@@ -60,10 +60,32 @@ jobs:
           sdkmanager "platforms;android-37.2" "build-tools;36.0.0" "ndk;29.0.13113456" "cmake;3.22.1"
           echo "NDK_HOME=$ANDROID_SDK_ROOT/ndk/29.0.13113456" >> $GITHUB_ENV
 
-      - name: Set up Python for game bundle
+      - name: Set up Python
         uses: actions/setup-python@v7
         with:
           python-version: '3.14'
+
+      - name: Cache pinned Husk sources and native build
+        uses: actions/cache@v6
+        with:
+          path: |
+            build/husk
+            ~/.rustup/toolchains/1.99.1-*
+          key: husk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/steam-graphics/husk/**', 'tools/steam-graphics/prepare-husk.py', 'tools/steam-graphics/build-husk-loader.py', 'tools/steam-graphics/pack-runtime.py', 'tools/steam-graphics/game-ipc.rs', 'tools/steam-graphics/pabox-husk.rs', 'tools/steam-graphics/desktop/husk-steam.c', 'tools/box64-aot/steam_futex.h') }}
+          restore-keys: |
+            husk-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Set up the Husk Rust toolchain
+        run: rustup toolchain install 1.99.1 --profile minimal --target aarch64-unknown-linux-gnu
+
+      - name: Build or restore Husk native libraries
+        env:
+          ANDROID_NDK_HOME: ${{ env.NDK_HOME }}
+          RUSTUP_TOOLCHAIN: '1.99.1'
+        run: python tools/steam-graphics/prepare-husk.py --build
+
+      - name: Test Husk build verification
+        run: python -m unittest discover -s tools/steam-graphics -p 'test_prepare_husk.py'
 
       - name: Test game source preparation
         run: python -m unittest discover -s tools/steam-game -p 'test_*.py'
@@ -83,6 +105,12 @@ jobs:
           ./gradlew --parallel \
             :app:assembleDebug :app:testDebugUnitTest :gamepatch:testDebugUnitTest \
             :app:compileDebugAndroidTestKotlin :app:assembleRelease
+
+      - name: Verify the Husk runtime and desktop launchers
+        shell: bash
+        run: |
+          bash -n app/src/main/assets/steam-desktop.sh
+          python tools/steam-graphics/check_husk.py app/build/outputs/apk/{debug,release}/*.apk
 
       - name: Verify embedded game archives
         if: env.BUNDLE_GAME == 'true'

@@ -1,37 +1,36 @@
-Open-source Android host for the Steam Linux runtime
+PABox Linux runtime components
 
-These ARM64 binaries came from the signed Termux main repository directory
-https://packages.termux.dev/apt/termux-main/pool/main/. They are unchanged
-apart from their APK filenames. This bundle contains no Valve or game files.
+Husk 0.0.41 (Steam, Xvfb and System V semaphores)
+Copyright 2026 戏山 (xishanp). Apache-2.0, see husk-LICENSE and husk-NOTICE.
+Source: https://github.com/xishanp/Husk/releases/tag/v0.0.41
+Source archive: husk-0.0.41-source-3b5d57f.tar.gz
+PABox builds the desktop loader and the Steam game semaphore adapter from that
+source. Both compile the shared ipc_sem module extracted by ipc-module.patch.
+Changes include semaphore PID tracking, Steam thread lock callbacks,
+Android helper selection and system font paths. The patches are in
+tools/steam-graphics/husk/. See build-husk-loader.py, game-ipc.rs and
+pabox-husk.rs in tools/steam-graphics/.
 
-PRoot 5.1.107.104 (including its ARM64 loader)
-Source: https://github.com/termux/proot/tree/v5.1.107.104
-Termux recipe: https://github.com/termux/termux-packages/tree/db2fe1d0b7ab2678496502de144a9bed7c628f5c/packages/proot
-Package: p/proot/proot_5.1.107.104_aarch64.deb
-SHA256: deecd14c8f2e05f2235d9edddc211ba288033091e10dbc06c0619a5af6f064db
-License: proot-COPYING
+GNU libc and dynamic linker: LGPL-2.1-or-later, see glibc-COPYING.LIB.
+Ubuntu package copyright: husk-ubuntu-copyright
+Sources: https://launchpad.net/ubuntu/+source/glibc/2.39-0ubuntu8.12
+         https://github.com/xishanp/Husk/tree/v0.0.41/tools/loader
+The guest libc comes from the corresponding Husk release. Companion libraries
+are from Ubuntu libc6 2.39-0ubuntu8.12 arm64. See tools/steam-graphics/pack-husk.py.
 
-talloc 2.5.0
-Source: https://www.samba.org/ftp/talloc/talloc-2.5.0.tar.gz
-Termux recipe: https://github.com/termux/termux-packages/tree/bddd9721910e56bc36412a764b4b4f7bbdbb1eb1/packages/libtalloc
-Package: libt/libtalloc/libtalloc_2.5.0_aarch64.deb
-SHA256: 556591f43bb773ad8777e1a29522640866a55f95dab71914418b94a8c58ad5a7
-License: libtalloc-LICENSE
-
-libandroid-shmem 0.7
-Source: https://github.com/termux/libandroid-shmem/tree/v0.7
-Termux recipe: https://github.com/termux/termux-packages/tree/18e1ade601f424b7b2690607c50f5ca1fc6de0de/packages/libandroid-shmem
-Package: liba/libandroid-shmem/libandroid-shmem_0.7_aarch64.deb
-SHA256: 0da3a24d558b93c92bcf8d611e0826a99ff96e396b148e6cdf33b47c47c57ff6
-License: libandroid-shmem-copyright
-
-tgcompatd (Steam IPC compatibility)
+termux-glibc-compat and steam-arm64-termux
+PABox uses the tgcompat-glibc loader and libraries for the WebHelper GPU
+process, plus locale data from the same bootstrap archive.
 Source: https://github.com/huntergdavis/termux-glibc-compat/tree/8d63206ac60eb1106cb5303f1ac75f5a3bd60a62
 Binary archive: https://github.com/moio9/steam-arm64-termux/releases/tag/v0.1.7
 Archive SHA256: 29f497ecc26e73bdf3d55414bc39ea3020a534334c186b8ff61bc6b1a3c1230e
-License: tgcompat-LICENSE
+Notices: tgcompat-LICENSE and glibc-COPYING.LIB
 
-The current MobileGlues and SimpleFPEWrapper renderer notices are under
+glibc-worker v0.1.3 (game runtime and WebHelper GPU integration)
+Source: https://github.com/Eurya0x13/glibc-worker/tree/448a55ec3bb21b4e089a6653d6f490459e7a667e
+License: glibc-worker-LICENSE
+
+MobileGlues, SimpleFPEWrapper and MobileGL renderer notices are under
 app/src/main/assets/licenses/mobile-renderer/.
 
 Debian X11 and Mesa runtime libraries are listed in the PABox runtime manifest.

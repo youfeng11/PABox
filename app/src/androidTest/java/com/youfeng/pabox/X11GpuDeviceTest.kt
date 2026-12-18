@@ -61,18 +61,18 @@ class X11GpuDeviceTest {
                     put(7, 3, 0xff0000)
                     put(51, 29, 0x0000ff)
                     assertTrue(gpu.needsFrame(target))
-                    gpu.present(target, pixels.asReadOnlyBuffer(), damage, web) { ids, _, _ ->
+                    gpu.present(target, pixels.asReadOnlyBuffer(), damage, web, layout = { ids, _, _ ->
                         assertTrue(ids.isEmpty())
                         emptyList()
-                    }
+                    })
                     sample(reader, 0xff0000ff.toInt(), 0xffff0000.toInt())
                     assertFalse(gpu.needsFrame(target))
                     put(7, 3, 0)
                     put(51, 29, 0x00ff00)
-                    gpu.present(target, pixels.asReadOnlyBuffer(), damage, web) { ids, _, _ ->
+                    gpu.present(target, pixels.asReadOnlyBuffer(), damage, web, layout = { ids, _, _ ->
                         assertTrue(ids.isEmpty())
                         emptyList()
-                    }
+                    })
                     sample(reader, 0xff0000ff.toInt(), 0xff00ff00.toInt())
                     gpu.close()
                 }

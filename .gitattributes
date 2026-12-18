@@ -1,6 +1,13 @@
 .gitattributes text eol=lf
 /gradlew text eol=lf
 /gradlew.bat text eol=crlf
+/NOTICE text eol=lf
+/app/src/main/assets/licenses/steam-linux-runtime/* text eol=lf
+/tools/device-lab/*.java text eol=lf
+*.rs text eol=lf
+/tools/steam-graphics/husk/*.patch text eol=lf
+/tools/steam-graphics/husk/*.json text eol=lf
+/app/src/main/jniLibs/arm64-v8a/husk-build.json text eol=lf
 *.sh text eol=lf
 *.kt text eol=lf
 *.kts text eol=lf

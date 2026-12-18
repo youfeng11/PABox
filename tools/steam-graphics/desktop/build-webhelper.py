@@ -46,14 +46,8 @@ def main():
          "-ffixed-x18", "-fPIC", "-shared", "-nostdlib", "-Wl,-Bsymbolic-functions,-soname,libGL.so.1",
          build / "graphics-guest.c", WORKER / "mobileglues-glx.c", next(libs.glob("libX11.so.6.*")),
          libs / "libc.so.6", libs / "libc_nonshared.a", libs / "ld-linux-aarch64.so.1", "-o", guest])
-    launch = build / "libpabox_web_launch.so"
-    run([clang, "--target=aarch64-linux-gnu", f"--sysroot={args.sysroot}", *common,
-         "-isystem", args.sysroot / "usr/include/aarch64-linux-gnu",
-         "-idirafter", headers / "aarch64-linux-android", "-ffixed-x18", "-fPIC", "-shared",
-         "-nostdlib", "-Wl,-soname,libpabox_web_launch.so",
-         HERE / "webhelper-launch.c", libs / "libc.so.6", "-o", launch])
     if args.bundle:
-        for file in (host, guest, launch):
+        for file in (host, guest):
             shutil.copyfile(file, HERE.parents[2] / "app/src/main/jniLibs/arm64-v8a" / file.name)
 
 

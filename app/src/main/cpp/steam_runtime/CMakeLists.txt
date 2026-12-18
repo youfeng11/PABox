@@ -8,7 +8,7 @@ target_compile_options(steam_peer_lsof PRIVATE -Wall -Wextra -Werror)
 # The Linux client loads these plugins with glibc. Keep Android's default
 # libraries out of their dependency list.
 set(CMAKE_C_STANDARD_LIBRARIES "")
-foreach(steam_preload IN ITEMS steam_posix_shm steam_peer_lsof_direct steam_xvfb_ids)
+foreach(steam_preload IN ITEMS steam_posix_shm steam_peer_lsof_direct)
     add_library(${steam_preload}_compat SHARED ../${steam_preload}.c)
     target_compile_options(${steam_preload}_compat PRIVATE
         --target=aarch64-linux-gnu -U_FORTIFY_SOURCE

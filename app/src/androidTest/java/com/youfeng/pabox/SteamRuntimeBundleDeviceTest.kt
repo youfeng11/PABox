@@ -4,6 +4,10 @@ import android.content.ContextWrapper
 import android.os.SystemClock
 import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
+import com.youfeng.pabox.steam.DesktopFrames
+import com.youfeng.pabox.steam.SessionCache
+import com.youfeng.pabox.steam.SteamX11Display
+import com.youfeng.pabox.steam.runtime.HuskRuntime
 import com.youfeng.pabox.steam.runtime.SteamClientInstall
 import com.youfeng.pabox.steam.runtime.SteamRuntimeProvisioner
 import org.json.JSONObject
@@ -11,8 +15,10 @@ import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.Properties
+import java.util.concurrent.TimeUnit
 import java.util.function.BooleanSupplier
 
 /** Cold-install check using only the packaged runtime, without a Steam client or network. */
@@ -78,7 +84,8 @@ class SteamRuntimeBundleDeviceTest {
     fun preparesAnIsolatedFreshRuntimeUsingOnlyBundledAssets() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        val testRoot = File(context.cacheDir, "runtime-bundle-check-${System.nanoTime()}")
+        // Leave room for the X11 socket in the Unix domain path limit.
+        val testRoot = File(context.cacheDir, "rt-${System.nanoTime().toString(36)}")
         val files = File(testRoot, "files").apply { mkdirs() }
         val isolated = object : ContextWrapper(context) {
             override fun getFilesDir() = files
@@ -117,10 +124,56 @@ class SteamRuntimeBundleDeviceTest {
             SteamRuntimeProvisioner.prepare(isolated, BooleanSupplier { false },
                 SteamRuntimeProvisioner.Progress { _, _ -> fail("Prepared runtime requested another download") }, withSteam = false)
             assertEquals(before, Files.getLastModifiedTime(root.resolve("box64-linux")))
+            checkLocalDesktop(isolated, root)
             Log.i("RuntimeBundleTest", "Fresh runtime prepared in ${elapsed}ms; " +
                 "no Steam client downloaded")
         } finally {
             testRoot.deleteRecursively()
         }
+    }
+
+    /** Use the real APK loader and Xvfb, without a Steam account, game files or GPU. */
+    private fun checkLocalDesktop(context: ContextWrapper, root: Path) {
+        val session = SessionCache.create(root)
+        try {
+            HuskRuntime.bindSession(root, session)
+            val script = session.resolve("start.sh")
+            context.assets.open("steam-desktop.sh").use { Files.copy(it, script) }
+            Files.createFile(session.resolve("resolv.conf"))
+            val log = session.resolve("launch.log")
+            val process = ProcessBuilder(
+                "/system/bin/sh", script.toString(), root.toString(), context.applicationInfo.nativeLibraryDir,
+                root.parent.toString(), session.toString(), session.resolve("game").toString(),
+                HuskRuntime.BUNDLE, "800", "450", "1", "", "local",
+            ).redirectErrorStream(true).redirectOutput(log.toFile()).start()
+            try {
+                val deadline = SystemClock.elapsedRealtime() + 20_000
+                val ready = session.resolve("x-display")
+                while (process.isAlive && !Files.exists(ready) && SystemClock.elapsedRealtime() < deadline) {
+                    Thread.sleep(50)
+                }
+                if (!Files.exists(ready)) {
+                    val xlog = session.resolve("x.log").toFile()
+                    fail("Xvfb failed to start. " + log.toFile().readText().takeLast(512) +
+                        if (xlog.exists()) xlog.readText().takeLast(512) else "")
+                }
+                SteamX11Display(DesktopFrames.displaySocket(session).toString()).use { display ->
+                    assertEquals(800, display.width)
+                    assertEquals(450, display.height)
+                    display.enableInput()
+                }
+                assertFalse(Files.exists(session.resolve("steam.log")))
+            } finally {
+                process.destroy()
+                if (!process.waitFor(5, TimeUnit.SECONDS)) {
+                    process.destroyForcibly()
+                    fail("Local desktop did not stop")
+                }
+            }
+        } finally {
+            SessionCache.release(session)
+        }
+        assertFalse(Files.isSymbolicLink(root.resolve("tmp")))
+        assertFalse(Files.isSymbolicLink(root.resolve("dev/shm")))
     }
 }

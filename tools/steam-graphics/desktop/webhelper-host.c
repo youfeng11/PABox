@@ -126,6 +126,10 @@ int main(int argc, char **argv) {
     }
 
     unsetenv("PABOX_SFPEW");
+    // Only the GPU subprocess leaves the Husk root. Its temporary directory
+    // must be the real, shared session path for the CEF shared-memory files.
+    const char *tmp = getenv("STEAM_TMP");
+    if (!tmp || tmp[0] != '/' || setenv("TMPDIR", tmp, 1) != 0) return 2;
     struct graphics_batch batch = {0};
     struct egl_bridge bridge = {
         .swap = domain_swap, .android_tid = gettid(), .gpu_output = true, .batch = &batch,
