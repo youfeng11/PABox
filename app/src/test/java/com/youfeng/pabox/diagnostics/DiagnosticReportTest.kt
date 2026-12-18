@@ -14,6 +14,17 @@ class DiagnosticReportTest {
 
     private fun snapshot() = SessionLogs.snapshot(temp.root, temp.root, temp.root.resolve("history"))
 
+    @Test fun audioBufferAndUnderrunCountersSurviveSessionCleanup() {
+        val history = temp.newFolder("history")
+        val cache = temp.newFolder("cache").toPath()
+        val session = SessionCache.create(cache)
+        val counters = "bootMs=1234 bufferFrames=512 capacityFrames=6150 peakQueuedFrames=512 underruns=0"
+        session.resolve("audio.log").toFile().writeText(counters + "\n")
+        SessionCache.release(session, history)
+        val summary = SessionLogs.snapshot(temp.root, cache.toFile(), history)
+        assertTrue(summary.contains(counters))
+    }
+
     @Test fun startupTraceAndRendererErrorsSurviveCleanupInOriginalOrder() {
         val history = temp.newFolder("history")
         val cache = temp.newFolder("cache").toPath()

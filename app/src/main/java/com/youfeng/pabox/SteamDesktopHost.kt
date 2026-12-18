@@ -624,7 +624,7 @@ internal class SteamDesktopHost(
     }
 
     private fun prepareAudio(session: SteamDesktopSession): SteamPcmOutput? = try {
-        SteamPcmOutput.prepare(session.directory)
+        SteamPcmOutput.prepare(activity, session.directory)
     } catch (failure: Exception) {
         if (failure !is IOException && failure !is ErrnoException && failure !is RuntimeException) throw failure
         Log.w(TAG, "Could not prepare Android game audio", failure)

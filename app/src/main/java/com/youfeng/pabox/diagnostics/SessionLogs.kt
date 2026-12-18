@@ -16,7 +16,7 @@ internal object SessionLogs {
         "state" to 1, "engine" to 1, "game-backend" to 1,
         "game.log" to 1024, "launch.log" to 128, "steam-initial-crash.log" to 128,
         "steam.log" to 192, "webhelper.log" to 192, "desktop-gpu.log" to 96,
-        "x.log" to 64, "husk.log" to 32, "steam-shutdown.log" to 4, "workshop-trust.log" to 32, "xkb.log" to 16,
+        "audio.log" to 32, "x.log" to 64, "husk.log" to 32, "steam-shutdown.log" to 4, "workshop-trust.log" to 32, "xkb.log" to 16,
     )
     val steamFiles = listOf(
         "connection_log.txt", "content_log.txt", "cloud_log.txt", "webhelper_gpu.txt", "workshop_log.txt"
@@ -62,7 +62,7 @@ internal object SessionLogs {
         val chronological = file.name == "startup.log" || file.name == "game.log" || file.name == "launch.log"
         val essential = StringBuilder()
         val recent = StringBuilder()
-        val metadata = file.name in listOf("state", "engine", "game-backend", "runtime.log", "startup.log")
+        val metadata = file.name in listOf("state", "engine", "game-backend", "runtime.log", "startup.log", "audio.log")
         val lines = if (file.length() > limit && (launcher || file.name == "game.log")) {
             read(file, 4096, head = true).lineSequence().filter {
                 header.containsMatchIn(it) || it.startsWith("OpenGL ")
