@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="map_tools">Сенсорные инструменты</string>
-    <string name="map_select">Выбрать персонал</string>
-    <string name="map_select_prompt">Коснитесь сотрудника или выделите группу рамкой</string>
     <string name="map_cancel_jobs">Отменить работы</string>
     <string name="map_jobs_prompt">Выберите работы для отмены</string>
     <string name="map_draw">Проложить патруль или наметить план</string>
@@ -12,7 +10,7 @@
     <string name="map_inspect">Осмотреть</string>
     <string name="map_inspect_prompt">Коснитесь объекта или проведите по нему пальцем</string>
     <string name="map_move">Переместить</string>
-    <string name="map_move_prompt">Коснитесь места назначения</string>
+    <string name="map_move_prompt">Выбрано %1$d · Нажмите на сотрудника для выбора или на место для отправки</string>
     <string name="map_deselect">Снять выделение</string>
     <string name="map_exit">Выйти</string>
 </resources>

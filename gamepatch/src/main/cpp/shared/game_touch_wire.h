@@ -14,7 +14,7 @@ enum {
     PABOX_HIDE_PREVIEW = 5,
     PABOX_MAP_DEFAULT = 1,
     PABOX_MAP_ROUTES = 2,
-    PABOX_SELECT_UNITS = 6,
+    PABOX_MAP_MANAGEMENT = 3,
     PABOX_CANCEL_JOBS = 7,
     PABOX_CLEAR_UNITS = 8,
     PABOX_EXIT_BUILD = 9,
@@ -57,7 +57,8 @@ typedef struct {
     uint32_t drag_read, drag_write;
     uint64_t area_bounds;
     uint32_t area_size;
-    uint8_t map_tool, movable_selection, map_padding[2];
+    uint8_t map_tool, map_padding;
+    uint16_t selected_staff;
     TouchDrag drags[PABOX_DRAG_QUEUE_CAPACITY];
     uint64_t pending_escape, escape_feedback;
 } GameTouchState;
@@ -67,6 +68,7 @@ _Static_assert(sizeof(GameTouchState) == 6208, "Unexpected game touch state size
 _Static_assert(offsetof(GameTouchState, pending_zoom) == 8, "Unaligned zoom command");
 _Static_assert(offsetof(GameTouchState, pending_placement) == 16, "Unaligned placement command");
 _Static_assert(offsetof(GameTouchState, map_tool) == 44, "Unexpected map tool offset");
+_Static_assert(offsetof(GameTouchState, selected_staff) == 46, "Unexpected staff count offset");
 _Static_assert(offsetof(GameTouchState, drags) == 48, "Unexpected touch drag queue offset");
 
 #endif

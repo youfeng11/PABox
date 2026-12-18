@@ -29,6 +29,7 @@ internal data class DesktopUiState(
     val menu: DesktopMenu? = null,
     val mapAvailable: Boolean = false,
     val mapTool: MapTool? = null,
+    val selectedStaff: Int = 0,
     val canDrawRoutes: Boolean = false,
     val status: SteamStatusCard? = null,
     val gameVisible: Boolean = false,
@@ -75,11 +76,13 @@ internal class SteamDesktopViewModel @Inject constructor(
     }
 
     fun showPage(page: SteamPage) = current.update { it.copy(page = page, menu = null) }
-    fun showMapTool(available: Boolean, tool: MapTool?, routes: Boolean) {
+    fun showMapTool(available: Boolean, tool: MapTool?, routes: Boolean, selectedStaff: Int = 0) {
         val state = current.value
-        if (state.mapAvailable == available && state.mapTool == tool && state.canDrawRoutes == routes) return
+        if (state.mapAvailable == available && state.mapTool == tool && state.canDrawRoutes == routes &&
+            state.selectedStaff == selectedStaff
+        ) return
         current.update {
-            it.copy(mapAvailable = available, mapTool = tool, canDrawRoutes = routes,
+            it.copy(mapAvailable = available, mapTool = tool, canDrawRoutes = routes, selectedStaff = selectedStaff,
                 menu = it.menu.takeUnless { kind -> !available && kind == DesktopMenu.TouchTools })
         }
     }

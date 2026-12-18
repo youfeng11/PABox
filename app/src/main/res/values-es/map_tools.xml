@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="map_tools">Herramientas táctiles</string>
-    <string name="map_select">Seleccionar personal</string>
-    <string name="map_select_prompt">Toca o encierra al personal en el mapa</string>
     <string name="map_cancel_jobs">Cancelar obras</string>
     <string name="map_jobs_prompt">Selecciona las tareas que quieres cancelar</string>
     <string name="map_draw">Trazar patrullas o planos</string>
@@ -12,7 +10,7 @@
     <string name="map_inspect">Inspeccionar</string>
     <string name="map_inspect_prompt">Toca o desliza para inspeccionar</string>
     <string name="map_move">Mover</string>
-    <string name="map_move_prompt">Toca el destino</string>
+    <string name="map_move_prompt">Selección (%1$d) · Toca al personal para cambiar la selección o el destino para enviar</string>
     <string name="map_deselect">Quitar selección</string>
     <string name="map_exit">Salir</string>
 </resources>

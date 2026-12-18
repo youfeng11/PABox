@@ -109,13 +109,15 @@ class BuildTouchControlsTest {
         val calls = mutableListOf<String>()
         var stroke: Binding? = null
         var inspect = false
+        var management = false
         val controls = SteamTouchControls(view, object : SteamTouchControls.Actions {
             override fun strokeButton() = stroke
             override fun inspecting() = inspect
             override fun openTouchTools() { calls += "tools" }
             override fun canPanDirectly() = true
             override fun inCharacterMode() = false
-            override fun placementActive() = true
+            override fun managingStaff() = management
+            override fun placementActive() = !management
             override fun drag(gesture: Int, x: Float, y: Float, endX: Float, endY: Float, dx: Float, dy: Float, held: Boolean) { calls += if (held) "held" else "drag" }
             override fun cancelDrag(gesture: Int) { calls += "rollback" }
             override fun pan(dx: Float, dy: Float) { calls += "pan" }
@@ -168,6 +170,12 @@ class BuildTouchControlsTest {
             assertEquals(listOf("press", "release"), calls)
         }
         stroke = null
+        calls.clear()
+        management = true
+        touch(1000, MotionEvent.ACTION_DOWN, 100)
+        touch(1500, MotionEvent.ACTION_MOVE, 300)
+        touch(1570, MotionEvent.ACTION_UP, 500)
+        assertEquals(listOf("held", "held"), calls)
         calls.clear()
         inspect = true
         touch(1000, MotionEvent.ACTION_DOWN, 100)

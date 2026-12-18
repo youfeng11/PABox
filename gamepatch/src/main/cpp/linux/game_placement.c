@@ -43,6 +43,7 @@ enum {
     SDL_MOUSE_UP = 0x402,
     SDL_LEFT_BUTTON = 1,
     SDL_RIGHT_BUTTON = 3,
+    HOVERED_ID = 0xb0,
     SELECTED_IDS = 0xc0,
     SELECTION_COUNT = 0xcc,
     OBJECT_TYPE = 0x40,
@@ -102,6 +103,10 @@ static CommitCloneSource commit_clone_source;
 static SelectMode select_mode;
 static void (*select_material)(void *, int, int);
 static void (*clear_selection)(void *);
+static void (*peek_under_position)(void *, const Position *);
+static _Bool (*is_selected)(void *, const uint64_t *);
+typedef void (*ChangeSelection)(void *, const uint64_t *);
+static ChangeSelection add_to_selection, remove_from_selection;
 static unsigned char *(*world_object)(void *, const uint64_t *);
 static _Bool (*can_move)(void *);
 static _Bool (*is_staff)(int);
@@ -148,6 +153,10 @@ void initialize_placement(GameTouchState *state, ScreenToWorld transform) {
     select_mode = (SelectMode)dlsym(NULL, "_ZN9Interface10SelectModeEi");
     select_material = (void (*)(void *, int, int))dlsym(NULL, "_ZN9Interface14SelectMaterialEii");
     clear_selection = (void (*)(void *))dlsym(NULL, "_ZN9Interface14ClearSelectionEv");
+    peek_under_position = (void (*)(void *, const Position *))dlsym(NULL, "_ZN9Interface17PeekUnderPositionERK7Vector2");
+    is_selected = (_Bool (*)(void *, const uint64_t *))dlsym(NULL, "_ZN9Interface10IsSelectedERK8ObjectId");
+    add_to_selection = (ChangeSelection)dlsym(NULL, "_ZN9Interface14AddToSelectionERK8ObjectId");
+    remove_from_selection = (ChangeSelection)dlsym(NULL, "_ZN9Interface19RemoveFromSelectionERK8ObjectId");
     world_object = (unsigned char *(*)(void *, const uint64_t *))dlsym(NULL, "_ZN5World9GetObjectERK8ObjectId");
     can_move = (_Bool (*)(void *))dlsym(NULL, "_ZN11WorldObject13CanMoveEntityEv");
     is_staff = (ObjectPredicate)dlsym(NULL, "_ZN11WorldObject7IsStaffEi");
@@ -184,15 +193,35 @@ static void update_selection(const unsigned char *interface, const unsigned char
     }
 }
 
-// Use the same selection as the desktop game. Only a commandable staff selection
-// changes a map tap into an order. Never keep a pointer to a previous frame's entity.
-static _Bool has_movable_selection(unsigned char *interface, unsigned char *world) {
-    if (!world || !interface || map_tool || !world_object || !is_staff || !can_move ||
-        int_at(interface, MODE) != 0 || int_at(interface, SELECTION_COUNT) <= 0) return 0;
-    const uint64_t *ids = *(const uint64_t **)(interface + SELECTED_IDS);
-    if (!ids) return 0;
-    unsigned char *unit = world_object(world, ids);
+static _Bool commandable(unsigned char *world, const uint64_t *id) {
+    unsigned char *unit = world_object(world, id);
     return unit && is_staff(int_at(unit, OBJECT_TYPE)) && can_move(unit);
+}
+
+// The game owns the selection, including cleanup when an entity disappears.
+static uint16_t selected_staff(unsigned char *interface, unsigned char *world) {
+    if (!world || !interface || map_tool || !world_object || !is_staff || !can_move ||
+        int_at(interface, MODE) != 0) return 0;
+    const int count = int_at(interface, SELECTION_COUNT);
+    const uint64_t *ids = *(const uint64_t **)(interface + SELECTED_IDS);
+    if (count <= 0 || count > (int)UINT16_MAX || !ids) return 0;
+    return commandable(world, ids) ? (uint16_t)count : 0;
+}
+
+// Resolve the exact touch, not the tile centre or the previous frame's cursor.
+// Let the game's hit test decide visibility and which overlapping sprite is on top.
+static _Bool toggle_staff(unsigned char *interface, unsigned char *world, Position position) {
+    if (!peek_under_position || !is_selected || !add_to_selection || !remove_from_selection) return 0;
+    peek_under_position(interface, &position);
+    const uint64_t id = *(const uint64_t *)(interface + HOVERED_ID);
+    if (is_selected(interface, &id)) {
+        remove_from_selection(interface, &id);
+    } else if (commandable(world, &id)) {
+        add_to_selection(interface, &id);
+    } else {
+        return 0;
+    }
+    return 1;
 }
 
 static _Bool has_clone_blueprint(const unsigned char *clone_blueprint) {
@@ -257,7 +286,7 @@ void scroll_game_menu(int x, int y, int steps) {
 
 static BuildTool build_tool(void) {
     if (!selected.world) return BUILD_NONE;
-    if (map_tool) return BUILD_RECTANGLE;
+    if (map_tool == PABOX_CANCEL_JOBS) return BUILD_RECTANGLE;
     if (clone_tool_selected()) return set_clone_source && commit_clone_source ? BUILD_RECTANGLE : BUILD_NONE;
     if (selected.material < 0) return BUILD_NONE;
     switch (selected.mode) {
@@ -297,11 +326,15 @@ static ScreenPoint tile_on_screen(unsigned char *interface, Tile tile) {
     return world_on_screen(interface, (Position){tile.x + 0.5f, tile.y + 0.5f});
 }
 
+static _Bool in_world(Position p) {
+    return p.x >= 0 && p.y >= 0 &&
+           p.x < int_at(selected.world, WORLD_WIDTH) && p.y < int_at(selected.world, WORLD_HEIGHT);
+}
+
 static _Bool tile_at(unsigned char *interface, ScreenPoint point, Tile *tile) {
     if (!over_map(point)) return 0;
     const Position p = screen_to_world(interface, point.x, point.y);
-    if (!(p.x >= 0 && p.y >= 0 &&
-          p.x < int_at(selected.world, WORLD_WIDTH) && p.y < int_at(selected.world, WORLD_HEIGHT))) return 0;
+    if (!in_world(p)) return 0;
     *tile = (Tile){(int)p.x, (int)p.y};
     return 1;
 }
@@ -537,7 +570,7 @@ int poll_placement(void *event, unsigned char *interface, unsigned char *world, 
     const unsigned action = command >> 32;
     // A completed build order must not be repeated at the same anchor.
     if (action == PABOX_PLACE_CONFIRM && submitted) return 0;
-    if ((action == PABOX_SELECT_UNITS || action == PABOX_CANCEL_JOBS || action == PABOX_CLEAR_UNITS) &&
+    if ((action == PABOX_CANCEL_JOBS || action == PABOX_CLEAR_UNITS) &&
         interface && world && select_mode && clear_selection) {
         clear_preview();
         if (selected.mode != 0) select_mode(interface, 0);
@@ -560,9 +593,9 @@ int poll_placement(void *event, unsigned char *interface, unsigned char *world, 
     } else if (action == PABOX_PLACE_TAP) {
         drag_live = 0;
         const ScreenPoint point = {(uint16_t)(command >> 16), (uint16_t)command};
-        if (has_movable_selection(interface, world) && over_map(point)) {
-            Tile tile;
-            if (!tile_at(interface, point, &tile)) return 0;
+        if (selected_staff(interface, world) && over_map(point)) {
+            const Position position = screen_to_world(interface, point.x, point.y);
+            if (!in_world(position) || toggle_staff(interface, world, position)) return 0;
             original_cursor = (ScreenPoint){int_at(*input_manager, MOUSE_X), int_at(*input_manager, MOUSE_Y)};
             click = (Click){.phase = CLICK_POSITION, .screen = point, .secondary = 1, .area = 1};
             return emit_motion(event, point, 0);
@@ -667,7 +700,7 @@ void finish_placement_frame(unsigned char *interface, unsigned char *world, cons
         if (click.area && !has_preview) set_mouse(original_cursor);
         if (click.confirm) {
             if (map_tool) {
-                // Selection and job cancellation are one-shot commands.
+                // Job cancellation is a one-shot command.
                 clear_preview();
                 map_tool = 0;
             } else {
@@ -706,11 +739,12 @@ void finish_placement_frame(unsigned char *interface, unsigned char *world, cons
             status |= PABOX_PLACE_CAN_CONFIRM;
         }
     }
-    const _Bool move = has_movable_selection(interface, world);
-    if (move) status |= PABOX_PLACE_TOOLBAR;
-    __atomic_store_n(&touch_state->movable_selection, move, __ATOMIC_RELAXED);
+    const uint16_t count = selected_staff(interface, world);
+    if (count) status |= PABOX_PLACE_TOOLBAR;
+    __atomic_store_n(&touch_state->selected_staff, count, __ATOMIC_RELAXED);
     const _Bool routes = selected.mode == MODE_PLANNING || selected.mode == MODE_DEPLOYMENT;
-    const uint8_t context = map_tool ? map_tool : (routes ? PABOX_MAP_ROUTES : PABOX_MAP_DEFAULT);
+    const uint8_t context = map_tool ? map_tool : selected.mode == 0 ? PABOX_MAP_MANAGEMENT :
+                            routes ? PABOX_MAP_ROUTES : PABOX_MAP_DEFAULT;
     __atomic_store_n(&touch_state->map_tool, world && interface ? context : 0, __ATOMIC_RELAXED);
     publish_area(interface);
     __atomic_store_n(&touch_state->placement_status, status, __ATOMIC_RELAXED);

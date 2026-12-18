@@ -49,15 +49,41 @@ static void command(int cmd) {
     finish_placement_frame(ui, map, blueprint);
 }
 
-static uint64_t actor_id = 12;
-static unsigned char actor[0x120];
+static uint64_t units[2] = {12, 0};
+static unsigned char actor[0x120], doctor[0x120];
 static unsigned char *find_actor(void *w, const uint64_t *id) {
     assert(w == map);
-    return *id == actor_id ? actor : NULL;
+    return *id == 12 ? actor : *id == 13 ? doctor : NULL;
 }
 static void clear_units(void *p) { *(int *)((unsigned char *)p + SELECTION_COUNT) = 0; }
 static _Bool staff(int type) { return type == 105; }
-static _Bool available(void *unit) { return unit == actor; }
+static _Bool available(void *unit) { return unit == actor || unit == doctor; }
+
+static void peek(void *p, const Position *position) {
+    assert(p == ui && position->y < 900.f / 32);
+    *(uint64_t *)(ui + HOVERED_ID) = position->x == 5.25f ? 12 : position->x == 6.75f ? 13 : UINT64_MAX;
+}
+static _Bool contains_unit(void *p, const uint64_t *id) {
+    assert(p == ui);
+    for (int i = 0; i < int_at(ui, SELECTION_COUNT); ++i) if (units[i] == *id) return 1;
+    return 0;
+}
+static void add_unit(void *p, const uint64_t *id) {
+    assert(!contains_unit(p, id) && int_at(ui, SELECTION_COUNT) == 1);
+    units[1] = *id;
+    *(int *)(ui + SELECTION_COUNT) = 2;
+}
+static void remove_unit(void *p, const uint64_t *id) {
+    assert(contains_unit(p, id));
+    if (units[0] == *id) units[0] = units[1];
+    --*(int *)(ui + SELECTION_COUNT);
+}
+static void tap_unit(int x, int count) {
+    shared.pending_placement = ((uint64_t)PABOX_PLACE_TAP << 32) | ((uint64_t)x << 16) | 180;
+    assert(!poll_placement(event, ui, map, blueprint, NULL));
+    finish_placement_frame(ui, map, blueprint);
+    assert(click.phase == CLICK_IDLE && shared.selected_staff == count && !area.visible);
+}
 
 static void finish_input(void) {
     while (click.phase != CLICK_IDLE) command(0);
@@ -117,11 +143,23 @@ static void test_management(void) {
     select_tool(MODE_DEPLOYMENT, 1);
     assert(shared.map_tool == PABOX_MAP_ROUTES);
     select_tool(0, -1);
-    *(uint64_t **)(ui + SELECTED_IDS) = &actor_id;
+    peek_under_position = peek;
+    is_selected = contains_unit;
+    add_to_selection = add_unit;
+    remove_from_selection = remove_unit;
+    *(uint64_t **)(ui + SELECTED_IDS) = units;
+    *(int *)(doctor + OBJECT_TYPE) = 105;
     *(int *)(ui + SELECTION_COUNT) = 1;
     *(int *)(actor + OBJECT_TYPE) = 105;
     command(0);
-    assert(shared.movable_selection && shared.map_tool == 1);
+    assert(shared.selected_staff == 1 && shared.map_tool == PABOX_MAP_MANAGEMENT);
+    assert(!(shared.placement_status & PABOX_PLACE_ARMED));
+    assert(!drag(80, 80, 240, 320, 1));
+    tap_unit(216, 2);
+    tap_unit(168, 1);
+    assert(units[0] == 13);
+    tap_unit(168, 2);
+    assert(units[1] == 12);
     shared.pending_placement = ((uint64_t)PABOX_PLACE_TAP << 32) | (100u << 16) | 180;
     poll_placement(event, ui, map, blueprint, NULL);
     assert(click.secondary);
@@ -131,16 +169,18 @@ static void test_management(void) {
     poll_placement(event, ui, map, blueprint, NULL);
     assert(!click.secondary);
     finish_input();
+    tap_unit(216, 1);
+    tap_unit(168, 0);
+    assert(!(shared.placement_status & PABOX_PLACE_TOOLBAR));
+    units[0] = 12;
+    *(int *)(ui + SELECTION_COUNT) = 1;
     *(int *)(actor + OBJECT_TYPE) = 20;
     command(0);
-    assert(!shared.movable_selection);
-    command(PABOX_SELECT_UNITS);
-    assert(shared.map_tool == PABOX_SELECT_UNITS && (shared.placement_status & PABOX_PLACE_ARMED));
-    assert(drag(80, 80, 240, 320, 1));
-    command(PABOX_PLACE_CONFIRM);
-    assert(click.area && !click.secondary && click.drag);
-    finish_input();
-    assert(shared.map_tool == 1 && !area.visible);
+    assert(!shared.selected_staff);
+    *(int *)(actor + OBJECT_TYPE) = 105;
+    tap_unit(216, 2);
+    command(PABOX_CLEAR_UNITS);
+    assert(!shared.selected_staff && int_at(ui, SELECTION_COUNT) == 0);
     command(PABOX_CANCEL_JOBS);
     assert(drag(80, 80, 240, 320, 1));
     command(0);
@@ -149,7 +189,7 @@ static void test_management(void) {
     command(PABOX_PLACE_CONFIRM);
     assert(click.area && click.secondary && click.drag);
     finish_input();
-    assert(((MouseEvent *)event)->button == SDL_RIGHT_BUTTON && shared.map_tool == 1);
+    assert(((MouseEvent *)event)->button == SDL_RIGHT_BUTTON && shared.map_tool == PABOX_MAP_MANAGEMENT);
 }
 
 int main(void) {

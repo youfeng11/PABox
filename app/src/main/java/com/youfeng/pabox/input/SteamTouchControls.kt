@@ -15,6 +15,7 @@ class SteamTouchControls(private val view: View, private val actions: Actions) {
         fun dragTarget(gesture: Int, x: Float, y: Float, endX: Float, endY: Float, dx: Float, dy: Float) = Unit
         fun inCharacterMode(): Boolean
         fun canPanDirectly(): Boolean
+        fun managingStaff(): Boolean = false
         fun placementActive(): Boolean
         fun drag(gesture: Int, x: Float, y: Float, endX: Float, endY: Float, dx: Float, dy: Float, held: Boolean)
         fun pan(dx: Float, dy: Float)
@@ -189,7 +190,9 @@ class SteamTouchControls(private val view: View, private val actions: Actions) {
                 actions.inspecting() -> Gesture.INSPECT
                 actions.strokeButton() == Binding.MOUSE_LEFT -> Gesture.LEFT_DRAG
                 actions.strokeButton() == Binding.MOUSE_RIGHT -> Gesture.RIGHT_DRAG
-                actions.inCharacterMode() || (held && !actions.placementActive()) -> Gesture.LEFT_DRAG
+                actions.inCharacterMode() -> Gesture.LEFT_DRAG
+                // A delayed swipe on the management map must not start desktop box selection.
+                held && !actions.placementActive() && !actions.managingStaff() -> Gesture.LEFT_DRAG
                 directPan -> Gesture.PAN
                 else -> Gesture.MIDDLE_DRAG
             }

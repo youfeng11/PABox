@@ -432,13 +432,12 @@ internal class SteamDesktopHost(
         if (state.mapTool == 0 || controlOverlay.inCharacterMode) return
         desktop.cancelInput()
         val command = when (tool) {
-            MapTool.Select -> GameTouchProtocol.SELECT_UNITS
             MapTool.CancelJobs -> GameTouchProtocol.CANCEL_JOBS
             MapTool.Move -> return
             else -> GameTouchProtocol.CLEAR_UNITS
         }
         // Draw/erase use the current desktop tool, so don't reset the toolbar when changing strokes.
-        if (command != GameTouchProtocol.CLEAR_UNITS || state.selectingArea || state.movableSelection) {
+        if (command != GameTouchProtocol.CLEAR_UNITS || state.selectingArea || state.selectedStaff > 0) {
             state.queuePlacement(command, 0, 0)
         }
         model.showMapTool(true, tool, state.mapTool == GameTouchProtocol.MAP_ROUTES)
@@ -448,16 +447,16 @@ internal class SteamDesktopHost(
         val state = if (touchAdaptation && gameVisible && !clientOpen) runtimeSession?.panState() else null
         val kind = state?.mapTool ?: 0
         val routes = kind == GameTouchProtocol.MAP_ROUTES
+        val selectedStaff = state?.selectedStaff ?: 0
         val tool = when {
             kind == 0 -> null
             // Leave the size label and the floating confirmation row unobstructed.
             state?.hasPlacement(PLACE_PREVIEW) == true && state.selectingArea -> null
-            kind == GameTouchProtocol.SELECT_UNITS -> MapTool.Select
             kind == GameTouchProtocol.CANCEL_JOBS -> MapTool.CancelJobs
-            state?.movableSelection == true -> MapTool.Move
+            selectedStaff > 0 -> MapTool.Move
             else -> model.state.value.mapTool?.takeIf { it == MapTool.Inspect || routes && it.usesPointer }
         }
-        model.showMapTool(kind != 0, tool, routes)
+        model.showMapTool(kind != 0, tool, routes, selectedStaff)
     }
 
     private fun handleMenuAction(action: ControlAction) {
@@ -989,6 +988,7 @@ internal class SteamDesktopHost(
             }
             override fun inCharacterMode(): Boolean = controlOverlay.inCharacterMode
             override fun canPanDirectly(): Boolean = runtimeSession?.panState() != null
+            override fun managingStaff() = runtimeSession?.panState()?.mapTool == GameTouchProtocol.MAP_MANAGEMENT
             override fun placementActive(): Boolean =
                 runtimeSession?.placementState(PLACE_ARMED) != null
 

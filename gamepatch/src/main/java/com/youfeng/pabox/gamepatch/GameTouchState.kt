@@ -4,6 +4,7 @@ import com.youfeng.pabox.gamepatch.GameTouchProtocol.ROTATION_AVAILABLE
 import com.youfeng.pabox.gamepatch.GameTouchProtocol.ROTATION_READY
 import java.io.IOException
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.Path
@@ -29,8 +30,8 @@ class GameTouchState private constructor(private val buffer: ByteBuffer) {
     val supportsZoom: Boolean get() = buffer.get(1) == 1.toByte()
     val supportsPan: Boolean get() = buffer.get(2) == 1.toByte()
     val mapTool: Int get() = buffer.get(44).toInt()
-    val selectingArea: Boolean get() = mapTool == GameTouchProtocol.SELECT_UNITS || mapTool == GameTouchProtocol.CANCEL_JOBS
-    val movableSelection: Boolean get() = buffer.get(45) == 1.toByte()
+    val selectingArea: Boolean get() = mapTool == GameTouchProtocol.CANCEL_JOBS
+    val selectedStaff: Int get() = buffer.getShort(46).toInt() and 0xffff
     val areaBounds: Long get() = readTouchArea(buffer)
     val areaSize: Int get() = readTouchAreaSize(buffer)
 
@@ -61,7 +62,7 @@ class GameTouchState private constructor(private val buffer: ByteBuffer) {
             try {
                 Files.write(marker, ByteArray(size).apply { this[0] = -1 })
                 return FileChannel.open(marker, READ, WRITE).use { file ->
-                    GameTouchState(file.map(FileChannel.MapMode.READ_WRITE, 0, size.toLong()))
+                    GameTouchState(file.map(FileChannel.MapMode.READ_WRITE, 0, size.toLong()).order(ByteOrder.nativeOrder()))
                 }
             } catch (failure: IOException) {
                 try {

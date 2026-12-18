@@ -13,7 +13,7 @@ object GameTouchProtocol {
     const val HIDE_PREVIEW = 5
     const val MAP_DEFAULT = 1
     const val MAP_ROUTES = 2
-    const val SELECT_UNITS = 6
+    const val MAP_MANAGEMENT = 3
     const val CANCEL_JOBS = 7
     const val CLEAR_UNITS = 8
     const val EXIT_BUILD = 9

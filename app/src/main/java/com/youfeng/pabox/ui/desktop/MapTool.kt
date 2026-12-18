@@ -16,7 +16,6 @@ import com.youfeng.pabox.R
 import com.youfeng.pabox.ui.common.OptionDialog
 
 internal enum class MapTool(val title: Int, val prompt: Int) {
-    Select(R.string.map_select, R.string.map_select_prompt),
     CancelJobs(R.string.map_cancel_jobs, R.string.map_jobs_prompt),
     Draw(R.string.map_draw, R.string.map_draw_prompt),
     Erase(R.string.map_erase, R.string.map_erase_prompt),
@@ -42,13 +41,11 @@ internal fun MapToolPicker(canDrawRoutes: Boolean, onPick: (MapTool) -> Unit, on
 }
 
 @Composable
-internal fun MapToolHint(tool: MapTool, onPick: (MapTool?) -> Unit, modifier: Modifier) {
+internal fun MapToolHint(tool: MapTool, selectedStaff: Int, onPick: (MapTool?) -> Unit, modifier: Modifier) {
     Surface(modifier, shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)) {
         Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(tool.prompt), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f, false))
-            if (tool == MapTool.Move) {
-                TextButton(onClick = { onPick(MapTool.Select) }) { Text(stringResource(R.string.map_select)) }
-            }
+            val prompt = if (tool == MapTool.Move) stringResource(tool.prompt, selectedStaff) else stringResource(tool.prompt)
+            Text(prompt, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f, false))
             TextButton(onClick = { onPick(null) }) {
                 Text(stringResource(if (tool == MapTool.Move) R.string.map_deselect else R.string.map_exit))
             }

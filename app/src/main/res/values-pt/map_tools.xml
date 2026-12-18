@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="map_tools">Ferramentas de toque</string>
-    <string name="map_select">Selecionar funcionários</string>
-    <string name="map_select_prompt">Toque nos funcionários ou arraste para selecioná-los</string>
     <string name="map_cancel_jobs">Cancelar obras</string>
     <string name="map_jobs_prompt">Selecione as tarefas que deseja cancelar</string>
     <string name="map_draw">Traçar patrulhas ou plantas</string>
@@ -12,7 +10,7 @@
     <string name="map_inspect">Inspecionar</string>
     <string name="map_inspect_prompt">Toque ou deslize para inspecionar</string>
     <string name="map_move">Mover</string>
-    <string name="map_move_prompt">Toque no destino</string>
+    <string name="map_move_prompt">Seleção (%1$d) · Toque na equipe para ajustar ou no destino para enviar</string>
     <string name="map_deselect">Desmarcar</string>
     <string name="map_exit">Sair</string>
 </resources>
