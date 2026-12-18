@@ -8,9 +8,10 @@ import com.youfeng.pabox.steam.account.SteamAccountSession
 import com.youfeng.pabox.steam.account.SteamAccountState
 import com.youfeng.pabox.steam.runtime.SteamRuntimeProvisioner
 import java.io.IOException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.concurrent.withLock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -52,8 +53,7 @@ internal class SteamSessionRepository @Inject constructor(
         attach: (SteamDesktopSession) -> String,
         connected: (SteamDesktopSession, Process) -> Unit,
     ) {
-        prelauncher.containerLock.withLock {
-            if (cancelled()) return
+        prelauncher.containerLock.withDesktopSession(cancelled) {
             val usesSteam = mode.selectClient(initialAccount, accounts.state.value) {
                 SteamRuntimeProvisioner.canPrelaunch(SteamRuntimeProvisioner.location(app))
             }
@@ -88,5 +88,26 @@ internal class SteamSessionRepository @Inject constructor(
                 }
             }
         }
+    }
+}
+
+// The preceding Steam session can spend up to 45 seconds flushing cloud saves.
+// A second launcher must never wait forever or take ownership of a live session.
+internal inline fun ReentrantLock.withDesktopSession(
+    cancelled: () -> Boolean,
+    timeoutMillis: Long = 65_000,
+    block: () -> Unit,
+) {
+    val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
+    while (!tryLock()) {
+        if (cancelled()) return
+        val remaining = deadline - System.nanoTime()
+        if (remaining <= 0) throw IOException("Timed out waiting for desktop session")
+        if (tryLock(minOf(remaining, TimeUnit.MILLISECONDS.toNanos(250)), TimeUnit.NANOSECONDS)) break
+    }
+    try {
+        if (!cancelled()) block()
+    } finally {
+        unlock()
     }
 }

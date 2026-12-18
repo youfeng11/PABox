@@ -41,6 +41,7 @@
         <item quantity="other">Quedan aproximadamente %d segundos</item>
     </plurals>
     <string name="steam_desktop_shutting_down">Cerrando Steam…</string>
+    <string name="steam_client_preparing">Preparando Steam…</string>
     <string name="steam_desktop_starting">Iniciando Steam…</string>
     <string name="steam_desktop_updating">Descargando el cliente de Steam… %1$s%%</string>
     <string name="steam_desktop_extracting">Instalando el cliente de Steam…</string>

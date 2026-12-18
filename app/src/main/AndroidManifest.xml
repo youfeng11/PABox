@@ -27,6 +27,7 @@
         <!-- Android 13–15 require explicit opt-in for Navigation 3 predictive back. -->
         <activity
             android:name=".LauncherActivity"
+            android:launchMode="singleTask"
             android:exported="true"
             android:enableOnBackInvokedCallback="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|touchscreen"

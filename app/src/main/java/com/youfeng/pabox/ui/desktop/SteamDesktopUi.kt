@@ -128,7 +128,9 @@ internal class SteamDesktopUi(private val controlsFactory: InputControlsView.Fac
                 fps = ui.fps,
                 onStatusAction = onStatusAction,
             ) {
-                AndroidView(factory = { screen }, modifier = Modifier.fillMaxSize())
+                key(screen) {
+                    AndroidView(factory = { screen }, modifier = Modifier.fillMaxSize())
+                }
             }
             if (ui.isDesktop && ui.gameVisible && ui.menu == null && values.touchAdaptation) {
                 ui.mapTool?.let { tool ->

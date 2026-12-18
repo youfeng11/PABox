@@ -37,6 +37,7 @@
         <item quantity="other">预计剩余约 %d 秒</item>
     </plurals>
     <string name="steam_desktop_shutting_down">正在退出 Steam…</string>
+    <string name="steam_client_preparing">正在准备 Steam 环境…</string>
     <string name="steam_desktop_starting">正在启动 Steam…</string>
     <string name="steam_desktop_updating">正在下载 Steam 客户端… %1$s%%</string>
     <string name="steam_desktop_extracting">正在安装 Steam 客户端…</string>

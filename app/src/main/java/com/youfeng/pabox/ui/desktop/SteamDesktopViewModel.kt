@@ -95,7 +95,7 @@ internal class SteamDesktopViewModel @Inject constructor(
 
     fun preparingRuntime(percent: Int? = null) {
         if (percent == null) startup.show(SteamStartupStatus.Stage.RUNTIME,
-            if (route.gameRequested) R.string.steam_preparing_game else R.string.steam_desktop_starting)
+            if (route.gameRequested) R.string.steam_preparing_game else R.string.steam_client_preparing)
         else startup.show(SteamStartupStatus.Stage.RUNTIME, text.getString(R.string.steam_desktop_preparing, percent), percent)
     }
 
