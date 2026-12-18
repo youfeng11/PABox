@@ -49,8 +49,8 @@ aarch64-linux-gnu-gcc -O2 -ffixed-x18 -fPIC -shared -Wall -Werror \
 ## Steam WebHelper
 
 Keep Chromium on ANGLE with the GLES backend. Steam's CEF build can override
-the browser subprocess path. The browser loads libpabox_web_launch.so before
-tgcompat and starts only its GPU child through libpabox_web_host.so. The
+the browser subprocess path. The PABox Husk adapter in husk-steam.c routes
+the GPU child to libpabox_web_host.so. Other Chromium processes use Husk. The
 --no-zygote flag ensures the GPU process starts with its own Android loader.
 The session's web-gl/libGL.so.1 points to the GNU libpabox_web_gl.so adapter.
 It is first on the GPU child's library path only. The worker runs Android
@@ -73,7 +73,7 @@ axis), windows over budget, and sessions without working shared buffers
 use the X11 readback path. The GPU process keeps its GLES backend
 on both paths. The game uses a separate socket and presentation layer.
 
-Build the three ARM64 binaries from the repository root with Python 3.11+,
+Build the two ARM64 binaries from the repository root with Python 3.11+,
 NDK r29 and the AArch64 GNU sysroot containing X11 and GL headers.
 
 ```sh

@@ -1,9 +1,6 @@
 PABox
 Copyright (c) 2026 udarmolota
 
-PABox is derived from PriDroid by udarmolota and contributors.
-https://github.com/udarmolota/pridroid
-
 This program is free software: you can redistribute it and/or modify it under
 the terms of the GNU General Public License as published by the Free Software
 Foundation, either version 3 of the License, or (at your option) any later
@@ -21,19 +18,30 @@ project is not affiliated with, endorsed by or connected to either company.
 The launcher bundles the English and Chinese Prison Architect header images from Steam.
 Source: https://store.steampowered.com/app/233450/
 Steam and the Steam logo are trademarks of Valve Corporation.
-The GitHub link uses the Primer Octicons GitHub mark from GitHub, Inc.
-Source: https://github.com/primer/octicons/blob/main/icons/mark-github-16.svg
-MIT license: app/src/main/assets/licenses/octicons.txt
+
+--- Project origins and acknowledgements ---
+
+PriDroid               Original launcher code by udarmolota and contributors
+                       https://github.com/udarmolota/pridroid
+RimDroid               https://github.com/udarmolota/rimdroid
+Zomdroid               Input bindings and gamepad mapping
+                       https://github.com/udarmolota/zomdroid
+Winlator               https://github.com/brunodev85/winlator
+Prison Architect Android Mod
+                       https://github.com/youfeng11/PrisonArchitectAndroidMod
+Watt Toolkit           Reference for PABox's built-in Steam acceleration
+                       https://github.com/BeyondDimension/SteamTools
+
+Thanks also to the PRoot, NG-GL4ES, GL4ES and VirGL contributors for
+their work on technologies used in earlier versions.
 
 ================================================================================
 THIRD-PARTY COMPONENTS
 ================================================================================
 
-PABox's own source code is licensed under GPL-3.0 (see LICENSE). It bundles
-and/or links the third-party components below. Their copyright notices are
-retained here as required; the GPL-3.0 of PABox does not relicense them.
+The following components retain their respective licenses and copyrights.
 
---- Steam Workshop acceleration ---
+--- Steam updates and Workshop acceleration ---
 
 The Workshop HTTPS bridge uses the unmodified Linux ARM64 Debian NSS
 certutil 3.110 to manage its temporary certificate in the Steam profile.
@@ -65,18 +73,31 @@ The PABox-side bridge and its build are in tools/steam-graphics/glibc-worker.
 The WebHelper GPU process also uses glibc-worker for native EGL/GLES.
 See tools/steam-graphics/desktop/build-webhelper.py.
 
-PRoot, talloc and libandroid-shmem bundled for the Steam Linux runtime
-are listed with their source and license files under
-app/src/main/assets/licenses/steam-linux-runtime.
+Husk 0.0.41             Apache License 2.0     Copyright 2026 戏山 (xishanp)
+                        https://github.com/xishanp/Husk/releases/tag/v0.0.41
+                        PABox builds a desktop loader with its own Steam startup callbacks
+                        and Android system font access. The Steam game IPC adapter also uses
+                        Husk's file-backed semaphore implementation with per-member PID tracking.
+                        Build script and patches in tools/steam-graphics/build-husk-loader.py
+                        and tools/steam-graphics/husk/.
+                        The loader and the bundled Ubuntu glibc components retain their
+                        applicable LGPL terms. Source locations and notices are under
+                        app/src/main/assets/licenses/steam-linux-runtime/.
 
 The APK also contains the unchanged, manifest-selected Linux runtime files from
 285 pinned source packages. tools/steam-graphics/pack-runtime.py verifies their
 archive SHA-256 values, removes unused package contents and shares identical
 libraries through symbolic links. Original package URLs, checksums, Debian
 control metadata and copyright notices are under
-app/src/main/assets/licenses/debian-runtime/. The tgcompat notices are under
-app/src/main/assets/licenses/steam-linux-runtime/. The optional Steam client is downloaded
-from Valve on demand. Its URL and checksum are pinned in the runtime manifest.
+app/src/main/assets/licenses/debian-runtime/.
+
+The WebHelper GPU process uses the GNU loader and libraries from
+termux-glibc-compat, distributed in the steam-arm64-termux bootstrap archive.
+https://github.com/huntergdavis/termux-glibc-compat
+https://github.com/moio9/steam-arm64-termux/releases/tag/v0.1.7
+See app/src/main/assets/licenses/steam-linux-runtime/NOTICE.txt for the
+runtime, locale data and source notices. The optional Steam client is
+downloaded from Valve on demand.
 
 Box64                   MIT License          Copyright (c) 2020 ptitSeb
                         The fallback Linux build comes from the Debian arm64 package.
@@ -118,15 +139,18 @@ libGLU                 SGI Free Software    Copyright (c) Silicon Graphics, Inc.
 zlib (libz.so.1)       zlib License         Copyright (c) 1995-2024 Jean-loup Gailly
                                             and Mark Adler
 
---- Java / Gradle dependencies ---
+--- Android, Kotlin and Java libraries ---
 
 AndroidX libraries     Apache License 2.0   Copyright (c) The Android Open Source Project
+                       Includes Jetpack Compose, Material 3 and Navigation 3.
+Kotlin and kotlinx.coroutines
+                       Apache License 2.0   JetBrains and contributors
+Dagger and Hilt        Apache License 2.0   Google and contributors
 Material Components    Apache License 2.0   Copyright (c) Google LLC
 Apache Commons Compress Apache License 2.0  Copyright (c) The Apache Software Foundation
 Gson                   Apache License 2.0   Copyright (c) Google LLC
-OkHttp                 Apache License 2.0   Copyright (c) Square, Inc.
+OkHttp and Okio        Apache License 2.0   Copyright (c) Square, Inc.
 Bouncy Castle          MIT-style license    Copyright (c) Legion of the Bouncy Castle Inc.
-protobuf-java          BSD 3-Clause License Copyright (c) Google LLC
 XZ for Java            Public Domain (0BSD) by Lasse Collin and contributors
 zstd-jni               BSD 2-Clause License Copyright (c) 2015-2024 Luben Karavelov
 7-Zip-JBinding-4Android LGPL v2.1 or later  Copyright (c) Boris Brodski and the
@@ -141,11 +165,11 @@ ICONS
 
 Steam mark: Simple Icons, CC0 1.0 Universal.
 https://github.com/simple-icons/simple-icons
-See assets/licenses/simple-icons.txt.
+See app/src/main/assets/licenses/simple-icons.txt.
 
-The Android robot in the app icon is reproduced from work created and shared by
-Google and used according to terms described in the Creative Commons 3.0
-Attribution License.
+GitHub mark from Primer Octicons, GitHub, Inc.
+https://github.com/primer/octicons/blob/main/icons/mark-github-16.svg
+MIT license in app/src/main/assets/licenses/octicons.txt.
 
 ================================================================================
 Full license texts for the above are available from each project's repository.

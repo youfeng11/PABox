@@ -115,13 +115,12 @@ Steam 客户端使用 MobileGL。登录页、创意工坊等网页由 Steam WebH
 
 ## 许可与致谢
 
-PABox 基于 [PriDroid](https://github.com/udarmolota/pridroid)，感谢 udarmolota 和原项目贡献者。
-
 PABox 代码采用 [GPL-3.0](LICENSE) 许可。游戏及其素材的权利归各自权利人所有，请使用你有权使用的游戏文件。PABox 由独立开发者维护，与 Valve、Paradox Interactive 或 Introversion Software 无隶属关系。
 
-<details>
-<summary>第三方项目与贡献者</summary>
+感谢以下项目的作者和贡献者。版权与许可证详见 [NOTICE](NOTICE)。
 
-感谢 [RimDroid](https://github.com/udarmolota/rimdroid)、[Zomdroid](https://github.com/udarmolota/zomdroid)、[Winlator](https://github.com/brunodev85/winlator)、[Box64](https://github.com/ptitSeb/box64)、[PRoot](https://github.com/termux/proot)、[X.Org](https://www.x.org/wiki/)、[NG-GL4ES](https://github.com/udarmolota/NG-GL4ES)、[GL4ES](https://github.com/ptitSeb/gl4es)、[glibc-worker](https://github.com/Eurya0x13/glibc-worker)、[MobileGlues](https://github.com/MobileGL-Dev/MobileGlues)、[SimpleFPEWrapper](https://github.com/MobileGL-Dev/SimpleFPEWrapper)、[Mesa](https://gitlab.freedesktop.org/mesa/mesa)、[MobileGL](https://github.com/MobileGL-Dev/MobileGL) 和 [Prison Architect Android Mod](https://github.com/youfeng11/PrisonArchitectAndroidMod) 的贡献者。版权及许可证见 [NOTICE](NOTICE)。
-
-</details>
+- **项目基础与参考**　[PriDroid](https://github.com/udarmolota/pridroid)、[RimDroid](https://github.com/udarmolota/rimdroid)、[Zomdroid](https://github.com/udarmolota/zomdroid)、[Winlator](https://github.com/brunodev85/winlator)、[Prison Architect Android Mod](https://github.com/youfeng11/PrisonArchitectAndroidMod)
+- **运行与转译**　[Box64](https://github.com/ptitSeb/box64)、[Husk](https://github.com/xishanp/Husk)、[glibc-worker](https://github.com/Eurya0x13/glibc-worker)
+- **图形与显示**　[MobileGlues](https://github.com/MobileGL-Dev/MobileGlues)、[SimpleFPEWrapper](https://github.com/MobileGL-Dev/SimpleFPEWrapper)、[MobileGL](https://github.com/MobileGL-Dev/MobileGL)、[X.Org](https://www.x.org/wiki/)、[Mesa](https://gitlab.freedesktop.org/mesa/mesa)
+- **Steam 运行环境**　[steam-arm64-termux](https://github.com/moio9/steam-arm64-termux)、[termux-glibc-compat](https://github.com/huntergdavis/termux-glibc-compat)
+- **加速方案参考**　[Watt Toolkit](https://github.com/BeyondDimension/SteamTools)
