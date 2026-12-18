@@ -163,3 +163,33 @@
          uint8_t pk = PK(0);
          
          rex.rex = 0;
+--- a/src/emu/x64syscall.c
++++ b/src/emu/x64syscall.c
+@@ -7,3 +7,4 @@
++#include "pabox/steam_futex.h"
+ #include <sys/syscall.h>   /* For SYS_xxx definitions */
+ #include <sys/signalfd.h>
+ #include <sys/eventfd.h>
+@@ -531,6 +532,10 @@
+         S_RAX = my_syscall_user_dispatch_prctl(emu, R_RSI, R_RDX, R_R10, (void*)R_R8);
+         return;
+     }
++    if (s == 274 && !R_EDI && pabox_steam_locks_enabled()) {
++        S_RAX = -pabox_get_thread_locks(R_RSI, R_RDX);
++        return;
++    }
+     // check wrapper first
+     uint32_t cnt = sizeof(syscallwrap) / sizeof(scwrap_t);
+     if(s<cnt && syscallwrap[s].nats) {
+@@ -1031,6 +1036,11 @@
+         }
+         return 0;
+     }
++    if (s == 274 && !R_ESI && pabox_steam_locks_enabled()) {
++        int error = pabox_get_thread_locks(R_RDX, R_RCX);
++        if (error) errno = error;
++        return error ? -1 : 0;
++    }
+     // check wrapper first
+     uint32_t cnt = sizeof(syscallwrap) / sizeof(scwrap_t);
+     if(s<cnt && syscallwrap[s].nats) {

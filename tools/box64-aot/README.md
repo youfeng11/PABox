@@ -14,6 +14,14 @@ PABox 为 The Jailhouse 1.02 的 Linux x86-64 版本预编译了少量 ARM64 代
 
 在 Linux 上可运行 `cc -O2 -Wall -Wextra -Werror test_loader_path.c -o /tmp/pabox-path-test && /tmp/pabox-path-test`。也可使用 Android NDK 交叉编译同一文件并在设备的可写测试目录运行。
 
+### Steam 线程锁兼容
+
+新版 Linux x86-64 `steamclient.so` 在初始化锁时通过 `get_robust_list(0, …)` 获取当前线程的链表。[glibc-worker 的线程锁说明](https://github.com/Eurya0x13/glibc-worker/blob/448a55ec3bb21b4e089a6653d6f490459e7a667e/core/docs/zh/MUTEXES.md) 记录了运行时关闭内核登记的原因。缺少链表时 Steam 会报告 `futex robust_list not initialized by pthreads` 并终止进程。
+
+仅在游戏以 Steam 模式运行时，启动脚本向专用 Box64 传入 `PABOX_STEAM_FUTEX=steam`。两个 x86-64 系统调用入口都为当前线程提供独立的 NPTL 链表。普通线程退出时，析构函数按 [Linux robust futex ABI](https://docs.kernel.org/locking/robust-futex-ABI.html) 标记仍归该线程持有的共享锁并唤醒等待者。其他线程的查询、离线游戏和 ARM64 Steam 客户端保持原行为。
+
+该兼容层只覆盖 Steam 使用的非 PI 共享锁，无法替代内核在强制杀进程、直接执行 `SYS_exit` 或崩溃时的锁恢复。独立测试见 `tests/steam-futex.c`，可用 Android NDK 编译后在 ARM64 设备执行。
+
 ### 转译优化
 
 `activate.c` 核对 ELF 入口和关键调用位置。`box64.patch` 在 ARM64 Dynarec 的指定位置插入优化代码。由于生成代码可能引用当前进程地址，专用路径关闭 Dynacache。启动日志中的 `PABox AOT active` 表示识别了目标程序，`PABox AOT emitted` 记录每处首次生成。生成记录不能用作调用次数。

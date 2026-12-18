@@ -535,7 +535,7 @@ run_worker() {
     launch_stage worker
     trace_launch "path=$worker_mode translator=${translator##*/} renderer=$renderer backend=$mgl_backend audio=$audio_driver"
     # Only the game translator should emit native and guest signal backtraces.
-    set -- /system/bin/env $cache_policy BOX64_SHOWSEGV=1 BOX64_SHOWBT=1 \
+    set -- /system/bin/env $cache_policy BOX64_SHOWSEGV=1 BOX64_SHOWBT=1 PABOX_STEAM_FUTEX="$launch_mode" \
         MG_DIR_PATH="$renderer_config" MG_ANGLE_DIR= \
         PABOX_RENDERER="${renderer%-vulkan}" MOBILEGL_BACKEND_TYPE="$mgl_backend" \
         SFPEW_EGL="$renderer_library" PABOX_SFPEW="$native/libSimpleFPEWrapper.so" \

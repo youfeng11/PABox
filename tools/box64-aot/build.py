@@ -28,12 +28,12 @@ def prepare_archive(archive, work):
     subprocess.run(["git", "apply", HERE / "box64.patch"], cwd=source, check=True,
                    env=dict(os.environ, GIT_CEILING_DIRECTORIES=str(work)))
     for name in ("CMakeLists.txt", "src/main.c", "src/dynarec/arm64/dynarec_arm64_00.c",
-                 "src/dynarec/dynarec_native_pass.c", "src/mallochook.c", "src/librarian/library.c"):
+                 "src/dynarec/dynarec_native_pass.c", "src/mallochook.c", "src/librarian/library.c", "src/emu/x64syscall.c"):
         path = source / name
         path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n"))
     destination = source / "src/pabox"
     destination.mkdir()
-    for name in ("activate.c", "entry.S", "pabox_aot.h", "regions.c", "loader_path.h"):
+    for name in ("activate.c", "entry.S", "pabox_aot.h", "regions.c", "loader_path.h", "steam_futex.h"):
         shutil.copyfile(HERE / name, destination / name)
     (source / "src/git_head.h").write_text(f'#define GITREV "{REVISION[:7]}-pabox"\n')
     return source
