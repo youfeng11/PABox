@@ -284,9 +284,13 @@ void scroll_game_menu(int x, int y, int steps) {
     set_mouse(original);
 }
 
+static _Bool removal_tool(void) {
+    return map_tool == PABOX_CANCEL_JOBS || (map_tool == PABOX_CLEAR_ROOMS && selected.mode == MODE_ROOMS);
+}
+
 static BuildTool build_tool(void) {
     if (!selected.world) return BUILD_NONE;
-    if (map_tool == PABOX_CANCEL_JOBS) return BUILD_RECTANGLE;
+    if (removal_tool()) return BUILD_RECTANGLE;
     if (clone_tool_selected()) return set_clone_source && commit_clone_source ? BUILD_RECTANGLE : BUILD_NONE;
     if (selected.material < 0) return BUILD_NONE;
     switch (selected.mode) {
@@ -549,6 +553,14 @@ int poll_placement(void *event, unsigned char *interface, unsigned char *world, 
                    int *clone_transform) {
     if (!touch_state || !*input_manager || !*dialog_manager || !*window_manager) return 0;
     if (click.phase == CLICK_PRESS) {
+        // A toolbar or world change after positioning must not turn a room erase into a different order.
+        if (click.confirm && click.secondary &&
+            (!interface || !world || world != selected.world || !removal_tool() || int_at(interface, MODE) != selected.mode)) {
+            click = (Click){0};
+            clear_preview();
+            map_tool = 0;
+            return 0;
+        }
         click.phase = CLICK_DOWN_SENT;
         return emit_button(event, 1, click.screen);
     }
@@ -570,6 +582,22 @@ int poll_placement(void *event, unsigned char *interface, unsigned char *world, 
     const unsigned action = command >> 32;
     // A completed build order must not be repeated at the same anchor.
     if (action == PABOX_PLACE_CONFIRM && submitted) return 0;
+    if (action == PABOX_CLEAR_ROOMS) {
+        // In Rooms a secondary drag clears zoning. Outside Rooms it can cancel jobs.
+        if (world && interface && selected.mode == MODE_ROOMS && !int_at(interface, DRAW_MODE) &&
+            touch_state->room_tool_enabled && select_material) {
+            clear_preview();
+            if (map_tool == PABOX_CLEAR_ROOMS) {
+                map_tool = 0;
+            } else {
+                // Remove the previous room highlight. Choosing a regular room will disarm the eraser.
+                if (selected.material >= 0) select_material(interface, -1, -1);
+                update_selection(interface, world);
+                if (selected.mode == MODE_ROOMS) map_tool = PABOX_CLEAR_ROOMS;
+            }
+        }
+        return 0;
+    }
     if ((action == PABOX_CANCEL_JOBS || action == PABOX_CLEAR_UNITS) &&
         interface && world && select_mode && clear_selection) {
         clear_preview();
@@ -640,7 +668,7 @@ int poll_placement(void *event, unsigned char *interface, unsigned char *world, 
             click = (Click){
                 .phase = CLICK_POSITION, .screen = start, .end = end,
                 .confirm = 1, .drag = start.x != end.x || start.y != end.y, .area = 1,
-                .secondary = map_tool == PABOX_CANCEL_JOBS,
+                .secondary = removal_tool(),
             };
             return emit_motion(event, start, 0);
         }
@@ -700,7 +728,7 @@ void finish_placement_frame(unsigned char *interface, unsigned char *world, cons
         if (click.area && !has_preview) set_mouse(original_cursor);
         if (click.confirm) {
             if (map_tool) {
-                // Job cancellation is a one-shot command.
+                // A removal applies to one confirmed area only.
                 clear_preview();
                 map_tool = 0;
             } else {
@@ -723,12 +751,16 @@ void finish_placement_frame(unsigned char *interface, unsigned char *world, cons
         }
     }
     update_selection(interface, world);
+    if (map_tool == PABOX_CLEAR_ROOMS && !touch_state->room_tool_enabled) {
+        clear_preview();
+        map_tool = 0;
+    }
     const _Bool area_active = build_tool() != BUILD_NONE;
     const _Bool point_active = can_preview_placement(clone_blueprint);
     if (area_active || point_active) status |= PABOX_PLACE_TOOLBAR | PABOX_PLACE_ARMED;
     if (area_active && area.visible) {
         status |= PABOX_PLACE_PREVIEW | PABOX_AREA_PREVIEW;
-        if (selected.mode == MODE_DEMOLITION || map_tool == PABOX_CANCEL_JOBS) status |= PABOX_AREA_REMOVAL;
+        if (selected.mode == MODE_DEMOLITION || removal_tool()) status |= PABOX_AREA_REMOVAL;
         if (!submitted && click.phase == CLICK_IDLE && over_map(tile_on_screen(interface, area.anchor)) &&
             over_map(tile_on_screen(interface, area.end))) {
             status |= PABOX_PLACE_CAN_CONFIRM;

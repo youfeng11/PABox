@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="map_tools">Сенсорные инструменты</string>
+    <string name="map_clear_rooms">Убрать комнату</string>
     <string name="map_cancel_jobs">Отменить работы</string>
     <string name="map_jobs_prompt">Выберите работы для отмены</string>
     <string name="map_draw">Проложить патруль или наметить план</string>

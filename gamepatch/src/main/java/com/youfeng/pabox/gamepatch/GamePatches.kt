@@ -14,21 +14,18 @@ object GamePatches {
         val touchState: GameTouchState?,
     )
 
-    private fun executable(steam: Boolean) =
+    private fun executable(steam: Boolean, roomMenu: ByteArray) =
         // The Jailhouse 1.02 Steam Linux build.
         GameBinaryPatch(
             fileName = "PrisonArchitect.x86_64",
-            cacheKey = if (steam) "game-6-steam" else "game-6-local",
+            cacheKey = if (steam) "game-7-steam" else "game-7-local",
             sourceSize = 15_505_792,
             sourceSha256 = hex("7613efa9ab0efb266d3a879502b7517f45202fa1e07391a7ab22663fd38368a0"),
-            edits = BuildMenuBoundsPatch.edits + BuildToolbarSpacingPatch.edits + DlcAvailabilityPatch.edits +
+            edits = BuildMenuBoundsPatch.edits + BuildToolbarSpacingPatch.edits + RoomMenuPatch.edits(roomMenu) +
+                DlcAvailabilityPatch.edits +
                 OffscreenBufferSizePatch.edit + NeedsSystemPatch.edits +
                 if (steam) emptyList() else SteamInitializationPatch.edits
         )
-
-    // Steam sessions use the original SDK initialization. Both modes share the common edits above.
-    private val steamBinary = executable(steam = true)
-    private val localBinary = executable(steam = false)
 
     @Synchronized
     @Throws(IOException::class)
@@ -39,7 +36,7 @@ object GamePatches {
         sessionDirectory: Path,
         steam: Boolean,
     ): Prepared {
-        val patch = if (steam) steamBinary else localBinary
+        val patch = executable(steam, assets.open("room-menu.bin").use { it.readBytes() })
         val overlay = patch.prepare(gameDirectory, cacheDirectory) ?: return Prepared(emptyMap(), null)
         val overlays = mapOf(patch.fileName to overlay)
 

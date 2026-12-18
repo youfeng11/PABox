@@ -1,5 +1,6 @@
 <resources>
     <string name="map_tools">Touch tools</string>
+    <string name="map_clear_rooms">Clear room</string>
     <string name="map_cancel_jobs">Cancel construction jobs</string>
     <string name="map_jobs_prompt">Select jobs to cancel</string>
     <string name="map_draw">Draw patrols or plans</string>

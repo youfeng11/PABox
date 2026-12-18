@@ -2,6 +2,7 @@
 #include "game_escape.h"
 
 /* x86-64 Linux guest shim built by :gamepatch:buildLinuxGameTouch. */
+extern void initialize_room_menu(GameTouchState *state);
 extern void *dlsym(void *handle, const char *symbol);
 extern const char *getenv(const char *name);
 extern int open(const char *path, int flags, ...);
@@ -108,6 +109,7 @@ static void initialize(void) {
     set_camera_track = (SetCameraTrack)dlsym(NULL, "_ZN9Interface14SetCameraTrackERK8ObjectId");
     menu_ticks = (uint32_t (*)(void))dlsym(NULL, "SDL_GetTicks");
     initialize_placement(touch_state, screen_to_world);
+    initialize_room_menu(touch_state);
     initialize_escape(touch_state, screen_to_world);
 }
 

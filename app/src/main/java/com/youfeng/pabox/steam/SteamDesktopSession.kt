@@ -8,6 +8,7 @@ import android.system.Os
 import android.system.OsConstants
 import android.util.AtomicFile
 import android.util.Log
+import com.youfeng.pabox.R
 import com.youfeng.pabox.data.settings.GameSettings
 import com.youfeng.pabox.diagnostics.LauncherLog
 import com.youfeng.pabox.diagnostics.ReportInfo
@@ -100,7 +101,7 @@ class SteamDesktopSession private constructor(
     private fun isCancelled() = stopped || cancelled.asBoolean
 
     @Throws(IOException::class, InterruptedException::class)
-    fun prepareGame(archiveProgress: Consumer<String>) {
+    fun prepareGame(touchAdaptation: Boolean, archiveProgress: Consumer<String>) {
         if (Files.isRegularFile(directory.resolve("game-ready"))) return
         recordStartup("stage=compat-libraries")
         libraries.prepare(context)
@@ -134,7 +135,9 @@ class SteamDesktopSession private constructor(
                 Log.w(TAG, "Cannot prepare local game links, using PRoot", failure)
             }
         }
-        touchState = patches?.touchState
+        touchState = patches?.touchState?.apply {
+            configureRoomTool(context.getString(R.string.map_clear_rooms), touchAdaptation)
+        }
         try {
             GameLanguage.initialize(runtimeDirectory.resolve("profile/.Prison Architect"), steamLanguage)
         } catch (failure: IOException) {

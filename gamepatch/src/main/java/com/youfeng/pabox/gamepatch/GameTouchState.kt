@@ -30,7 +30,22 @@ class GameTouchState private constructor(private val buffer: ByteBuffer) {
     val supportsZoom: Boolean get() = buffer.get(1) == 1.toByte()
     val supportsPan: Boolean get() = buffer.get(2) == 1.toByte()
     val mapTool: Int get() = buffer.get(44).toInt()
-    val selectingArea: Boolean get() = mapTool == GameTouchProtocol.CANCEL_JOBS
+    val selectingArea: Boolean get() = when (mapTool) {
+        GameTouchProtocol.CANCEL_JOBS, GameTouchProtocol.CLEAR_ROOMS -> true
+        else -> false
+    }
+    var roomToolEnabled: Boolean
+        get() = buffer.get(45) != 0.toByte()
+        set(value) { buffer.put(45, if (value) 1 else 0) }
+
+    /** IconBox stores captions as native-endian UTF-32. Leave a terminating zero. */
+    fun configureRoomTool(label: String, enabled: Boolean) {
+        val points = label.codePoints().limit(31).toArray()
+        points.forEachIndexed { i, point -> buffer.putInt(6208 + 4 * i, point) }
+        buffer.putInt(6208 + 4 * points.size, 0)
+        roomToolEnabled = enabled
+    }
+
     val selectedStaff: Int get() = buffer.getShort(46).toInt() and 0xffff
     val areaBounds: Long get() = readTouchArea(buffer)
     val areaSize: Int get() = readTouchAreaSize(buffer)

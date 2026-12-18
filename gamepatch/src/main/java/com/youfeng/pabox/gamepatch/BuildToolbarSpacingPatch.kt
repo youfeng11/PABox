@@ -31,7 +31,7 @@ internal object BuildToolbarSpacingPatch {
         Edit(
             0xd0,
             hex("d05ceb0000000000 d05ceb0000000000"),
-            hex("0062eb0000000000 0062eb0000000000")
+            hex("3063eb0000000000 3063eb0000000000")
         ),
         Edit(0x38e69f, hex("f3 0f 59 25 e1 48 89 00"), hex("e9 6c 76 b2 00 90 90 90")),
         Edit(0x3a4f2a, hex("8b 83 c0 00 00 00"), hex("e9 ee 0d b1 00 90")),

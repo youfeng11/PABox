@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="map_tools">Herramientas táctiles</string>
+    <string name="map_clear_rooms">Quitar sala</string>
     <string name="map_cancel_jobs">Cancelar obras</string>
     <string name="map_jobs_prompt">Selecciona las tareas que quieres cancelar</string>
     <string name="map_draw">Trazar patrullas o planos</string>

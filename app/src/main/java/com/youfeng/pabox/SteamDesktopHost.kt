@@ -176,6 +176,8 @@ internal class SteamDesktopHost(
         when {
             !model.isDesktop -> closeToolPage()
             clientOpen -> closeClientPage()
+            gameVisible && touchAdaptation && runtimeSession?.panState()?.mapTool == GameTouchProtocol.CLEAR_ROOMS ->
+                requestPlacement(PLACE_CANCEL, PLACE_ARMED)
             gameVisible && touchAdaptation && model.state.value.mapTool != null -> chooseMapTool(null)
             gameVisible -> if (!touchAdaptation || !requestPlacement(GameTouchProtocol.EXIT_BUILD, PLACE_PREVIEW)) {
                 tapBinding(Binding.KEY_ESCAPE, -1, -1)
@@ -359,6 +361,7 @@ internal class SteamDesktopHost(
     private fun reloadControlLayout() {
         if (closed || activity.isDestroyed) return
         controlOverlay.loadFromPrefsOrDefault()
+        runtimeSession?.panState()?.roomToolEnabled = touchAdaptation
         if (!touchAdaptation) requestPlacement(HIDE_PREVIEW, PLACE_PREVIEW)
     }
 
@@ -815,7 +818,7 @@ internal class SteamDesktopHost(
     }
 
     private fun prepareGame(session: SteamDesktopSession) {
-        session.prepareGame { archive ->
+        session.prepareGame(touchAdaptation) { archive ->
             runOnUiThread {
                 if (!closed) model.preparingArchive(archive)
             }

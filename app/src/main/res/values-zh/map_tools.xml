@@ -1,5 +1,6 @@
 <resources>
     <string name="map_tools">触控工具</string>
+    <string name="map_clear_rooms">清空房间</string>
     <string name="map_cancel_jobs">取消施工任务</string>
     <string name="map_jobs_prompt">框选要取消的任务</string>
     <string name="map_draw">绘制巡逻或规划</string>

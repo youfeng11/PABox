@@ -1,6 +1,7 @@
 /* Compile with -I gamepatch/src/main/cpp/shared. Exercise the real SDL-side gesture code. */
 #include <assert.h>
 #include "../../main/cpp/linux/game_placement.c"
+#include "../../main/cpp/linux/game_room_menu.c"
 
 static unsigned char ui[0x100], map[0x1400], mouse[0x200], window[0x50], object[0x150], blueprint[0x80];
 static unsigned char *mouse_ptr = mouse, *window_ptr = window;
@@ -131,6 +132,129 @@ static void test_staff(void) {
     command(PABOX_PLACE_CANCEL);
     assert(!has_preview && selected.mode == MODE_STAFF && selected.material == -1 && click.phase == CLICK_IDLE);
     assert((shared.placement_status & PABOX_PLACE_TOOLBAR) && !(shared.placement_status & PABOX_PLACE_ARMED));
+}
+
+static unsigned char toolbar[0xe0];
+static IconData room_items[3] = {{5, ROOMS, 1, {0}}, {7, ROOMS, 1, {0}}};
+static int icons_added, frames_drawn;
+static void insert_test_icon(void *list, const IconData *item, int index) {
+    assert(list == toolbar + ICONS && index == 0 && item->id == 5);
+    room_items[2] = room_items[1];
+    room_items[1] = room_items[0];
+    room_items[0] = *item;
+    *(int *)(toolbar + ICON_COUNT) = 3;
+}
+static void add_test_icon(void *box, const GameString *name, const GameString *label,
+                          const GameString *image, unsigned tag) {
+    assert(box == window && name->length == 4 && tag == CLEAR_TAG && image->length == 0);
+    assert(label->length == 4 && ((const uint32_t *)label->data)[0] == 0x6e05);
+    icons_added++;
+}
+static void draw_test_item(void *source, RenderEvent *event) {
+    assert(source == toolbar && event->item[0xc8] && event->highlight);
+    ++frames_drawn;
+}
+
+static void test_room_palette(void) {
+    menu_state = &shared;
+    add_icon = add_test_icon;
+    insert_icon = insert_test_icon;
+    render_item = draw_test_item;
+    static void *no_renderer;
+    renderer = &no_renderer;
+    *(IconData **)(toolbar + ICONS) = room_items;
+    *(int *)(toolbar + ICON_COUNT) = 2;
+    *(int *)(toolbar + TOOLBAR_MODE) = ROOMS;
+    shared.room_tool_label[0] = 0x6e05;
+    shared.room_tool_label[1] = 0x7a7a;
+    shared.room_tool_label[2] = 0x623f;
+    shared.room_tool_label[3] = 0x95f4;
+    assert(!pabox_room_menu.insert(toolbar, window));
+    shared.room_tool_enabled = 1;
+    shared.character_mode = 1;
+    assert(!pabox_room_menu.insert(toolbar, window));
+    shared.character_mode = 0;
+    assert(pabox_room_menu.insert(toolbar, window) == 1);
+    assert(icons_added == 1 && room_items[1].id == 5 && room_items[2].id == 7);
+}
+
+static void tap_eraser(void) {
+    pabox_room_menu.click();
+    assert(!poll_placement(event, ui, map, blueprint, NULL));
+    finish_placement_frame(ui, map, blueprint);
+}
+
+static void test_clear_rooms(void) {
+    select_tool(MODE_ROOMS, -1);
+    assert(shared.map_tool == PABOX_MAP_DEFAULT);
+    tap_eraser();
+    assert(shared.map_tool == PABOX_CLEAR_ROOMS && (shared.placement_status & PABOX_PLACE_ARMED));
+    assert(!area.visible && click.phase == CLICK_IDLE);
+    RenderEvent frame = {.item=object};
+    pabox_room_menu.render(toolbar, &frame);
+    assert(frames_drawn == 1);
+    tap_eraser();
+    assert(!map_tool);
+    tap_eraser();
+    shared.pending_placement = ((uint64_t)PABOX_PLACE_TAP << 32) | (80u << 16) | 144;
+    assert(!poll_placement(event, ui, map, blueprint, NULL));
+    finish_placement_frame(ui, map, blueprint);
+    assert(shared.area_size == ((1u << 16) | 1u));
+    assert(shared.placement_status & PABOX_AREA_REMOVAL);
+    assert(shared.placement_status & PABOX_PLACE_CAN_CONFIRM);
+    command(PABOX_PLACE_CONFIRM);
+    assert(click.phase == CLICK_PRESS && click.secondary && !click.drag);
+    finish_input();
+    assert(((MouseEvent *)event)->button == SDL_RIGHT_BUTTON);
+    assert(!area.visible && shared.map_tool == PABOX_MAP_DEFAULT && selected.material == -1);
+
+    // An existing blue room preview must not be silently reused as a removal.
+    select_tool(MODE_ROOMS, 2);
+    assert(drag(80, 80, 240, 320, 1));
+    tap_eraser();
+    assert(!area.visible && selected.material == -1);
+    assert(drag(240, 320, 80, 80, 1));
+    command(0);
+    assert(shared.placement_status & PABOX_AREA_REMOVAL);
+    command(PABOX_PLACE_CANCEL);
+    assert(!area.visible && selected.mode == MODE_ROOMS && selected.material == -1);
+    assert(shared.map_tool == PABOX_MAP_DEFAULT && click.phase == CLICK_IDLE);
+
+    tap_eraser();
+    assert(drag(80, 80, 240, 320, 1));
+    command(PABOX_PLACE_CONFIRM);
+    assert(click.phase == CLICK_PRESS && click.secondary && click.drag);
+    command(0);
+    assert(((MouseEvent *)event)->button == SDL_RIGHT_BUTTON && click.phase == CLICK_DRAG);
+    command(0);
+    assert(((MouseMotionEvent *)event)->buttons == 4 && click.phase == CLICK_RELEASE);
+    command(0);
+    assert(((MouseEvent *)event)->type == SDL_MOUSE_UP && ((MouseEvent *)event)->button == SDL_RIGHT_BUTTON);
+    assert(!area.visible && shared.map_tool == PABOX_MAP_DEFAULT && selected.material == -1);
+    tap_eraser();
+    select_tool(MODE_ROOMS, 2);
+    assert(!map_tool);
+    assert(drag(80, 80, 240, 320, 1));
+    command(0);
+    assert(!(shared.placement_status & PABOX_AREA_REMOVAL));
+    command(PABOX_PLACE_CONFIRM);
+    assert(!click.secondary);
+    finish_input();
+
+    // Ignore a stale action if a new toolbar or world takes over before the press.
+    tap_eraser();
+    assert(drag(80, 80, 240, 320, 1));
+    command(PABOX_PLACE_CONFIRM);
+    select_tool(MODE_FLOORING, -1);
+    command(0);
+    assert(click.phase == CLICK_IDLE && !area.visible);
+    tap_eraser();
+    assert(shared.map_tool == PABOX_MAP_DEFAULT && !map_tool);
+    select_tool(MODE_ROOMS, -1);
+    tap_eraser();
+    assert(drag(80, 80, 240, 320, 1));
+    command(PABOX_EXIT_BUILD);
+    assert(!area.visible && shared.map_tool == PABOX_MAP_DEFAULT);
 }
 
 static void test_management(void) {
@@ -293,6 +417,8 @@ int main(void) {
     command(PABOX_PLACE_CONFIRM);
     assert(click.phase == CLICK_IDLE);
     test_staff();
+    test_room_palette();
+    test_clear_rooms();
     test_management();
     return 0;
 }

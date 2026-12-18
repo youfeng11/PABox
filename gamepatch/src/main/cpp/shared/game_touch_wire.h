@@ -18,6 +18,7 @@ enum {
     PABOX_CANCEL_JOBS = 7,
     PABOX_CLEAR_UNITS = 8,
     PABOX_EXIT_BUILD = 9,
+    PABOX_CLEAR_ROOMS = 10,
     PABOX_PLACE_ARMED = 1,
     PABOX_PLACE_PREVIEW = 2,
     PABOX_PLACE_CAN_CONFIRM = 4,
@@ -57,18 +58,21 @@ typedef struct {
     uint32_t drag_read, drag_write;
     uint64_t area_bounds;
     uint32_t area_size;
-    uint8_t map_tool, map_padding;
+    uint8_t map_tool, room_tool_enabled;
     uint16_t selected_staff;
     TouchDrag drags[PABOX_DRAG_QUEUE_CAPACITY];
     uint64_t pending_escape, escape_feedback;
+    uint32_t room_tool_label[32];
 } GameTouchState;
 
 _Static_assert(sizeof(TouchDrag) == 24, "Unexpected touch drag size");
-_Static_assert(sizeof(GameTouchState) == 6208, "Unexpected game touch state size");
+_Static_assert(sizeof(GameTouchState) == 6336, "Unexpected game touch state size");
 _Static_assert(offsetof(GameTouchState, pending_zoom) == 8, "Unaligned zoom command");
 _Static_assert(offsetof(GameTouchState, pending_placement) == 16, "Unaligned placement command");
 _Static_assert(offsetof(GameTouchState, map_tool) == 44, "Unexpected map tool offset");
 _Static_assert(offsetof(GameTouchState, selected_staff) == 46, "Unexpected staff count offset");
+_Static_assert(offsetof(GameTouchState, room_tool_enabled) == 45, "Unexpected room tool flag offset");
+_Static_assert(offsetof(GameTouchState, room_tool_label) == 6208, "Unexpected room label offset");
 _Static_assert(offsetof(GameTouchState, drags) == 48, "Unexpected touch drag queue offset");
 
 #endif

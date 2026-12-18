@@ -68,6 +68,17 @@ abstract class BuildLinuxGameTouch : DefaultTask() {
         val output = outputDirectory.file("game-touch-state-x86_64.so").get().asFile
         output.parentFile.mkdirs()
 
+        val roomObject = temporaryDir.resolve("room-menu.o")
+        val objcopy = if (host.startsWith("windows")) "llvm-objcopy.exe" else "llvm-objcopy"
+        execOperations.exec {
+            executable(toolchain.file("bin/$clang").asFile)
+            args("--target=x86_64-linux-gnu", "-c", sources.file("linux/room_menu.S").asFile, "-o", roomObject)
+        }
+        execOperations.exec {
+            executable(toolchain.file("bin/$objcopy").asFile)
+            args("-O", "binary", "--only-section=.text", roomObject, output.resolveSibling("room-menu.bin"))
+        }
+
         execOperations.exec {
             executable(toolchain.file("bin/$clang").asFile)
             args(
@@ -77,6 +88,7 @@ abstract class BuildLinuxGameTouch : DefaultTask() {
                 "-I", sources.dir("shared").asFile, "-o", output,
                 sources.file("linux/game_touch_state.c").asFile,
                 sources.file("linux/game_placement.c").asFile,
+                sources.file("linux/game_room_menu.c").asFile,
                 sources.file("linux/game_escape.c").asFile,
             )
         }
