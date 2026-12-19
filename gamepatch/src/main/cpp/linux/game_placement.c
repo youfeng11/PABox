@@ -18,6 +18,7 @@ enum {
     MODE_DEPLOYMENT = 8,
     MODE_QUICK_BUILD = 11,
     MODE_PLANNING = 12,
+    MODE_SELECTION = 23,
     MODE_DEMOLITION = 25,
     CATEGORY_DOOR = 2,
     CATEGORY_BUILDING_MATERIAL = 3,
@@ -109,8 +110,10 @@ typedef void (*ChangeSelection)(void *, const uint64_t *);
 static ChangeSelection add_to_selection, remove_from_selection;
 static unsigned char *(*world_object)(void *, const uint64_t *);
 static _Bool (*can_move)(void *);
+static _Bool (*is_emergency_service)(void *);
 static _Bool (*is_staff)(int);
 static uint8_t map_tool;
+static _Bool staff_multiselect;
 static GetObject get_object;
 static ObjectPredicate is_bridge, is_stepping_stones;
 static ObjectPredicate can_object_rotate, is_pipe, is_cable;
@@ -160,6 +163,7 @@ void initialize_placement(GameTouchState *state, ScreenToWorld transform) {
     world_object = (unsigned char *(*)(void *, const uint64_t *))dlsym(NULL, "_ZN5World9GetObjectERK8ObjectId");
     can_move = (_Bool (*)(void *))dlsym(NULL, "_ZN11WorldObject13CanMoveEntityEv");
     is_staff = (ObjectPredicate)dlsym(NULL, "_ZN11WorldObject7IsStaffEi");
+    is_emergency_service = (_Bool (*)(void *))dlsym(NULL, "_ZN11WorldObject18IsEmergencyServiceEPS_");
     window_at = (WindowAt)dlsym(NULL, "_ZN13DialogManager21IsWindowUnderPositionEiii");
     make_input_event = (InputEventConstructor)dlsym(NULL, "_ZN10InputEventC1Eiiii");
     handle_mouse_wheel = (MouseWheel)dlsym(NULL, "_ZN13DialogManager16HandleMouseWheelEP10InputEvent");
@@ -189,37 +193,48 @@ static void update_selection(const unsigned char *interface, const unsigned char
         now.category != selected.category || now.material != selected.material) {
         clear_preview();
         map_tool = 0;
+        staff_multiselect = 0;
         selected = now;
     }
 }
 
 static _Bool commandable(unsigned char *world, const uint64_t *id) {
     unsigned char *unit = world_object(world, id);
-    return unit && is_staff(int_at(unit, OBJECT_TYPE)) && can_move(unit);
+    return unit && (is_staff(int_at(unit, OBJECT_TYPE)) ||
+                    (is_emergency_service && is_emergency_service(unit))) && can_move(unit);
 }
 
 // The game owns the selection, including cleanup when an entity disappears.
 static uint16_t selected_staff(unsigned char *interface, unsigned char *world) {
-    if (!world || !interface || map_tool || !world_object || !is_staff || !can_move ||
-        int_at(interface, MODE) != 0) return 0;
+    if (!world || !interface || !world_object || !is_staff || !can_move) return 0;
+    const int mode = int_at(interface, MODE);
+    // The game can select entities through inspection, lists or desktop input.
+    if (mode != 0 && mode != MODE_SELECTION) return 0;
     const int count = int_at(interface, SELECTION_COUNT);
     const uint64_t *ids = *(const uint64_t **)(interface + SELECTED_IDS);
     if (count <= 0 || count > (int)UINT16_MAX || !ids) return 0;
-    return commandable(world, ids) ? (uint16_t)count : 0;
+    uint16_t staff_count = 0;
+    for (int i = 0; i < count; ++i) {
+        if (commandable(world, ids + i)) ++staff_count;
+    }
+    return staff_count;
 }
 
 // Resolve the exact touch, not the tile centre or the previous frame's cursor.
 // Let the game's hit test decide visibility and which overlapping sprite is on top.
 static _Bool toggle_staff(unsigned char *interface, unsigned char *world, Position position) {
-    if (!peek_under_position || !is_selected || !add_to_selection || !remove_from_selection) return 0;
+    if (!peek_under_position || !is_selected || !add_to_selection || !remove_from_selection || !clear_selection) return 0;
     peek_under_position(interface, &position);
     const uint64_t id = *(const uint64_t *)(interface + HOVERED_ID);
-    if (is_selected(interface, &id)) {
-        remove_from_selection(interface, &id);
-    } else if (commandable(world, &id)) {
+    if (!commandable(world, &id)) return 0;
+    if (!staff_multiselect) {
+        if (int_at(interface, SELECTION_COUNT) == 1 && is_selected(interface, &id)) return 1;
+        clear_selection(interface);
         add_to_selection(interface, &id);
+    } else if (is_selected(interface, &id)) {
+        remove_from_selection(interface, &id);
     } else {
-        return 0;
+        add_to_selection(interface, &id);
     }
     return 1;
 }
@@ -582,6 +597,10 @@ int poll_placement(void *event, unsigned char *interface, unsigned char *world, 
     const unsigned action = command >> 32;
     // A completed build order must not be repeated at the same anchor.
     if (action == PABOX_PLACE_CONFIRM && submitted) return 0;
+    if (action == PABOX_TOGGLE_STAFF_MULTI) {
+        if (selected_staff(interface, world)) staff_multiselect = !staff_multiselect;
+        return 0;
+    }
     if (action == PABOX_CLEAR_ROOMS) {
         // In Rooms a secondary drag clears zoning. Outside Rooms it can cancel jobs.
         if (world && interface && selected.mode == MODE_ROOMS && !int_at(interface, DRAW_MODE) &&
@@ -740,6 +759,12 @@ void finish_placement_frame(unsigned char *interface, unsigned char *world, cons
         click = (Click){0};
     }
 
+    const uint16_t count = selected_staff(interface, world);
+    if (count && map_tool) {
+        // Native selection takes precedence over a previously active touch-only tool.
+        clear_preview();
+        map_tool = 0;
+    }
     const _Bool rotation_ready = can_object_rotate && is_pipe && is_cable;
     uint8_t status = rotation_ready ? PABOX_ROTATE_READY : 0;
     if (interface && world) {
@@ -771,11 +796,12 @@ void finish_placement_frame(unsigned char *interface, unsigned char *world, cons
             status |= PABOX_PLACE_CAN_CONFIRM;
         }
     }
-    const uint16_t count = selected_staff(interface, world);
     if (count) status |= PABOX_PLACE_TOOLBAR;
+    else staff_multiselect = 0;
+    __atomic_store_n(&touch_state->staff_multiselect, staff_multiselect, __ATOMIC_RELAXED);
     __atomic_store_n(&touch_state->selected_staff, count, __ATOMIC_RELAXED);
     const _Bool routes = selected.mode == MODE_PLANNING || selected.mode == MODE_DEPLOYMENT;
-    const uint8_t context = map_tool ? map_tool : selected.mode == 0 ? PABOX_MAP_MANAGEMENT :
+    const uint8_t context = map_tool ? map_tool : count || selected.mode == 0 ? PABOX_MAP_MANAGEMENT :
                             routes ? PABOX_MAP_ROUTES : PABOX_MAP_DEFAULT;
     __atomic_store_n(&touch_state->map_tool, world && interface ? context : 0, __ATOMIC_RELAXED);
     publish_area(interface);

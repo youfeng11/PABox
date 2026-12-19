@@ -10,7 +10,9 @@
     <string name="map_inspect">查看详情</string>
     <string name="map_inspect_prompt">点按或滑动查看详情</string>
     <string name="map_move">移动</string>
-    <string name="map_move_prompt">已选 %1$d 人 · 点人员增减，点目的地派遣</string>
+    <string name="map_move_prompt">已选 %1$d 人</string>
+    <string name="map_multiselect">多选</string>
+    <string name="map_move_multi_prompt">已选 %1$d 人</string>
     <string name="map_deselect">取消选中</string>
     <string name="map_exit">退出</string>
 </resources>

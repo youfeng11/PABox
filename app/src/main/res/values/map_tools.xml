@@ -10,7 +10,9 @@
     <string name="map_inspect">Inspect</string>
     <string name="map_inspect_prompt">Tap or slide to inspect</string>
     <string name="map_move">Move</string>
-    <string name="map_move_prompt">Selected %1$d · Tap staff to toggle or a destination to dispatch</string>
+    <string name="map_move_prompt">Selected %1$d</string>
+    <string name="map_multiselect">Multi-select</string>
+    <string name="map_move_multi_prompt">Selected %1$d</string>
     <string name="map_deselect">Deselect</string>
     <string name="map_exit">Exit</string>
 </resources>

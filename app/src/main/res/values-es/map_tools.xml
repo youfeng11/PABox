@@ -11,7 +11,9 @@
     <string name="map_inspect">Inspeccionar</string>
     <string name="map_inspect_prompt">Toca o desliza para inspeccionar</string>
     <string name="map_move">Mover</string>
-    <string name="map_move_prompt">Selección (%1$d) · Toca al personal para cambiar la selección o el destino para enviar</string>
+    <string name="map_move_prompt">Selección: %1$d</string>
+    <string name="map_multiselect">Selección múltiple</string>
+    <string name="map_move_multi_prompt">Selección: %1$d</string>
     <string name="map_deselect">Quitar selección</string>
     <string name="map_exit">Salir</string>
 </resources>

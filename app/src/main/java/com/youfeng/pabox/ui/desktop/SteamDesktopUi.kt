@@ -134,7 +134,7 @@ internal class SteamDesktopUi(private val controlsFactory: InputControlsView.Fac
             }
             if (ui.isDesktop && ui.gameVisible && ui.menu == null && values.touchAdaptation) {
                 ui.mapTool?.let { tool ->
-                    MapToolHint(tool, ui.selectedStaff, onMapTool, Modifier.align(Alignment.TopCenter)
+                    MapToolHint(tool, ui.selectedStaff, ui.staffMultiselect, onMapTool, Modifier.align(Alignment.TopCenter)
                         .padding(top = 26.dp, start = 12.dp, end = 12.dp).widthIn(max = 370.dp))
                 }
             }

@@ -19,6 +19,7 @@ enum {
     PABOX_CLEAR_UNITS = 8,
     PABOX_EXIT_BUILD = 9,
     PABOX_CLEAR_ROOMS = 10,
+    PABOX_TOGGLE_STAFF_MULTI = 11,
     PABOX_PLACE_ARMED = 1,
     PABOX_PLACE_PREVIEW = 2,
     PABOX_PLACE_CAN_CONFIRM = 4,
@@ -52,7 +53,7 @@ typedef struct {
     uint8_t avatar_mode; /* 0: management, 1: escape, 2: warden. */
     uint8_t escape_ready;
     uint8_t escape_enabled;
-    uint8_t padding;
+    uint8_t staff_multiselect;
     uint64_t pending_zoom;
     uint64_t pending_placement;
     uint32_t drag_read, drag_write;
@@ -70,6 +71,7 @@ _Static_assert(sizeof(GameTouchState) == 6336, "Unexpected game touch state size
 _Static_assert(offsetof(GameTouchState, pending_zoom) == 8, "Unaligned zoom command");
 _Static_assert(offsetof(GameTouchState, pending_placement) == 16, "Unaligned placement command");
 _Static_assert(offsetof(GameTouchState, map_tool) == 44, "Unexpected map tool offset");
+_Static_assert(offsetof(GameTouchState, staff_multiselect) == 7, "Unexpected staff selection mode offset");
 _Static_assert(offsetof(GameTouchState, selected_staff) == 46, "Unexpected staff count offset");
 _Static_assert(offsetof(GameTouchState, room_tool_enabled) == 45, "Unexpected room tool flag offset");
 _Static_assert(offsetof(GameTouchState, room_tool_label) == 6208, "Unexpected room label offset");

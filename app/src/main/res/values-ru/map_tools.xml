@@ -11,7 +11,9 @@
     <string name="map_inspect">Осмотреть</string>
     <string name="map_inspect_prompt">Коснитесь объекта или проведите по нему пальцем</string>
     <string name="map_move">Переместить</string>
-    <string name="map_move_prompt">Выбрано %1$d · Нажмите на сотрудника для выбора или на место для отправки</string>
+    <string name="map_move_prompt">Выбрано %1$d</string>
+    <string name="map_multiselect">Множественный выбор</string>
+    <string name="map_move_multi_prompt">Выбрано %1$d</string>
     <string name="map_deselect">Снять выделение</string>
     <string name="map_exit">Выйти</string>
 </resources>

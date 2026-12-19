@@ -18,6 +18,7 @@ object GameTouchProtocol {
     const val CLEAR_UNITS = 8
     const val EXIT_BUILD = 9
     const val CLEAR_ROOMS = 10
+    const val TOGGLE_STAFF_MULTI = 11
     const val PLACE_ARMED = 1
     const val PLACE_PREVIEW = 2
     const val PLACE_CAN_CONFIRM = 4

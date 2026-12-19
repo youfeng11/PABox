@@ -59,6 +59,10 @@ static unsigned char *find_actor(void *w, const uint64_t *id) {
 static void clear_units(void *p) { *(int *)((unsigned char *)p + SELECTION_COUNT) = 0; }
 static _Bool staff(int type) { return type == 105; }
 static _Bool available(void *unit) { return unit == actor || unit == doctor; }
+static _Bool emergency(void *unit) {
+    const int type = int_at(unit, OBJECT_TYPE);
+    return type == 106 || type == 108 || type == 112;
+}
 
 static void peek(void *p, const Position *position) {
     assert(p == ui && position->y < 900.f / 32);
@@ -70,9 +74,10 @@ static _Bool contains_unit(void *p, const uint64_t *id) {
     return 0;
 }
 static void add_unit(void *p, const uint64_t *id) {
-    assert(!contains_unit(p, id) && int_at(ui, SELECTION_COUNT) == 1);
-    units[1] = *id;
-    *(int *)(ui + SELECTION_COUNT) = 2;
+    const int count = int_at(ui, SELECTION_COUNT);
+    assert(!contains_unit(p, id) && count >= 0 && count < 2);
+    units[count] = *id;
+    *(int *)(ui + SELECTION_COUNT) = count + 1;
 }
 static void remove_unit(void *p, const uint64_t *id) {
     assert(contains_unit(p, id));
@@ -279,6 +284,15 @@ static void test_management(void) {
     assert(shared.selected_staff == 1 && shared.map_tool == PABOX_MAP_MANAGEMENT);
     assert(!(shared.placement_status & PABOX_PLACE_ARMED));
     assert(!drag(80, 80, 240, 320, 1));
+    assert(!shared.staff_multiselect);
+    tap_unit(216, 1);
+    assert(units[0] == 13);
+    tap_unit(216, 1); // Re-tapping the selected staff keeps it selected.
+    tap_unit(168, 1);
+    assert(units[0] == 12);
+    command(PABOX_TOGGLE_STAFF_MULTI);
+    finish_placement_frame(ui, map, blueprint);
+    assert(shared.staff_multiselect);
     tap_unit(216, 2);
     tap_unit(168, 1);
     assert(units[0] == 13);
@@ -302,9 +316,56 @@ static void test_management(void) {
     command(0);
     assert(!shared.selected_staff);
     *(int *)(actor + OBJECT_TYPE) = 105;
+    command(PABOX_TOGGLE_STAFF_MULTI);
     tap_unit(216, 2);
     command(PABOX_CLEAR_UNITS);
-    assert(!shared.selected_staff && int_at(ui, SELECTION_COUNT) == 0);
+    assert(!shared.selected_staff && int_at(ui, SELECTION_COUNT) == 0 && !shared.staff_multiselect);
+    units[0] = 12;
+    *(int *)(ui + SELECTION_COUNT) = 1;
+    command(PABOX_TOGGLE_STAFF_MULTI);
+    finish_placement_frame(ui, map, blueprint);
+    assert(shared.staff_multiselect);
+    tap_unit(216, 2);
+    command(PABOX_TOGGLE_STAFF_MULTI);
+    finish_placement_frame(ui, map, blueprint);
+    assert(!shared.staff_multiselect && shared.selected_staff == 2);
+    tap_unit(168, 1); // Leaving multi-select replaces the group on the next staff tap.
+    assert(units[0] == 12);
+    command(PABOX_TOGGLE_STAFF_MULTI);
+    select_tool(MODE_PLANNING, 1);
+    assert(!shared.staff_multiselect);
+    select_tool(0, -1);
+    command(PABOX_CLEAR_UNITS);
+    command(PABOX_TOGGLE_STAFF_MULTI); // No hidden mode can be enabled with an empty selection.
+    finish_placement_frame(ui, map, blueprint);
+    assert(!shared.staff_multiselect);
+    // Simulate selection made by the original game, bypassing all touch commands.
+    units[0] = 13;
+    *(int *)(ui + SELECTION_COUNT) = 1;
+    select_tool(MODE_SELECTION, -1);
+    assert(shared.selected_staff == 1 && shared.map_tool == PABOX_MAP_MANAGEMENT);
+    tap_unit(168, 1);
+    assert(units[0] == 12);
+    shared.pending_placement = ((uint64_t)PABOX_PLACE_TAP << 32) | (100u << 16) | 180;
+    assert(poll_placement(event, ui, map, blueprint, NULL));
+    assert(click.secondary);
+    finish_input();
+    // A stale or non-commandable first entry must not conceal a selected staff member.
+    units[0] = UINT64_MAX;
+    units[1] = 13;
+    *(int *)(ui + SELECTION_COUNT) = 2;
+    finish_placement_frame(ui, map, blueprint);
+    assert(shared.selected_staff == 1 && shared.map_tool == PABOX_MAP_MANAGEMENT);
+    units[0] = 12;
+    *(int *)(actor + OBJECT_TYPE) = 20;
+    finish_placement_frame(ui, map, blueprint);
+    assert(shared.selected_staff == 1);
+    *(int *)(doctor + OBJECT_TYPE) = 20;
+    finish_placement_frame(ui, map, blueprint);
+    assert(!shared.selected_staff);
+    *(int *)(actor + OBJECT_TYPE) = *(int *)(doctor + OBJECT_TYPE) = 105;
+    command(PABOX_CLEAR_UNITS);
+    assert(!shared.selected_staff && !shared.staff_multiselect);
     command(PABOX_CANCEL_JOBS);
     assert(drag(80, 80, 240, 320, 1));
     command(0);
@@ -314,6 +375,43 @@ static void test_management(void) {
     assert(click.area && click.secondary && click.drag);
     finish_input();
     assert(((MouseEvent *)event)->button == SDL_RIGHT_BUTTON && shared.map_tool == PABOX_MAP_MANAGEMENT);
+    command(PABOX_CANCEL_JOBS);
+    assert(map_tool == PABOX_CANCEL_JOBS);
+    units[0] = 12;
+    *(int *)(ui + SELECTION_COUNT) = 1;
+    finish_placement_frame(ui, map, blueprint);
+    assert(shared.selected_staff == 1 && shared.map_tool == PABOX_MAP_MANAGEMENT);
+    assert(!map_tool && !area.visible);
+    command(PABOX_CLEAR_UNITS);
+    // Emergency service units need not carry the regular Staff material flag.
+    is_emergency_service = emergency;
+    for (int type = 106; type <= 112; type += type == 106 ? 2 : 4) {
+        assert(!staff(type));
+        *(int *)(actor + OBJECT_TYPE) = *(int *)(doctor + OBJECT_TYPE) = type;
+        units[0] = 12;
+        *(int *)(ui + SELECTION_COUNT) = 1;
+        select_tool(MODE_SELECTION, -1);
+        assert(shared.selected_staff == 1 && shared.map_tool == PABOX_MAP_MANAGEMENT);
+        tap_unit(216, 1);
+        assert(units[0] == 13);
+        command(PABOX_TOGGLE_STAFF_MULTI);
+        tap_unit(168, 2);
+        assert(shared.staff_multiselect && shared.selected_staff == 2);
+        shared.pending_placement = ((uint64_t)PABOX_PLACE_TAP << 32) | (100u << 16) | 180;
+        assert(poll_placement(event, ui, map, blueprint, NULL));
+        assert(click.secondary);
+        finish_input();
+        command(PABOX_CLEAR_UNITS);
+        assert(!shared.selected_staff && !shared.staff_multiselect);
+    }
+    // A missing optional predicate keeps regular staff supported.
+    *(int *)(actor + OBJECT_TYPE) = *(int *)(doctor + OBJECT_TYPE) = 105;
+    is_emergency_service = NULL;
+    units[0] = 12;
+    *(int *)(ui + SELECTION_COUNT) = 1;
+    finish_placement_frame(ui, map, blueprint);
+    assert(shared.selected_staff == 1);
+    command(PABOX_CLEAR_UNITS);
 }
 
 int main(void) {

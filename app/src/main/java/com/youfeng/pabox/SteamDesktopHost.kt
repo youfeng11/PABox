@@ -437,6 +437,10 @@ internal class SteamDesktopHost(
         val state = runtimeSession?.panState() ?: return
         if (state.mapTool == 0 || controlOverlay.inCharacterMode) return
         desktop.cancelInput()
+        if (tool == MapTool.MultiSelect) {
+            if (state.selectedStaff > 0) state.queuePlacement(GameTouchProtocol.TOGGLE_STAFF_MULTI, 0, 0)
+            return
+        }
         val command = when (tool) {
             MapTool.CancelJobs -> GameTouchProtocol.CANCEL_JOBS
             MapTool.Move -> return
@@ -462,7 +466,7 @@ internal class SteamDesktopHost(
             selectedStaff > 0 -> MapTool.Move
             else -> model.state.value.mapTool?.takeIf { it == MapTool.Inspect || routes && it.usesPointer }
         }
-        model.showMapTool(kind != 0, tool, routes, selectedStaff)
+        model.showMapTool(kind != 0, tool, routes, selectedStaff, state?.staffMultiselect == true)
     }
 
     private fun handleMenuAction(action: ControlAction) {

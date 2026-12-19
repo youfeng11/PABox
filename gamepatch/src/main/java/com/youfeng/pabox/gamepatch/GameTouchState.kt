@@ -46,6 +46,7 @@ class GameTouchState private constructor(private val buffer: ByteBuffer) {
         roomToolEnabled = enabled
     }
 
+    val staffMultiselect: Boolean get() = buffer.get(7) != 0.toByte()
     val selectedStaff: Int get() = buffer.getShort(46).toInt() and 0xffff
     val areaBounds: Long get() = readTouchArea(buffer)
     val areaSize: Int get() = readTouchAreaSize(buffer)
