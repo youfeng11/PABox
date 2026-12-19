@@ -10,6 +10,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Slider
+import androidx.compose.material3.rememberSliderState
+import androidx.compose.material3.TextButton
+import kotlin.math.roundToInt
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -36,13 +41,13 @@ import com.youfeng.pabox.R
 import com.youfeng.pabox.ui.common.EdgeToEdgePage
 import com.youfeng.pabox.data.settings.FrameRateLimit
 import com.youfeng.pabox.data.settings.GameSettings
-import com.youfeng.pabox.data.settings.RenderQuality
+import com.youfeng.pabox.data.settings.ResolutionScale
 import com.youfeng.pabox.steam.account.SteamAccountState
 import com.youfeng.pabox.ui.common.OptionDialog
 import com.youfeng.pabox.ui.common.summaryResource
 import com.youfeng.pabox.ui.common.touchTarget
 
-internal enum class DisplayPicker { Quality, FrameRate, Backend }
+internal enum class DisplayPicker { Resolution, FrameRate, Backend }
 
 @Composable
 internal fun LauncherSettingsScreen(
@@ -53,7 +58,7 @@ internal fun LauncherSettingsScreen(
     onReport: () -> Unit,
     onChange: (SettingChange) -> Unit,
 ) {
-    val (quality, frameRate, showFps, touchAdaptation) = settings
+    val (resolutionPercent, frameRate, showFps, touchAdaptation) = settings
     var picker by rememberSaveable { mutableStateOf<DisplayPicker?>(null) }
 
     EdgeToEdgePage(stringResource(R.string.launcher_settings), onBack) {
@@ -70,9 +75,9 @@ internal fun LauncherSettingsScreen(
             }
             SettingsGroup(stringResource(R.string.settings_group_display)) {
                 DisplaySetting(
-                    stringResource(R.string.steam_render_quality),
-                    stringResource(quality.label),
-                ) { picker = DisplayPicker.Quality }
+                    stringResource(R.string.steam_resolution),
+                    "$resolutionPercent%",
+                ) { picker = DisplayPicker.Resolution }
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                 SwitchSetting(
                     stringResource(R.string.steam_fullscreen),
@@ -156,22 +161,40 @@ internal fun DisplayPickerDialog(
     picker: DisplayPicker?, settings: GameSettings, dismiss: () -> Unit, onChange: (SettingChange) -> Unit,
 ) {
     val context = LocalContext.current
-    val (quality, frameRate) = settings
+    val (resolutionPercent, frameRate) = settings
     when (picker) {
-        DisplayPicker.Quality -> OptionDialog(
-            title = stringResource(R.string.steam_render_quality),
-            options = RenderQuality.entries.map { stringResource(it.label) },
-            onDismiss = dismiss,
-            selected = quality.ordinal,
-            onSelect = { index ->
-                val chosen = RenderQuality.entries[index]
-                if (quality != chosen) {
-                    onChange(SettingChange.Quality(chosen))
-                    Toast.makeText(context, R.string.steam_render_restart, Toast.LENGTH_SHORT).show()
-                }
-                dismiss()
-            },
-        )
+        DisplayPicker.Resolution -> {
+            var percent by rememberSaveable(resolutionPercent) { mutableStateOf(resolutionPercent) }
+            AlertDialog(
+                onDismissRequest = dismiss,
+                title = { Text(stringResource(R.string.steam_resolution)) },
+                text = {
+                    Column {
+                        Text("$percent%", style = MaterialTheme.typography.titleLarge)
+                        val slider = rememberSliderState(
+                            value = percent.toFloat(),
+                            steps = ResolutionScale.MAX - ResolutionScale.MIN - 1,
+                            trackRange = ResolutionScale.MIN.toFloat()..ResolutionScale.MAX.toFloat(),
+                        )
+                        slider.value = percent.toFloat()
+                        Slider(
+                            state = slider,
+                            onValueChange = { percent = ResolutionScale.clamp(it.roundToInt()) },
+                        )
+                        Text(stringResource(R.string.steam_resolution_restart))
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        if (percent != resolutionPercent) onChange(SettingChange.Resolution(percent))
+                        dismiss()
+                    }) { Text(stringResource(android.R.string.ok)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = dismiss) { Text(stringResource(android.R.string.cancel)) }
+                },
+            )
+        }
 
         DisplayPicker.Backend -> OptionDialog(
             title = stringResource(R.string.mobilegl_backend),

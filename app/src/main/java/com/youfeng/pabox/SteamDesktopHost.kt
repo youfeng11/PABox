@@ -122,13 +122,17 @@ internal class SteamDesktopHost(
     private lateinit var contents: GameTouchLayout
     fun canOpen(destination: DesktopDestination): Boolean {
         val session = runtimeSession ?: return false
-        return !runtimeFailed && destination.mode.acceptsSession(session.usesSteam, model.account)
+        if (runtimeFailed || !destination.mode.acceptsSession(session.usesSteam, model.account)) return false
+        val launched = desktopConfig ?: return false
+        val current = SteamDesktopConfig.forLauncher(activity.windowManager.currentWindowMetrics, settings.state.value)
+        return launched.canReuse(current, observedPhase == "game" || gameVisible)
     }
 
     // A cancelled bootstrap must release the container lock before a local game can start.
     val preparingClient get() = mode == SteamDesktopSession.Mode.ACCOUNT && runtimeSession == null
 
     private var desktopJob: Job? = null
+    private var desktopConfig: SteamDesktopConfig? = null
     private val inputEvents = Executors.newSingleThreadExecutor()
     @Volatile private var input: SteamX11Display? = null
     @Volatile private var runtimeSession: SteamDesktopSession? = null
@@ -322,6 +326,7 @@ internal class SteamDesktopHost(
     private fun launchDesktop(width: Int, height: Int) {
         val config = sessions.viewport(width, height)
         if (closed || desktopJob != null) return
+        desktopConfig = config
         // X11/EGL and the container lock stay on one worker for the whole blocking call.
         desktopJob = activity.lifecycleScope.launch(Dispatchers.IO + CoroutineName("steam-desktop")) {
             runDesktop(config)
@@ -477,7 +482,7 @@ internal class SteamDesktopHost(
             ControlAction.Gamepad -> openToolPage(SteamPage.Gamepad)
             ControlAction.Keyboard -> desktop.post(::toggleGameKeyboard)
             ControlAction.TogglePan -> settings.toggleDragPan()
-            ControlAction.Quality -> model.showMenu(DesktopMenu.Quality)
+            ControlAction.Resolution -> model.showMenu(DesktopMenu.Resolution)
             ControlAction.FrameRate -> model.showMenu(DesktopMenu.FrameRate)
             ControlAction.ToggleFullscreen -> settings.setFullscreen(!settings.state.value.fullscreen)
             ControlAction.ToggleFps -> {

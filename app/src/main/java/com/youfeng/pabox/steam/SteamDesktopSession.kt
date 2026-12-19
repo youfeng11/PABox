@@ -295,7 +295,7 @@ class SteamDesktopSession private constructor(
         val engine = GameOutput.engine(settings.preferMobileGL, settings.mobileGLBackend)
         recordStartup("stage=request steam=$steamLaunch engine=$engine resolution=${width}x$height")
         recordRuntime("game=${width}x$height engine=$engine fpsLimit=${settings.frameRate.fps} " +
-            "quality=${settings.quality} touch=${settings.touchAdaptation} fullscreen=${settings.fullscreen} " +
+            "resolutionPercent=${settings.resolutionPercent} touch=${settings.touchAdaptation} fullscreen=${settings.fullscreen} " +
             "steam=$steamLaunch")
         Files.write(directory.resolve("engine"), engine.toByteArray(Charsets.US_ASCII))
         Files.deleteIfExists(directory.resolve("game-ready"))

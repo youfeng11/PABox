@@ -24,7 +24,7 @@
 ## 状态流向
 
 - 首页由 `LauncherViewModel` 结合账号状态和本地资源决定启动入口。检查客户端文件时切换到 IO 调度器。返回或取消时放弃未完成的检查，防止迟到的结果打开新页面。
-- `GameSettingsRepository` 统一持有画质、全屏、帧率、缩放和渲染器设置。Steam 预启动和正式启动都从当前设置快照计算窗口尺寸。已有的设置存储格式保持兼容。
+- `GameSettingsRepository` 统一持有分辨率百分比、全屏、帧率、缩放和渲染器设置。Steam 预启动和正式启动都从当前设置快照计算窗口尺寸。已有的设置存储格式保持兼容。
 - `SteamDesktopViewModel` 持有桌面 UI 状态与请求队列。`DesktopInstallation` 决定何时检查安装进度以及何时等待云同步。`DesktopWindows` 根据账号、前后台状态、窗口和 GPU 首帧决定显示内容。
 - `ReportViewModel` 消费应用级诊断提示，管理准备、预览、上传、失败和成功状态。只有确认后才会上传，重试使用同一份预览。预览正文不写入 SavedStateHandle。本地分享时，`LocalLogArchive` 将允许收集的完整日志逐行脱敏并写入 ZIP，保留各文件的行序。最近三个会话的脱敏 ZIP 保存在 `noBackupFilesDir/reports`，云端只读取摘要。`LogShare` 通过 `FileProvider` 临时授权读取分享副本。启动和分享时清理超过 24 小时的副本。
 

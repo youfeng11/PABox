@@ -40,7 +40,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.youfeng.pabox.data.ReportSnapshot
 import com.youfeng.pabox.data.settings.FrameRateLimit
 import com.youfeng.pabox.data.settings.GameSettings
-import com.youfeng.pabox.data.settings.RenderQuality
 import com.youfeng.pabox.diagnostics.DiagnosticAlerts.Reason
 import com.youfeng.pabox.ui.settings.LogUploadDialog
 import com.youfeng.pabox.ui.settings.ReportDialog
@@ -133,7 +132,7 @@ class ComposeScreensTest {
         var opened = false
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         fun summary() = context.getString(
-            R.string.launcher_settings_summary, label(settings.quality.label), settings.frameRate.fps,
+            R.string.launcher_settings_summary, "${settings.resolutionPercent}%", settings.frameRate.fps,
         )
         compose.setContent {
             PABoxTheme {
@@ -143,7 +142,7 @@ class ComposeScreensTest {
         val original = summary()
         compose.onNodeWithText(original).assertExists()
         compose.runOnIdle {
-            settings = settings.copy(quality = RenderQuality.SHARP, frameRate = FrameRateLimit.FPS_45)
+            settings = settings.copy(resolutionPercent = 100, frameRate = FrameRateLimit.FPS_45)
         }
         compose.onNodeWithText(original).assertDoesNotExist()
         compose.onNodeWithText(summary()).performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
@@ -262,11 +261,11 @@ class ComposeScreensTest {
         compose.runOnIdle { ui = ui.copy(page = LauncherPage.Settings) }
         compose.onNodeWithText(label(R.string.steam_account_ready)).assertExists()
         compose.runOnIdle {
-            settings = settings.copy(quality = RenderQuality.SMOOTH)
+            settings = settings.copy(resolutionPercent = 25)
             ui = ui.copy(account = SteamAccountState.REJECTED)
         }
         compose.onNodeWithText(label(R.string.steam_account_rejected)).assertExists()
-        compose.onNodeWithText(label(R.string.steam_render_smooth)).assertExists()
+        compose.onNodeWithText("25%").assertExists()
     }
 
     @Test

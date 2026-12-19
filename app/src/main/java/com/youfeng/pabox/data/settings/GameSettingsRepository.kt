@@ -13,7 +13,7 @@ internal enum class MobileGLBackend(val value: String) {
 }
 
 internal data class GameSettings(
-    val quality: RenderQuality = RenderQuality.BALANCED,
+    val resolutionPercent: Int = ResolutionScale.DEFAULT,
     val frameRate: FrameRateLimit = FrameRateLimit.DEFAULT,
     val showFps: Boolean = false,
     val touchAdaptation: Boolean = true,
@@ -47,7 +47,7 @@ internal class GameSettingsRepository(
     companion object {
         fun from(store: InstanceSettings) = GameSettingsRepository(
             GameSettings(
-                quality = RenderQuality.from(store),
+                resolutionPercent = store.getRenderScalePercent(ResolutionScale.DEFAULT),
                 uiScalePercent = store.getUiScalePercent(),
                 frameRate = store.getFrameRateLimit(),
                 showFps = store.isFpsVisible(),
@@ -61,7 +61,7 @@ internal class GameSettingsRepository(
                 editorScale = store.getEffectiveRenderScale(),
             )
         ) { old, new ->
-            if (old.quality != new.quality) store.setRenderScalePercent(new.quality.preferenceValue)
+            if (old.resolutionPercent != new.resolutionPercent) store.setRenderScalePercent(new.resolutionPercent)
             if (old.frameRate != new.frameRate) store.setFrameRateLimit(new.frameRate)
             if (old.showFps != new.showFps) store.setFpsVisible(new.showFps)
             if (old.mobileGLBackend != new.mobileGLBackend) store.setMobileGLBackend(new.mobileGLBackend)

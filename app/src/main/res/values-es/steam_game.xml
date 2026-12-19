@@ -65,11 +65,8 @@
     <string name="steam_max_fps_value">Límite de FPS (%1$d)</string>
     <string name="steam_fps_value">%1$d FPS</string>
     <string name="steam_hide_fps">Ocultar FPS</string>
-    <string name="steam_render_quality">Calidad gráfica</string>
-    <string name="steam_render_smooth">Fluida</string>
-    <string name="steam_render_balanced">Equilibrada</string>
-    <string name="steam_render_sharp">Nítida</string>
-    <string name="steam_render_restart">La calidad gráfica cambiará la próxima vez que inicies el juego.</string>
+    <string name="steam_resolution">Resolución</string>
+    <string name="steam_resolution_restart">La resolución cambiará la próxima vez que inicies el juego.</string>
     <string name="steam_toggle_controls">Mostrar u ocultar los controles en pantalla</string>
     <string name="steam_edit_controls">Editar controles en pantalla</string>
     <string name="editor_opacity_applied">Opacidad aplicada a todos los elementos</string>

@@ -25,7 +25,7 @@ class LauncherPreferences @Inject constructor(@ApplicationContext context: Conte
         }
     }
 
-    fun getRenderScalePercent(): Int = prefs.getInt("render_scale_pct", 72).coerceIn(RENDER_SCALE_ABS_MIN, 100)
+    fun getRenderScalePercent(): Int = prefs.getInt("render_scale_pct", 100).coerceIn(RENDER_SCALE_ABS_MIN, 100)
 
     fun getControlsJson(): String? = prefs.getString("input_controls", null)
 

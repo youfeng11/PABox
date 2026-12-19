@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 internal enum class SteamPage : NavKey { Desktop, Controls, Gamepad }
-internal enum class DesktopMenu { Controls, Quality, FrameRate, TouchTools }
+internal enum class DesktopMenu { Controls, Resolution, FrameRate, TouchTools }
 internal enum class StatusAction {
     OpenAccount, SwitchAccount, RetryLicense, PlayOffline, RetryConnection, RetryLaunch,
     KeepWaiting, UseLocalSaves, ReturnHome,

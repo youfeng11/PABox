@@ -308,20 +308,20 @@ private fun HomeLinks(
                 )
             }
         }
-        val quality = stringResource(
-            R.string.launcher_settings_summary, stringResource(settings.quality.label), settings.frameRate.fps,
+        val displaySummary = stringResource(
+            R.string.launcher_settings_summary, "${settings.resolutionPercent}%", settings.frameRate.fps,
         )
         val settingsTitle = stringResource(R.string.launcher_settings)
         val github = stringResource(R.string.launcher_github)
         val source = stringResource(R.string.launcher_github_summary)
         if (layout == LinkLayout.List) {
-            HomeLink(settingsTitle, quality, R.drawable.ic_game_settings, onSettings)
+            HomeLink(settingsTitle, displaySummary, R.drawable.ic_game_settings, onSettings)
             Spacer(Modifier.size(gap))
             HomeLink(github, source, R.drawable.ic_github, onGitHub, external = true)
         } else {
             Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(gap)) {
                 val tile = Modifier.weight(1f).fillMaxHeight()
-                HomeLink(settingsTitle, quality, R.drawable.ic_game_settings, onSettings, tile, layout)
+                HomeLink(settingsTitle, displaySummary, R.drawable.ic_game_settings, onSettings, tile, layout)
                 HomeLink(github, source, R.drawable.ic_github, onGitHub, tile, layout, external = true)
             }
         }

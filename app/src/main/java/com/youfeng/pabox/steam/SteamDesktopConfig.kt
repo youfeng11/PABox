@@ -4,7 +4,7 @@ import android.content.res.Resources
 import android.view.WindowInsets
 import android.view.WindowMetrics
 import com.youfeng.pabox.data.settings.GameSettings
-import com.youfeng.pabox.data.settings.RenderQuality
+import com.youfeng.pabox.data.settings.ResolutionScale
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -15,6 +15,11 @@ internal data class SteamDesktopConfig(
     val steamUiScale: String,
     val locale: Locale,
 ) {
+    // An active game keeps its desktop. The next launch must use the current
+    // resolution and UI scales instead of the previous session snapshot.
+    fun canReuse(current: SteamDesktopConfig, gameRunning: Boolean): Boolean =
+        gameRunning || this == current
+
     // The desktop and WebHelper read the scale once, before the first installation dialog opens.
     // Keep room for the title, language selector, agreement text and both footer buttons.
     fun installationScale(): String {
@@ -42,14 +47,9 @@ internal data class SteamDesktopConfig(
             locale: Locale = Resources.getSystem().configuration.locales[0],
         ): SteamDesktopConfig {
             val baseScale = minOf(1f, 1920f / width, 600f / height)
-            val smoothScale = baseScale * 0.75f
             val sharpScale = minOf(1f, SteamX11Display.MAX_FRAME_WIDTH.toFloat() / width,
                 SteamX11Display.MAX_FRAME_HEIGHT.toFloat() / height)
-            val scale = when (settings.quality) {
-                RenderQuality.SMOOTH -> smoothScale
-                RenderQuality.BALANCED -> (smoothScale + sharpScale) / 2f
-                RenderQuality.SHARP -> sharpScale
-            }
+            val scale = sharpScale * ResolutionScale.clamp(settings.resolutionPercent) / 100f
             val interfaceScale = scale / baseScale
             // Steam's menus and web pages need larger touch targets than the game UI.
             val steamInterfaceScale = interfaceScale * 1.25f

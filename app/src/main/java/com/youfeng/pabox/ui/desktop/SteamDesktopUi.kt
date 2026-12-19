@@ -166,7 +166,7 @@ internal class SteamDesktopUi(private val controlsFactory: InputControlsView.Fac
     }
 }
 
-internal enum class ControlAction { TouchTools, ToggleControls, Edit, Gamepad, Keyboard, TogglePan, Quality, ToggleFps, FrameRate, ToggleFullscreen }
+internal enum class ControlAction { TouchTools, ToggleControls, Edit, Gamepad, Keyboard, TogglePan, Resolution, ToggleFps, FrameRate, ToggleFullscreen }
 
 @Composable
 private fun DesktopOptions(
@@ -192,7 +192,7 @@ private fun DesktopOptions(
                     ControlAction.Gamepad -> stringResource(R.string.gamepad_mapper_title)
                     ControlAction.Keyboard -> stringResource(R.string.steam_desktop_keyboard)
                     ControlAction.TogglePan -> stringResource(if (values.dragPan) R.string.steam_drag_to_build else R.string.steam_drag_to_pan)
-                    ControlAction.Quality -> stringResource(R.string.steam_render_quality)
+                    ControlAction.Resolution -> stringResource(R.string.steam_resolution)
                     ControlAction.ToggleFps -> stringResource(if (values.showFps) R.string.steam_hide_fps else R.string.steam_show_fps)
                     ControlAction.ToggleFullscreen -> stringResource(
                         if (values.fullscreen) R.string.steam_exit_fullscreen else R.string.steam_enter_fullscreen
@@ -205,12 +205,12 @@ private fun DesktopOptions(
                 onSelect = { dismiss(); onAction(actions[it]) },
                 sections = mapOf(
                     0 to stringResource(R.string.steam_settings_input),
-                    actions.indexOf(ControlAction.Quality) to stringResource(R.string.steam_settings_display),
+                    actions.indexOf(ControlAction.Resolution) to stringResource(R.string.steam_settings_display),
                 ),
             )
         }
         DesktopMenu.TouchTools -> MapToolPicker(canDrawRoutes, onMapTool, dismiss)
-        DesktopMenu.Quality -> DisplayPickerDialog(DisplayPicker.Quality, values, dismiss, change)
+        DesktopMenu.Resolution -> DisplayPickerDialog(DisplayPicker.Resolution, values, dismiss, change)
         DesktopMenu.FrameRate -> DisplayPickerDialog(DisplayPicker.FrameRate, values, dismiss, change)
     }
 }

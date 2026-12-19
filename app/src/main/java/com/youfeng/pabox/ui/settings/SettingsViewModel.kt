@@ -5,12 +5,12 @@ import androidx.lifecycle.ViewModel
 import com.youfeng.pabox.data.settings.FrameRateLimit
 import com.youfeng.pabox.data.settings.GameSettingsRepository
 import com.youfeng.pabox.data.settings.MobileGLBackend
-import com.youfeng.pabox.data.settings.RenderQuality
+import com.youfeng.pabox.data.settings.ResolutionScale
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 
 internal sealed interface SettingChange {
-    data class Quality(val value: RenderQuality) : SettingChange
+    data class Resolution(val value: Int) : SettingChange
     data class FrameRate(val value: FrameRateLimit) : SettingChange
     data class Backend(val value: MobileGLBackend) : SettingChange
     data class PreferMobileGL(val value: Boolean) : SettingChange
@@ -23,7 +23,7 @@ internal sealed interface SettingChange {
 internal class SettingsViewModel @Inject constructor(private val repository: GameSettingsRepository) : ViewModel() {
     val state = repository.state
     fun applyChange(change: SettingChange) = when (change) {
-        is SettingChange.Quality -> setQuality(change.value)
+        is SettingChange.Resolution -> setResolution(change.value)
         is SettingChange.FrameRate -> setFrameRate(change.value)
         is SettingChange.Backend -> repository.change { it.copy(mobileGLBackend = change.value) }
         is SettingChange.PreferMobileGL -> repository.change { it.copy(preferMobileGL = change.value) }
@@ -32,7 +32,10 @@ internal class SettingsViewModel @Inject constructor(private val repository: Gam
         is SettingChange.TouchAdaptation -> setTouchAdaptation(change.value)
     }
 
-    fun setQuality(value: RenderQuality) = repository.change { it.copy(quality = value, editorScale = value.preferenceValue / 100f) }
+    fun setResolution(value: Int) = repository.change {
+        val percent = ResolutionScale.clamp(value)
+        it.copy(resolutionPercent = percent, editorScale = percent / 100f)
+    }
     fun setFrameRate(value: FrameRateLimit) = repository.change { it.copy(frameRate = value) }
     fun setFullscreen(value: Boolean) = repository.change { it.copy(fullscreen = value) }
     fun setFpsVisible(value: Boolean) = repository.change { it.copy(showFps = value) }
