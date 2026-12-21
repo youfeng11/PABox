@@ -64,6 +64,7 @@ struct FrameLayer {
     explicit FrameLayer(ASurfaceControl *control) : control(control) {}
 
     ASurfaceControl *const control;
+    int requested_fps = 0;
     std::shared_ptr<BufferReleases> previous_releases;
     gpu_buffer_key previous_buffer{};
     bool upright = false;
@@ -165,7 +166,7 @@ Java_com_youfeng_pabox_SteamGpuOutput_closeSocket(JNIEnv *, jclass, jint fd) {
 
 extern "C" JNIEXPORT jint JNICALL
 Java_com_youfeng_pabox_SteamGpuOutput_receive(JNIEnv *, jclass, jlong client_handle, jlong layer_handle,
-                                            jint width, jint height) {
+                                            jint width, jint height, jint fps) {
     auto &client = *reinterpret_cast<FrameClient *>(client_handle);
     int available = ready(client.socket);
     if (available <= 0) return available;
@@ -181,6 +182,12 @@ Java_com_youfeng_pabox_SteamGpuOutput_receive(JNIEnv *, jclass, jlong client_han
         AHardwareBuffer_Desc description;
         AHardwareBuffer_describe(buffer, &description);
         ASurfaceTransaction *transaction = ASurfaceTransaction_create();
+        // Only the game layer votes for a refresh rate. Android chooses a supported mode.
+        if (layer->requested_fps != fps) {
+            ASurfaceTransaction_setFrameRate(transaction, layer->control, static_cast<float>(fps),
+                                             ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_DEFAULT);
+            layer->requested_fps = fps;
+        }
         if (layer->upright != key.upright || layer->source_width != description.width || layer->source_height != description.height ||
                 layer->width != width || layer->height != height) {
             const ARect source{.left = 0, .top = 0, .right = static_cast<int32_t>(description.width),

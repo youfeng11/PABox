@@ -63,7 +63,8 @@ class SteamGpuOutput(context: Context) : SurfaceView(context), SurfaceHolder.Cal
             listener.onGpuEvent("stage=gpu-connected surface=${target != null}")
             while (!closed) {
                 // The producer waits for the receiver's acknowledgement on each frame.
-                lastFrameDeadline = listener.frameRateLimit.awaitNextFrame(lastFrameDeadline)
+                val limit = listener.frameRateLimit
+                lastFrameDeadline = limit.awaitNextFrame(lastFrameDeadline)
                 if (closed) break
                 val requested = target
                 if (requested !== current) {
@@ -72,7 +73,7 @@ class SteamGpuOutput(context: Context) : SurfaceView(context), SurfaceHolder.Cal
                     layer = current?.let { createLayer(it.surface) } ?: 0L
                     if (current != null && layer == 0L) listener.onGpuEvent("failure=gpu-layer")
                 }
-                val result = receive(client, layer, current?.width ?: 0, current?.height ?: 0)
+                val result = receive(client, layer, current?.width ?: 0, current?.height ?: 0, limit.fps)
                 if (result < 0) return
                 if (result > 0) {
                     if (!submitted) {
@@ -124,7 +125,7 @@ class SteamGpuOutput(context: Context) : SurfaceView(context), SurfaceHolder.Cal
         @JvmStatic private external fun listen(path: String): Int
         @JvmStatic private external fun accept(listener: Int): Long
         @JvmStatic private external fun createLayer(surface: Surface): Long
-        @JvmStatic private external fun receive(client: Long, layer: Long, width: Int, height: Int): Int
+        @JvmStatic private external fun receive(client: Long, layer: Long, width: Int, height: Int, fps: Int): Int
         @JvmStatic private external fun releaseLayer(layer: Long)
         @JvmStatic private external fun closeSocket(socket: Int)
         @JvmStatic private external fun closeClient(client: Long)

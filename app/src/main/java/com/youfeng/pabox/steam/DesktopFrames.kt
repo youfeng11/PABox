@@ -42,7 +42,7 @@ internal class DesktopFrames private constructor(
             else (deadline - SystemClock.uptimeMillis()).coerceAtLeast(0L).toInt()
         val dirty = mapped == null || frames.awaitDamage(timeout) || force
         if (footer == null && !dirty && !renderer.pending(web) && frames.damage?.layoutChanged != true) return false
-        lastCapture = FrameRateLimit.DEFAULT.awaitNextFrame(lastCapture)
+        lastCapture = FrameRateLimit.FPS_120.awaitNextFrame(lastCapture)
         if (target() !== surface) return false
         val pixels = if (!dirty) null else mapped ?: display.captureFrame(force || renderer.pending(web))
             ?.let { ByteBuffer.wrap(it) } ?: return false

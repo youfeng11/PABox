@@ -39,7 +39,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import com.youfeng.pabox.data.settings.FrameRateLimit
 import com.youfeng.pabox.data.settings.PreferenceFiles
 import com.youfeng.pabox.diagnostics.LogShare
 import com.youfeng.pabox.input.InputControlsView
@@ -170,7 +169,6 @@ class LauncherActivity : AppCompatActivity() {
             } else host?.pause()
             WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.ime())
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            window.attributes = window.attributes.apply { preferredRefreshRate = 0f }
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             launcher.resume()
             return
@@ -178,9 +176,6 @@ class LauncherActivity : AppCompatActivity() {
         desktopActive = true
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.attributes = window.attributes.apply {
-            preferredRefreshRate = FrameRateLimit.DEFAULT.fps.toFloat()
-        }
         val existing = host
         if (existing == null || !existing.canOpen(destination)) {
             existing?.destroy()

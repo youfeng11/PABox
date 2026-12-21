@@ -27,7 +27,7 @@ enum class FrameRateLimit(@JvmField val fps: Int) {
     }
 
     companion object {
-        @JvmField val DEFAULT = FPS_120
+        @JvmField val DEFAULT = FPS_90
 
         @JvmStatic
         fun fromFps(fps: Int): FrameRateLimit = entries.firstOrNull { it.fps == fps } ?: DEFAULT
