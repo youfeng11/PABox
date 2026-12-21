@@ -163,6 +163,10 @@ zstd-jni               BSD 2-Clause License Copyright (c) 2015-2024 Luben Karave
 ICONS
 --------------------------------------------------------------------------------
 
+Material Symbols Rounded, Google LLC, Apache License 2.0.
+https://github.com/google/material-design-icons/tree/master/symbols/android
+See app/src/main/assets/licenses/material-symbols.txt.
+
 Steam mark: Simple Icons, CC0 1.0 Universal.
 https://github.com/simple-icons/simple-icons
 See app/src/main/assets/licenses/simple-icons.txt.
