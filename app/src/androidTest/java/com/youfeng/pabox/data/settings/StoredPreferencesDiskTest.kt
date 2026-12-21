@@ -59,8 +59,7 @@ class StoredPreferencesDiskTest {
             assertEquals("classic-layout", store.getClassicControlsJson())
             assertEquals("touch-layout", store.getControlsJson())
             assertEquals("escape-layout", store.getEscapeControlsJson())
-            assertEquals(2, store.getControlsLayoutVersion())
-            assertEquals(4, store.getEscapeControlsVersion())
+            assertEquals(0.64f, settings.editorScale, 0.001f)
         } finally { scope.coroutineContext[Job]!!.cancelAndJoin() }
     }
 

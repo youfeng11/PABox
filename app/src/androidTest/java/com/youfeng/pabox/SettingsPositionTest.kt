@@ -26,13 +26,7 @@ class SettingsPositionTest {
         clearFixture()
         try {
             assertEquals(Offset(1f, 1f), reopen().state.value.settingsPosition)
-            prefs.edit {
-                putFloat(prefix + "fps_position_x", 0.7f)
-                putFloat(prefix + "fps_position_y", 0.2f)
-            }
             val settings = reopen()
-            assertEquals(Offset(0.7f, 0.2f), settings.state.value.settingsPosition)
-
             val moved = Offset(0.15f, 0.85f)
             settings.moveSettings(moved)
             settings.setFpsVisible(true)

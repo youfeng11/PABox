@@ -3,8 +3,8 @@ package com.youfeng.pabox.data.settings
 import androidx.compose.ui.geometry.Offset
 
 /** Saved game display and input preferences. */
-class InstanceSettings(instanceName: String, private val global: LauncherPreferences) {
-    private val preferences = global.storage
+class InstanceSettings(instanceName: String, launcher: LauncherPreferences) {
+    private val preferences = launcher.storage
     private val prefix = "inst:$instanceName:"
 
     fun usesTouchAdaptation(): Boolean = preferences.getBoolean(prefix + "touch_adaptation", true)
@@ -63,9 +63,7 @@ class InstanceSettings(instanceName: String, private val global: LauncherPrefere
         return Offset(x.coerceIn(0f, 1f), y.coerceIn(0f, 1f))
     }
 
-    // Before the overlays were merged, some players moved only the FPS counter.
-    fun getSettingsButtonPosition(): Offset =
-        savedPosition("settings_button") ?: savedPosition("fps_position") ?: Offset(1f, 1f)
+    fun getSettingsButtonPosition(): Offset = savedPosition("settings_button") ?: Offset(1f, 1f)
 
     fun setSettingsButtonPosition(position: Offset) {
         preferences.edit {
@@ -90,55 +88,30 @@ class InstanceSettings(instanceName: String, private val global: LauncherPrefere
         preferences.edit { putInt(prefix + "ui_scale_pct", GameUiScale.normalize(percent)) }
     }
 
-    fun isHapticFeedback(): Boolean = preferences.getBoolean(prefix + "haptic", global.isHapticFeedback())
+    fun isHapticFeedback(): Boolean = preferences.getBoolean(prefix + "haptic", false)
 
-    fun getRenderScalePercent(defaultPercent: Int): Int =
-        preferences.getInt(prefix + "render_scale_pct", defaultPercent)
-            .coerceIn(LauncherPreferences.RENDER_SCALE_ABS_MIN, 100)
+    fun getRenderScalePercent(): Int =
+        ResolutionScale.clamp(preferences.getInt(prefix + "render_scale_pct", ResolutionScale.DEFAULT))
 
     fun setRenderScalePercent(percent: Int) {
-        preferences.edit {
-            putInt(prefix + "render_scale_pct", percent.coerceIn(LauncherPreferences.RENDER_SCALE_ABS_MIN, 100))
-        }
+        preferences.edit { putInt(prefix + "render_scale_pct", ResolutionScale.clamp(percent)) }
     }
 
-    fun getEffectiveRenderScale(): Float =
-        getRenderScalePercent(global.getRenderScalePercent()) / 100f
+    fun getControlsJson(): String? = preferences.getString(prefix + "controls", null)
 
-    fun getControlsJson(): String? = preferences.getString(prefix + "controls", global.getControlsJson())
+    fun setControlsJson(json: String) {
+        preferences.edit { putString(prefix + "controls", json) }
+    }
 
-    internal fun getControlsLayoutVersion(): Int =
-        if (preferences.contains(prefix + "controls")) preferences.getInt(prefix + "controls_version", 1)
-        else global.getControlsLayoutVersion()
-
-    internal fun getClassicControlsJson(): String? =
-        preferences.getString(prefix + "classic_controls", null)
-            ?: getControlsJson()?.takeIf { getControlsLayoutVersion() < LauncherPreferences.CONTROLS_LAYOUT_VERSION }
+    internal fun getClassicControlsJson(): String? = preferences.getString(prefix + "classic_controls", null)
 
     internal fun setClassicControlsJson(json: String) {
         preferences.edit { putString(prefix + "classic_controls", json) }
     }
 
-    internal fun getEscapeControlsJson(): String? = preferences.getString(prefix + "escape_controls", global.getEscapeControlsJson())
-
-    internal fun getEscapeControlsVersion(): Int =
-        if (preferences.contains(prefix + "escape_controls")) preferences.getInt(prefix + "escape_controls_version", 1)
-        else global.getEscapeControlsVersion()
+    internal fun getEscapeControlsJson(): String? = preferences.getString(prefix + "escape_controls", null)
 
     internal fun setEscapeControlsJson(json: String) {
-        preferences.edit {
-            putString(prefix + "escape_controls", json)
-            putInt(prefix + "escape_controls_version", 4)
-        }
-    }
-
-    fun setControlsJson(json: String) {
-        preferences.edit {
-            if (!preferences.contains(prefix + "classic_controls")) {
-                getClassicControlsJson()?.let { putString(prefix + "classic_controls", it) }
-            }
-            putString(prefix + "controls", json)
-            putInt(prefix + "controls_version", LauncherPreferences.CONTROLS_LAYOUT_VERSION)
-        }
+        preferences.edit { putString(prefix + "escape_controls", json) }
     }
 }

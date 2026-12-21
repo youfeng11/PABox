@@ -39,7 +39,7 @@ internal class SettingsViewModel @Inject constructor(private val repository: Gam
 
     fun setResolution(value: Int) = repository.change {
         val percent = ResolutionScale.clamp(value)
-        it.copy(resolutionPercent = percent, editorScale = percent / 100f)
+        it.copy(resolutionPercent = percent)
     }
     fun setFrameRate(value: FrameRateLimit) = repository.change { it.copy(frameRate = value) }
     fun setFullscreen(value: Boolean) = repository.change { it.copy(fullscreen = value) }

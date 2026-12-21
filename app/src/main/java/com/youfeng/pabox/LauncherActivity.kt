@@ -17,7 +17,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -41,7 +40,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.youfeng.pabox.data.settings.FrameRateLimit
-import com.youfeng.pabox.data.settings.LauncherPreferences
 import com.youfeng.pabox.data.settings.PreferenceFiles
 import com.youfeng.pabox.diagnostics.LogShare
 import com.youfeng.pabox.input.InputControlsView
@@ -100,7 +98,6 @@ class LauncherActivity : AppCompatActivity() {
                 LaunchedEffect(loadAttempt) {
                     try {
                         PreferenceFiles.get(applicationContext).awaitReady()
-                        AppCompatDelegate.setDefaultNightMode(LauncherPreferences(applicationContext).getThemeMode())
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {

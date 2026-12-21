@@ -22,11 +22,12 @@ internal data class GameSettings(
     val dragPan: Boolean = false,
     val settingsPosition: Offset = Offset(1f, 1f),
     val editorPosition: Offset? = null,
-    val editorScale: Float = 1f,
     val preferMobileGL: Boolean = false,
     val mobileGLBackend: MobileGLBackend = MobileGLBackend.GLES,
     val uiScalePercent: Int = GameUiScale.DEFAULT,
-)
+) {
+    val editorScale: Float get() = resolutionPercent / 100f
+}
 
 /** Shared by the launcher and the in-game menu. Only changed preferences are written. */
 internal class GameSettingsRepository(
@@ -48,7 +49,7 @@ internal class GameSettingsRepository(
     companion object {
         fun from(store: InstanceSettings) = GameSettingsRepository(
             GameSettings(
-                resolutionPercent = store.getRenderScalePercent(ResolutionScale.DEFAULT),
+                resolutionPercent = store.getRenderScalePercent(),
                 uiScalePercent = store.getUiScalePercent(),
                 frameRate = store.getFrameRateLimit(),
                 showFps = store.isFpsVisible(),
@@ -60,7 +61,6 @@ internal class GameSettingsRepository(
                 dragPan = store.isDragPan(),
                 settingsPosition = store.getSettingsButtonPosition(),
                 editorPosition = store.getEditorMenuPosition(),
-                editorScale = store.getEffectiveRenderScale(),
             )
         ) { old, new ->
             if (old.resolutionPercent != new.resolutionPercent) store.setRenderScalePercent(new.resolutionPercent)

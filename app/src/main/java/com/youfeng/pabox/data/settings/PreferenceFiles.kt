@@ -2,7 +2,6 @@ package com.youfeng.pabox.data.settings
 
 import android.content.Context
 import android.util.Log
-import androidx.datastore.preferences.SharedPreferencesMigration
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.preferencesDataStoreFile
 import java.util.concurrent.ConcurrentHashMap
@@ -20,9 +19,8 @@ internal class PreferenceFiles internal constructor(
     private val writeFailure = MutableStateFlow<Exception?>(null)
     val failures = writeFailure.asStateFlow()
 
-    private fun file(name: String, vararg legacy: String) = StoredPreferences(
+    private fun file(name: String) = StoredPreferences(
         PreferenceDataStoreFactory.create(
-            migrations = legacy.map { SharedPreferencesMigration(appContext, it) },
             scope = scope,
             produceFile = { appContext.preferencesDataStoreFile(name) },
         ),
@@ -32,11 +30,10 @@ internal class PreferenceFiles internal constructor(
         writeFailure.value = failure
     }
 
-    // Current PABox values take precedence over values from the pre-rename application.
-    val launcher = file("launcher", LauncherPreferences.PREFS_NAME, "com.rimdroid.PREFS")
-    val gamepad = file("gamepad", "pridroid_gamepad")
-    val startup = file("startup", "steam_startup_times")
-    val diagnostics = file("diagnostics", "diagnostic-alerts")
+    val launcher = file("launcher")
+    val gamepad = file("gamepad")
+    val startup = file("startup")
+    val diagnostics = file("diagnostics")
 
     suspend fun awaitReady() {
         launcher.awaitReady()
