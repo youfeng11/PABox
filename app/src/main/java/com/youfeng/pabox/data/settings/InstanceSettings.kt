@@ -1,11 +1,10 @@
 package com.youfeng.pabox.data.settings
 
 import androidx.compose.ui.geometry.Offset
-import androidx.core.content.edit
 
 /** Saved game display and input preferences. */
 class InstanceSettings(instanceName: String, private val global: LauncherPreferences) {
-    private val preferences = global.getSharedPrefs()
+    private val preferences = global.storage
     private val prefix = "inst:$instanceName:"
 
     fun usesTouchAdaptation(): Boolean = preferences.getBoolean(prefix + "touch_adaptation", true)

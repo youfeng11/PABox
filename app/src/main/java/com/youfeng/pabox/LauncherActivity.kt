@@ -17,15 +17,23 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.stringResource
 import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -33,6 +41,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.youfeng.pabox.data.settings.FrameRateLimit
+import com.youfeng.pabox.data.settings.LauncherPreferences
+import com.youfeng.pabox.data.settings.PreferenceFiles
 import com.youfeng.pabox.diagnostics.LogShare
 import com.youfeng.pabox.input.InputControlsView
 import com.youfeng.pabox.steam.SteamSessionRepository
@@ -49,13 +59,19 @@ import com.youfeng.pabox.ui.settings.LogUploadDialog
 import com.youfeng.pabox.ui.settings.ReportViewModel
 import com.youfeng.pabox.ui.settings.SettingsViewModel
 import dagger.hilt.android.AndroidEntryPoint
+import dagger.Lazy
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
 class LauncherActivity : AppCompatActivity() {
-    @Inject internal lateinit var sessions: SteamSessionRepository
+    @Inject internal lateinit var sessionProvider: Lazy<SteamSessionRepository>
     @Inject internal lateinit var controlsFactory: InputControlsView.Factory
+    internal val sessions get() = sessionProvider.get()
+    private var settingsLoaded by mutableStateOf(false)
+    private var settingsError by mutableStateOf<Exception?>(null)
+    private var loadAttempt by mutableStateOf(0)
 
     private val launcher by viewModels<LauncherViewModel>()
     private val settings by viewModels<SettingsViewModel>()
@@ -81,6 +97,39 @@ class LauncherActivity : AppCompatActivity() {
         }
         setContent {
             PABoxTheme {
+                LaunchedEffect(loadAttempt) {
+                    try {
+                        PreferenceFiles.get(applicationContext).awaitReady()
+                        AppCompatDelegate.setDefaultNightMode(LauncherPreferences(applicationContext).getThemeMode())
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        android.util.Log.e("PABox/Settings", "Cannot load settings", failure)
+                        settingsError = failure
+                        return@LaunchedEffect
+                    }
+                    settingsLoaded = true
+                    if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) startSession()
+                    if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) launcher.resume()
+                }
+                if (!settingsLoaded) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                    if (settingsError != null) AlertDialog(
+                        onDismissRequest = {},
+                        text = { Text(stringResource(R.string.settings_load_failed)) },
+                        confirmButton = {
+                            TextButton(onClick = { settingsError = null; loadAttempt++ }) {
+                                Text(stringResource(R.string.settings_retry))
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { finish() }) { Text(stringResource(android.R.string.cancel)) }
+                        },
+                    )
+                    return@PABoxTheme
+                }
                 val ui by launcher.state.collectAsStateWithLifecycle()
                 val preferences by settings.state.collectAsStateWithLifecycle()
                 val diagnostic by reports.dialog.collectAsStateWithLifecycle()
@@ -110,6 +159,7 @@ class LauncherActivity : AppCompatActivity() {
     }
 
     private fun back() {
+        if (!settingsLoaded) { finish(); return }
         if (desktopActive) host?.handleBack() else launcher.dispatch(LauncherAction.Back)
     }
 
@@ -155,7 +205,11 @@ class LauncherActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (isFinishing) return
+        if (isFinishing || !settingsLoaded) return
+        startSession()
+    }
+
+    private fun startSession() {
         host?.start()
         sessions.setStopped(prelaunchOwner, false)
         // A new installation still starts through the explicit install action.
@@ -166,20 +220,20 @@ class LauncherActivity : AppCompatActivity() {
 
     override fun onStop() {
         host?.stop()
-        sessions.setStopped(prelaunchOwner, true)
+        if (settingsLoaded) sessions.setStopped(prelaunchOwner, true)
         super.onStop()
     }
 
     override fun onDestroy() {
         host?.destroy()
-        if (!isChangingConfigurations) sessions.closePrelaunch(prelaunchOwner)
+        if (settingsLoaded && !isChangingConfigurations) sessions.closePrelaunch(prelaunchOwner)
         super.onDestroy()
     }
 
     override fun onResume() {
         super.onResume()
         if (desktopActive) host?.resume()
-        else if (!isFinishing) launcher.resume()
+        else if (!isFinishing && settingsLoaded) launcher.resume()
     }
 
     override fun onPause() {

@@ -1,6 +1,7 @@
 package com.youfeng.pabox
 
 import androidx.compose.ui.geometry.Offset
+import kotlinx.coroutines.runBlocking
 import com.youfeng.pabox.data.settings.GameSettingsRepository
 import com.youfeng.pabox.data.settings.InstanceSettings
 import com.youfeng.pabox.data.settings.LauncherPreferences
@@ -14,21 +15,21 @@ class SettingsPositionTest {
         val name = "overlay-position-test"
         val prefix = "inst:$name:"
         val preferences = LauncherPreferences(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext)
-        val prefs = preferences.getSharedPrefs()
+        val prefs = preferences.storage
+        runBlocking { prefs.awaitReady() }
         fun reopen() = SettingsViewModel(GameSettingsRepository.from(InstanceSettings(name, preferences)))
         fun clearFixture() {
-            val editor = prefs.edit()
-            prefs.all.keys.filter { it.startsWith(prefix) }.forEach { editor.remove(it) }
-            editor.apply()
+            prefs.edit { prefs.keys().filter { it.startsWith(prefix) }.forEach { remove(it) } }
+            runBlocking { prefs.flush() }
         }
 
         clearFixture()
         try {
             assertEquals(Offset(1f, 1f), reopen().state.value.settingsPosition)
-            prefs.edit()
-                .putFloat(prefix + "fps_position_x", 0.7f)
-                .putFloat(prefix + "fps_position_y", 0.2f)
-                .apply()
+            prefs.edit {
+                putFloat(prefix + "fps_position_x", 0.7f)
+                putFloat(prefix + "fps_position_y", 0.2f)
+            }
             val settings = reopen()
             assertEquals(Offset(0.7f, 0.2f), settings.state.value.settingsPosition)
 

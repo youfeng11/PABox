@@ -64,4 +64,6 @@
     <string name="escape_end_fight">结束打斗</string>
     <string name="escape_hold_action">长按%1$s</string>
     <string name="escape_hold_hint">长按</string>
+    <string name="settings_load_failed">无法读取设置，请重试。原有设置将被保留。</string>
+    <string name="settings_retry">重试</string>
 </resources>

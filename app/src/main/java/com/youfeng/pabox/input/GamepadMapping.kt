@@ -2,7 +2,7 @@ package com.youfeng.pabox.input
 
 import android.content.Context
 import android.view.KeyEvent
-import androidx.core.content.edit
+import com.youfeng.pabox.data.settings.PreferenceFiles
 
 /** Maps physical Android keycodes to logical buttons. Adapted from Zomdroid's gamepad mapping. */
 object GamepadMapping {
@@ -21,7 +21,6 @@ object GamepadMapping {
 
     @JvmField val WIZARD_ORDER = intArrayOf(L_A, L_B, L_X, L_Y, L_LB, L_RB, L_SELECT, L_START, L_L3, L_R3)
 
-    private const val PREFS = "pridroid_gamepad"
     private const val KEY_MAPPING = "button_mapping"
     private val DEFAULT = intArrayOf(
         KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BUTTON_X,
@@ -33,7 +32,7 @@ object GamepadMapping {
 
     @JvmStatic
     fun load(context: Context) {
-        val csv = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_MAPPING, null)
+        val csv = PreferenceFiles.get(context).gamepad.getString(KEY_MAPPING, null)
         current = parseOrDefault(csv)
     }
 
@@ -56,7 +55,7 @@ object GamepadMapping {
     fun save(context: Context, mapping: IntArray?) {
         if (mapping == null || mapping.size != COUNT) return
         current = mapping.clone()
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+        PreferenceFiles.get(context).gamepad.edit {
             putString(KEY_MAPPING, mapping.joinToString(","))
         }
     }
@@ -64,7 +63,7 @@ object GamepadMapping {
     @JvmStatic
     fun reset(context: Context) {
         current = DEFAULT.clone()
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { remove(KEY_MAPPING) }
+        PreferenceFiles.get(context).gamepad.edit { remove(KEY_MAPPING) }
     }
 
     @JvmStatic

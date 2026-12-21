@@ -13,9 +13,17 @@ import com.youfeng.pabox.ui.settings.ReportViewModel
 import com.youfeng.pabox.ui.settings.SettingsViewModel
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.Before
+import kotlinx.coroutines.runBlocking
+import com.youfeng.pabox.data.settings.PreferenceFiles
+import androidx.test.platform.app.InstrumentationRegistry
 
 /** Exercise the real application graph and Activity default factory, without starting a game. */
 class HiltGraphTest {
+    @Before fun loadSettings() = runBlocking {
+        PreferenceFiles.get(InstrumentationRegistry.getInstrumentation().targetContext).awaitReady()
+    }
+
     private fun models(activity: LauncherActivity): List<ViewModel> {
         val provider = ViewModelProvider(activity)
         return listOf(

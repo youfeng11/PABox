@@ -1,18 +1,15 @@
 package com.youfeng.pabox.data.settings
 
 import android.content.Context
-import android.content.SharedPreferences
 import androidx.appcompat.app.AppCompatDelegate
-import androidx.core.content.edit
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class LauncherPreferences @Inject constructor(@ApplicationContext context: Context) {
-    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-
-    fun getSharedPrefs(): SharedPreferences = prefs
+class LauncherPreferences internal constructor(internal val storage: StoredPreferences) {
+    @Inject constructor(@ApplicationContext context: Context) : this(PreferenceFiles.get(context).launcher)
+    private val prefs get() = storage
 
     fun areDependenciesInstalled(): Boolean =
         prefs.getBoolean(KEY_DEPENDENCIES_INSTALLED, false) &&

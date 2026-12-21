@@ -325,6 +325,7 @@ dependencies {
     implementation(libs.lifecycle.viewmodel)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.coroutines.android)
+    implementation(libs.datastore.preferences)
     testImplementation(libs.coroutines.test)
     implementation(libs.navigation3.runtime)
     implementation(libs.navigation3.ui)

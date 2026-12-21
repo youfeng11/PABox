@@ -3,7 +3,8 @@ package com.youfeng.pabox.diagnostics
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
-import androidx.core.content.edit
+import com.youfeng.pabox.data.settings.PreferenceFiles
+import kotlinx.coroutines.runBlocking
 import com.youfeng.pabox.PABoxApplication
 import java.io.File
 import java.io.IOException
@@ -33,7 +34,9 @@ internal class DiagnosticAlerts @Inject constructor() {
 
     // Run once on the launcher log thread. Never open a window from a dying process.
     fun checkPreviousRun(context: Context, started: Long) {
-        val prefs = context.getSharedPreferences("diagnostic-alerts", Context.MODE_PRIVATE)
+        val prefs = PreferenceFiles.get(context).diagnostics
+        // This method runs only on the dedicated launcher log thread.
+        runBlocking { prefs.awaitReady() }
         val since = prefs.getLong("started", 0L)
         prefs.edit { putLong("started", started) }
         if (since <= 0 || started <= since) return

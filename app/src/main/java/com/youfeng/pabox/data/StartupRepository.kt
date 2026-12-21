@@ -3,7 +3,7 @@ package com.youfeng.pabox.data
 import android.content.Context
 import android.os.SystemClock
 import android.text.format.DateUtils
-import androidx.core.content.edit
+import com.youfeng.pabox.data.settings.PreferenceFiles
 import com.youfeng.pabox.steam.install.SteamProgressEstimate
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -20,7 +20,7 @@ internal interface StartupHistory {
 
 @Singleton
 internal class StartupRepository @Inject constructor(@ApplicationContext context: Context) : StartupHistory {
-    private val times = context.getSharedPreferences("steam_startup_times", Context.MODE_PRIVATE)
+    private val times = PreferenceFiles.get(context).startup
     override fun now() = SystemClock.elapsedRealtime()
     override fun firstLaunch() = !times.getBoolean("game_shown", times.getLong("GAME_latest", 0) > 0)
     override fun markShown() {

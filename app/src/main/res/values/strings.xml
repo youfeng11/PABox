@@ -42,4 +42,6 @@
     <string name="escape_end_fight">End fight</string>
     <string name="escape_hold_action">Hold: %1$s</string>
     <string name="escape_hold_hint">Hold</string>
+    <string name="settings_load_failed">Unable to read settings. Please retry. Your existing settings will be preserved.</string>
+    <string name="settings_retry">Retry</string>
 </resources>
