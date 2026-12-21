@@ -42,4 +42,6 @@
     <string name="escape_end_fight">Dejar de pelear</string>
     <string name="escape_hold_action">Mantén presionado para %1$s</string>
     <string name="escape_hold_hint">Mantén presionado</string>
+    <string name="settings_load_failed">No se pudieron leer los ajustes. Vuelve a intentarlo. Se conservarán los ajustes actuales.</string>
+    <string name="settings_retry">Reintentar</string>
 </resources>

@@ -42,4 +42,6 @@
     <string name="escape_end_fight">Parar de lutar</string>
     <string name="escape_hold_action">Mantenha pressionado para %1$s</string>
     <string name="escape_hold_hint">Mantenha pressionado</string>
+    <string name="settings_load_failed">Não foi possível ler as configurações. Tente novamente. As configurações atuais serão mantidas.</string>
+    <string name="settings_retry">Tentar novamente</string>
 </resources>

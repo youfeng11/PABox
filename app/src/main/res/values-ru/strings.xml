@@ -42,4 +42,6 @@
     <string name="escape_end_fight">Завершить бой</string>
     <string name="escape_hold_action">Удерживайте: %1$s</string>
     <string name="escape_hold_hint">Удерживать</string>
+    <string name="settings_load_failed">Не удалось прочитать настройки. Повторите попытку. Текущие настройки сохранятся.</string>
+    <string name="settings_retry">Повторить</string>
 </resources>
