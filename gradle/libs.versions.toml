@@ -1,7 +1,7 @@
 [versions]
 agp = "9.5.3"
 kotlin = "2.5.0"
-ksp = "2.3.15"
+ksp = "2.3.16"
 hilt = "2.61"
 ndk = "29.0.13113456"
 navigation3 = "1.2.2"
@@ -18,8 +18,8 @@ kotlin-metadata = { module = "org.jetbrains.kotlin:kotlin-metadata-jvm", version
 hilt-android = { module = "com.google.dagger:hilt-android", version.ref = "hilt" }
 hilt-compiler = { module = "com.google.dagger:hilt-compiler", version.ref = "hilt" }
 appcompat = "androidx.appcompat:appcompat:1.8.0"
-core-ktx = "androidx.core:core-ktx:1.19.1"
-activity-compose = "androidx.activity:activity-compose:1.13.0"
+core-ktx = "androidx.core:core-ktx:1.20.0"
+activity-compose = "androidx.activity:activity-compose:1.13.1"
 lifecycle-viewmodel = { module = "androidx.lifecycle:lifecycle-viewmodel", version.ref = "lifecycle" }
 lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
 navigation3-runtime = { module = "androidx.navigation3:navigation3-runtime", version.ref = "navigation3" }
