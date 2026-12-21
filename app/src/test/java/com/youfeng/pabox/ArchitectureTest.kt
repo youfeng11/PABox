@@ -437,6 +437,18 @@ class ArchitectureTest {
         assertEquals(listOf(false, true), writes)
     }
 
+    @Test fun debugModeIsOptInAndPersistsChangesOnly() {
+        val writes = mutableListOf<Boolean>()
+        val store = GameSettingsRepository(GameSettings()) { _, next -> writes.add(next.debugMode) }
+        val settings = SettingsViewModel(store)
+        assertFalse(settings.state.value.debugMode)
+        settings.applyChange(SettingChange.DebugMode(true))
+        settings.applyChange(SettingChange.DebugMode(true))
+        assertTrue(settings.state.value.debugMode)
+        settings.applyChange(SettingChange.DebugMode(false))
+        assertEquals(listOf(true, false), writes)
+    }
+
     @Test fun sharedSettingsArePersistedOnceAndImmediatelyVisibleAcrossScreens() {
         val writes = mutableListOf<GameSettings>()
         val store = GameSettingsRepository(GameSettings()) { _, next -> writes.add(next) }

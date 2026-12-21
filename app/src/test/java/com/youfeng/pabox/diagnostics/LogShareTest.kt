@@ -72,6 +72,17 @@ class LogShareTest {
         assertEquals("private", original.readText())
     }
 
+    @Test fun debugModeKeepsModuleIdentityButRedactsSensitiveLines() {
+        val session = folder.newFolder("pa456")
+        session.resolve(".pabox-session").createNewFile()
+        val trace = "PABOX_TRACE syscall tid=123 nr=439 arch=0xc00000b7 call_site=0x1234\n" +
+            "PABOX_TRACE pc module=linker64 file_offset=0x52800 build_id=2d19d9f6b326ee3428e5526fa3e9abf5\n"
+        session.resolve("game.log").writeText(trace + "PABOX_TRACE Cookie: private-cookie\n")
+        ZipFile(share("summary")).use { zip ->
+            assertEquals(trace + "[…]\n", zip.text("live/1/game.log"))
+        }
+    }
+
     @Test fun emptyReportsCreateNoFiles() {
         assertThrows(IllegalArgumentException::class.java) {
             share("  ")

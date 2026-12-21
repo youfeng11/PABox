@@ -5,6 +5,10 @@ set_target_properties(steam_peer_lsof PROPERTIES
     OUTPUT_NAME "pridroid_steam_lsof")
 target_compile_options(steam_peer_lsof PRIVATE -Wall -Wextra -Werror)
 
+add_executable(pabox_game_trace ../game_trace.c)
+set_target_properties(pabox_game_trace PROPERTIES PREFIX "lib" SUFFIX ".so")
+target_compile_options(pabox_game_trace PRIVATE -Wall -Wextra -Werror)
+
 # The Linux client loads these plugins with glibc. Keep Android's default
 # libraries out of their dependency list.
 set(CMAKE_C_STANDARD_LIBRARIES "")

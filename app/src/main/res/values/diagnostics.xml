@@ -3,6 +3,8 @@
     <string name="report_share">Share full logs</string>
     <string name="report_share_failed">Could not share logs. Try again.</string>
     <string name="report_unavailable">Could not prepare logs.</string>
+    <string name="debug_mode">Debug mode</string>
+    <string name="debug_mode_summary">Record detailed crash logs starting with the next game launch. May affect performance.</string>
     <string name="report_group">Diagnostics</string>
     <string name="report_title">Upload logs</string>
     <string name="report_summary">View, share or upload logs</string>

@@ -14,6 +14,7 @@ internal sealed interface SettingChange {
     data class FrameRate(val value: FrameRateLimit) : SettingChange
     data class Backend(val value: MobileGLBackend) : SettingChange
     data class PreferMobileGL(val value: Boolean) : SettingChange
+    data class DebugMode(val value: Boolean) : SettingChange
     data class Fullscreen(val value: Boolean) : SettingChange
     data class FpsVisible(val value: Boolean) : SettingChange
     data class TouchAdaptation(val value: Boolean) : SettingChange
@@ -27,6 +28,7 @@ internal class SettingsViewModel @Inject constructor(private val repository: Gam
         is SettingChange.FrameRate -> setFrameRate(change.value)
         is SettingChange.Backend -> repository.change { it.copy(mobileGLBackend = change.value) }
         is SettingChange.PreferMobileGL -> repository.change { it.copy(preferMobileGL = change.value) }
+        is SettingChange.DebugMode -> repository.change { it.copy(debugMode = change.value) }
         is SettingChange.Fullscreen -> setFullscreen(change.value)
         is SettingChange.FpsVisible -> setFpsVisible(change.value)
         is SettingChange.TouchAdaptation -> setTouchAdaptation(change.value)

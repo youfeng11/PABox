@@ -4,6 +4,8 @@
     <string name="report_share">Поделиться журналами</string>
     <string name="report_share_failed">Не удалось поделиться журналами. Повторите попытку.</string>
     <string name="report_unavailable">Не удалось подготовить журналы.</string>
+    <string name="debug_mode">Режим отладки</string>
+    <string name="debug_mode_summary">При следующем запуске игры начнётся подробная запись сбоев. Может снизить производительность.</string>
     <string name="report_group">Диагностика</string>
     <string name="report_title">Отправить журналы</string>
     <string name="report_summary">Просмотр, передача и загрузка журналов</string>

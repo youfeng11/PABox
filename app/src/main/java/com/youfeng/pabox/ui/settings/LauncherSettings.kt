@@ -120,6 +120,13 @@ internal fun LauncherSettingsScreen(
                 }
             }
             SettingsGroup(stringResource(R.string.report_group)) {
+                SwitchSetting(
+                    stringResource(R.string.debug_mode),
+                    settings.debugMode,
+                    stringResource(R.string.debug_mode_summary),
+                ) {
+                    onChange(SettingChange.DebugMode(it))
+                }
                 DisplaySetting(
                     stringResource(R.string.report_logs),
                     stringResource(R.string.report_summary),

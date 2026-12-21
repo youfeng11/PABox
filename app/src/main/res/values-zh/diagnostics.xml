@@ -3,6 +3,8 @@
     <string name="report_share">分享完整日志</string>
     <string name="report_share_failed">分享失败，请重试。</string>
     <string name="report_unavailable">无法准备日志。</string>
+    <string name="debug_mode">调试模式</string>
+    <string name="debug_mode_summary">下次启动游戏时记录详细崩溃日志，可能影响性能。</string>
     <string name="report_group">诊断与反馈</string>
     <string name="report_title">上传日志</string>
     <string name="report_summary">查看、分享或上传日志</string>

@@ -296,7 +296,9 @@ class SteamDesktopSession private constructor(
         recordStartup("stage=request steam=$steamLaunch engine=$engine resolution=${width}x$height")
         recordRuntime("game=${width}x$height engine=$engine fpsLimit=${settings.frameRate.fps} " +
             "resolutionPercent=${settings.resolutionPercent} touch=${settings.touchAdaptation} fullscreen=${settings.fullscreen} " +
-            "steam=$steamLaunch")
+            "steam=$steamLaunch debugMode=${settings.debugMode}")
+        val debugMarker = directory.resolve("debug-mode")
+        if (settings.debugMode) Files.write(debugMarker, byteArrayOf()) else Files.deleteIfExists(debugMarker)
         Files.write(directory.resolve("engine"), engine.toByteArray(Charsets.US_ASCII))
         Files.deleteIfExists(directory.resolve("game-ready"))
         Files.deleteIfExists(directory.resolve("local-game-path"))

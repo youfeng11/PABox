@@ -514,6 +514,13 @@ run_worker() {
         "$preloads" "$translator" \
         "$game_dir/PrisonArchitect.x86_64" "$session/gpu.sock"
     (
+        if [ -f "$session/debug-mode" ]; then
+            if [ -x "$native/libpabox_game_trace.so" ]; then
+                set -- "$native/libpabox_game_trace.so" "$@"
+            else
+                printf 'PABox debug: crash monitor unavailable\n' >&2
+            fi
+        fi
         cd "$game_dir" || exit 1
         unset LD_PRELOAD LD_LIBRARY_PATH
         if [ "$launch_mode" = steam ]; then export PABOX_STEAM_ROOT="$runtime"; fi
@@ -547,10 +554,13 @@ wait_for_game() {
     # Shell statuses can also be explicit process exit codes; signal names are hints only.
     case "$worker_exit" in
         132) trace_launch "signalHint=SIGILL" ;;
+        133) trace_launch "signalHint=SIGTRAP" ;;
         134) trace_launch "signalHint=SIGABRT" ;;
         135) trace_launch "signalHint=SIGBUS" ;;
+        136) trace_launch "signalHint=SIGFPE" ;;
         137) trace_launch "signalHint=SIGKILL" ;;
         139) trace_launch "signalHint=SIGSEGV" ;;
+        159) trace_launch "signalHint=SIGSYS" ;;
         143) trace_launch "signalHint=SIGTERM" ;;
     esac
     return "$result"

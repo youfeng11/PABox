@@ -79,6 +79,9 @@ class DataStoreMigrationTest {
                 assertEquals(123L, files.diagnostics.getLong("started", 0))
             }
             verify()
+            val instance = InstanceSettings("prison", LauncherPreferences(files.launcher))
+            assertTrue(!instance.isDebugMode())
+            GameSettingsRepository.from(instance).change { it.copy(debugMode = true) }
             sources.forEach { assertTrue(context.getSharedPreferences(it, 0).all.isEmpty()) }
             files.launcher.edit { putInt(gamePrefix + "max_fps", 45) }
             files.flush()
@@ -87,6 +90,8 @@ class DataStoreMigrationTest {
             files = PreferenceFiles(context, scope)
             files.awaitReady()
             verify()
+            val reopened = InstanceSettings("prison", LauncherPreferences(files.launcher))
+            assertTrue(GameSettingsRepository.from(reopened).state.value.debugMode)
             assertEquals(45, files.launcher.getInt(gamePrefix + "max_fps", 0))
         } finally {
             scope.coroutineContext[Job]!!.cancelAndJoin()

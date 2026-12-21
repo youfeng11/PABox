@@ -20,7 +20,13 @@ internal object NativeCrash {
     fun symbolName(value: String): String =
         value.takeIf { symbol.matches(it) && !SessionLogs.sensitive.containsMatchIn(it) } ?: "?"
 
+    // Keep ELF identities only on strictly structured, path-free monitor records.
+    private val traceModule = Regex(
+        """PABOX_TRACE (?:pc|lr|frame_\d+) module=[A-Za-z0-9_.+\[\]-]{1,100} file_offset=0x[0-9a-f]{1,16} build_id=[0-9a-f]{2,128}"""
+    )
+
     fun format(raw: String): String? {
+        if (traceModule.matches(raw) && !SessionLogs.sensitive.containsMatchIn(raw)) return raw
         if ("Using emulated" in raw || "Using native(wrapped)" in raw || "Looking for" in raw || "trying to Preload" in raw) {
             load.find(ansi.replace(raw, ""))?.let { match ->
                 val names = library.findAll(match.groupValues[2]).map { moduleName(it.groupValues[1]) }.toList()

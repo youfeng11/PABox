@@ -17,6 +17,7 @@ internal data class GameSettings(
     val frameRate: FrameRateLimit = FrameRateLimit.DEFAULT,
     val showFps: Boolean = false,
     val touchAdaptation: Boolean = true,
+    val debugMode: Boolean = false,
     val fullscreen: Boolean = true,
     val dragPan: Boolean = false,
     val settingsPosition: Offset = Offset(1f, 1f),
@@ -52,6 +53,7 @@ internal class GameSettingsRepository(
                 frameRate = store.getFrameRateLimit(),
                 showFps = store.isFpsVisible(),
                 touchAdaptation = store.usesTouchAdaptation(),
+                debugMode = store.isDebugMode(),
                 fullscreen = store.isFullscreen(),
                 preferMobileGL = store.prefersMobileGL(),
                 mobileGLBackend = store.mobileGLBackend(),
@@ -66,6 +68,7 @@ internal class GameSettingsRepository(
             if (old.showFps != new.showFps) store.setFpsVisible(new.showFps)
             if (old.mobileGLBackend != new.mobileGLBackend) store.setMobileGLBackend(new.mobileGLBackend)
             if (old.preferMobileGL != new.preferMobileGL) store.setPreferMobileGL(new.preferMobileGL)
+            if (old.debugMode != new.debugMode) store.setDebugMode(new.debugMode)
             if (old.fullscreen != new.fullscreen) store.setFullscreen(new.fullscreen)
             if (old.touchAdaptation != new.touchAdaptation) store.setTouchAdaptation(new.touchAdaptation)
             if (old.dragPan != new.dragPan) store.setDragPan(new.dragPan)

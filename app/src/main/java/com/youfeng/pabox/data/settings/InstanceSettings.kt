@@ -31,6 +31,12 @@ class InstanceSettings(instanceName: String, private val global: LauncherPrefere
         preferences.edit { putBoolean(prefix + "prefer_mobilegl", enabled) }
     }
 
+    fun isDebugMode(): Boolean = preferences.getBoolean(prefix + "debug_mode", false)
+
+    fun setDebugMode(enabled: Boolean) {
+        preferences.edit { putBoolean(prefix + "debug_mode", enabled) }
+    }
+
     fun isFullscreen(): Boolean = preferences.getBoolean(prefix + "fullscreen", true)
 
     fun setFullscreen(enabled: Boolean) {

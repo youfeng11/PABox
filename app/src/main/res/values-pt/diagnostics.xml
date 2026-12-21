@@ -4,6 +4,8 @@
     <string name="report_share">Compartilhar registros completos</string>
     <string name="report_share_failed">Falha ao compartilhar. Tente novamente.</string>
     <string name="report_unavailable">Não foi possível preparar os registros.</string>
+    <string name="debug_mode">Modo de depuração</string>
+    <string name="debug_mode_summary">Registra detalhes de falhas a partir da próxima vez que o jogo iniciar. Pode afetar o desempenho.</string>
     <string name="report_group">Diagnóstico</string>
     <string name="report_title">Enviar registros</string>
     <string name="report_summary">Ver, compartilhar ou enviar registros</string>
