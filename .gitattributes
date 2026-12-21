@@ -5,6 +5,8 @@
 /app/src/main/assets/licenses/steam-linux-runtime/* text eol=lf
 /tools/device-lab/*.java text eol=lf
 *.rs text eol=lf
+/tools/fex/*.patch text eol=lf
+/tools/fex-aot/*.patch text eol=lf
 /tools/steam-graphics/husk/*.patch text eol=lf
 /tools/steam-graphics/husk/*.json text eol=lf
 /app/src/main/jniLibs/arm64-v8a/husk-build.json text eol=lf

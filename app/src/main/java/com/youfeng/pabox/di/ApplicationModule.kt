@@ -50,7 +50,7 @@ internal object ApplicationModule {
     @Provides
     @Singleton
     fun instanceSettings(preferences: LauncherPreferences): InstanceSettings =
-        InstanceSettings(SteamGameInstallation.DIRECTORY, preferences)
+        InstanceSettings(SteamGameInstallation.SETTINGS_ID, preferences)
 
     @Provides
     @Singleton

@@ -16,7 +16,7 @@ internal object LocalGameView {
                 val target = overlays[name] ?: entry
                 val link = view.resolve(name)
                 if (name == "PrisonArchitect.x86_64") {
-                    // Box64 resolves the binary before the game locates its adjacent data files.
+                    // The translator resolves the binary before the game locates its adjacent data files.
                     try {
                         Files.createLink(link, target.toRealPath())
                     } catch (_: IOException) {

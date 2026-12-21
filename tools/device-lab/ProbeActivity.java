@@ -21,6 +21,6 @@ public final class ProbeActivity extends Activity {
     }
 
     void running() {
-        runOnUiThread(() -> progress.setText("PABox Lab\nHusk · 正在验证 X11、Box64 和 Steam 运行库"));
+        runOnUiThread(() -> progress.setText("PABox Lab\nHusk · 正在验证 X11、FEX 和 Steam 运行库"));
     }
 }

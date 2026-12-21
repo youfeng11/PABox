@@ -1883,13 +1883,6 @@
     "control": "Package: mesa-vulkan-drivers\nSource: mesa\nVersion: 25.0.7-2+deb13u1\nArchitecture: arm64\nMaintainer: Debian X Strike Force <debian-x@lists.debian.org>\nInstalled-Size: 71444\nDepends: libvulkan1, libc6 (>= 2.39), libdrm-amdgpu1 (>= 2.4.121), libdrm2 (>= 2.4.121), libelf1t64 (>= 0.142), libexpat1 (>= 2.0.1), libgcc-s1 (>= 4.2), libllvm19 (>= 1:19.1.0), libstdc++6 (>= 11), libwayland-client0 (>= 1.23.0), libx11-xcb1, libxcb-dri3-0 (>= 1.17.0), libxcb-present0 (>= 1.17.0), libxcb-randr0 (>= 1.13), libxcb-shm0, libxcb-sync1, libxcb-xfixes0, libxcb1 (>= 1.9.2), libxshmfence1, libzstd1 (>= 1.5.5), zlib1g (>= 1:1.2.3.4)\nProvides: vulkan-icd\nSection: libs\nPriority: optional\nMulti-Arch: same\nHomepage: https://mesa3d.org/\nDescription: Mesa Vulkan graphics drivers\n Vulkan is a low-overhead 3D graphics and compute API. This package\n includes Vulkan drivers provided by the Mesa project.\n"
   },
   {
-    "archive": "qemu-user_10.0.13+ds-0+deb13u1_arm64.deb",
-    "url": "https://deb.debian.org/debian/pool/main/q/qemu/qemu-user_10.0.13+ds-0+deb13u1_arm64.deb",
-    "sha256": "c73711af02b97cd5e2667e735d9c06890c57165517110ca4e646c95a7083158d",
-    "copyright": "qemu-user_10.0.13+ds-0+deb13u1_arm64.txt",
-    "control": "Package: qemu-user\nSource: qemu\nVersion: 1:10.0.13+ds-0+deb13u1\nArchitecture: arm64\nMaintainer: Debian QEMU Team <pkg-qemu-devel@lists.alioth.debian.org>\nInstalled-Size: 463954\nRecommends: qemu-user-binfmt\nBreaks: qemu-user-binfmt (<< 1:9.1.0), qemu-user-static (<< 1:9.1.0)\nReplaces: qemu-user-binfmt (<< 1:9.1.0), qemu-user-static (<< 1:9.1.0)\nBuilt-Using: capstone (= 5.0.7-1~deb13u1), gcc-14 (= 14.2.0-19), glib2.0 (= 2.84.4-3~deb13u5), glibc (= 2.41-12+deb13u3), sysprof (= 48.0-2), zlib (= 1:1.3.dfsg+really1.3.1-1)\nSection: otherosfs\nPriority: optional\nMulti-Arch: foreign\nHomepage: http://www.qemu.org/\nDescription: QEMU user mode emulation (static binaries)\n QEMU is a fast processor emulator: currently the package supports Alpha, ARM,\n CRIS, i386, LoongArch, M68k (ColdFire), MicroBlaze, MIPS, PowerPC, RISC-V,\n S390x, SH4, SPARC, x86-64, Xtensa and other emulations. By using dynamic\n translation it achieves reasonable speed while being easy to port on new host\n CPUs.\n .\n This package provides statically linked user mode emulation binaries.\n In user mode QEMU can launch Linux processes compiled for one CPU\n on another CPU.\n .\n If qemu-user-binfmt package is also installed, it will register binary\n format handlers from this qemu-user package with the kernel automatically\n so it will be possible to run foreign binaries directly.  Without\n qemu-user-binfmt, it is possible to register certain binfmt(s) by using:\n     cat /usr/share/qemu/binfmt.d/qemu-ARCH.conf \\\n       > /proc/sys/fs/binfmt_misc/register\n"
-  },
-  {
     "archive": "util-linux_2.41.5-0+deb13u1_arm64.deb",
     "url": "https://deb.debian.org/debian-security/pool/updates/main/u/util-linux/util-linux_2.41.5-0+deb13u1_arm64.deb",
     "sha256": "d427f83a08d46107e8f7d39f1522a8a316e785e45f04ad657d2ecb7570210d84",
@@ -1958,13 +1951,6 @@
     "sha256": "c54f87069888f80ba4da586da6147d74c7598ccdd8b90906dbc4271fa414c738",
     "copyright": "libx11-data_1.8.12-1_all.txt",
     "control": "Package: libx11-data\nSource: libx11\nVersion: 2:1.8.12-1\nArchitecture: all\nMaintainer: Debian X Strike Force <debian-x@lists.debian.org>\nInstalled-Size: 1576\nSection: x11\nPriority: optional\nMulti-Arch: foreign\nDescription: X11 client-side library\n This package provides the locale data files for libx11.\n .\n More information about X.Org can be found at:\n <URL:https://www.X.org>\n .\n This module can be found at\n https://gitlab.freedesktop.org/xorg/lib/libX11\n"
-  },
-  {
-    "archive": "box64_0.4.3-3+dfsg-1_arm64.deb",
-    "url": "https://deb.debian.org/debian/pool/main/b/box64/box64_0.4.3-3+dfsg-1_arm64.deb",
-    "sha256": "136cf47a54345d180cdcdb61ac320717d50047d6c0d13ca5e3f6335cd7e1bdbf",
-    "copyright": "box64_0.4.3-3+dfsg-1_arm64.txt",
-    "control": "Package: box64\nVersion: 0.4.3-3+dfsg-1\nArchitecture: arm64\nMaintainer: Debian Commons <box64@packages.debian.org>\nInstalled-Size: 27847\nDepends: libgcc-s1:amd64 | libgcc-s1-amd64-cross, libstdc++6:amd64 | libstdc++6-amd64-cross, libc6 (>= 2.39)\nConflicts: box64-rk3588, box64-rpi4\nSection: utils\nPriority: optional\nHomepage: https://github.com/ptitSeb/box64\nDescription: run amd64 binaries on non-x86 without emulating library calls\n Using DynaRec on non-x86, box64 will dynamically recompile x86_64 code to\n aarch64 but will also translate calls to foreign library functions to\n native library calls. This usually makes amd64 executables run via\n box64 much faster than emulating amd64 on non-x86 via qemu which will\n emulate everything down to the C library. For example OpenArena emulated\n with box64 will be at about 85% of its native speed.\n .\n This package contains the generic executable without optimization for a\n specific platform.\n"
   },
   {
     "archive": "zlib1g_1.3.dfsg+really1.3.1-1+deb13u1_arm64.deb",

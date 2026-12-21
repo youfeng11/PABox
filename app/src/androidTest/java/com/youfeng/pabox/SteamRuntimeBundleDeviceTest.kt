@@ -24,9 +24,9 @@ import java.util.function.BooleanSupplier
 /** Cold-install check using only the packaged runtime, without a Steam client or network. */
 class SteamRuntimeBundleDeviceTest {
     @Test
-    fun upgradesSteamSdkWithoutReplacingTheClientDirectory() {
+    fun tracksSteamSdkWithoutReplacingTheClientDirectory() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val root = Files.createTempDirectory(context.cacheDir.toPath(), "sdk-migration-")
+        val root = Files.createTempDirectory(context.cacheDir.toPath(), "sdk-location-")
         try {
             val home = root.resolve("profile")
             val old = Files.createDirectories(home.resolve("Steam/steamrt64"))
@@ -50,19 +50,14 @@ class SteamRuntimeBundleDeviceTest {
     }
 
     @Test
-    fun upgradesTheWorkerWithoutReusingOldLibraries() {
+    fun installsWorkerLibrariesAndReusesCompleteFiles() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val files = Files.createTempDirectory(context.cacheDir.toPath(), "worker-upgrade-").toFile()
+        val files = Files.createTempDirectory(context.cacheDir.toPath(), "worker-install-").toFile()
         val isolated = object : ContextWrapper(context) {
             override fun getFilesDir() = files
         }
         try {
-            val old = File(files, "steam-worker-v5").apply { mkdirs() }
             val names = listOf("ld-linux-aarch64.so.1", "libc.so.6", "libpridroid_worker_egl.so")
-            for (name in names) File(old, name).writeText("old")
-            val other = File(files, "keep").apply { writeText("keep") }
-            Files.createSymbolicLink(File(old, "libGL.so.1").toPath(), other.toPath())
-
             val current = SteamRuntimeProvisioner.prepareDirectGraphics(isolated)
             assertEquals("steam-worker-v6", current.fileName.toString())
             for (name in names) {
@@ -70,8 +65,6 @@ class SteamRuntimeBundleDeviceTest {
                 assertArrayEquals(bundled, Files.readAllBytes(current.resolve(name)))
             }
             assertTrue(Files.isSameFile(current.resolve("libGL.so.1"), current.resolve("libpridroid_worker_egl.so")))
-            assertFalse(old.exists())
-            assertEquals("keep", other.readText())
             val before = Files.getLastModifiedTime(current.resolve("libc.so.6"))
             assertEquals(current, SteamRuntimeProvisioner.prepareDirectGraphics(isolated))
             assertEquals(before, Files.getLastModifiedTime(current.resolve("libc.so.6")))
@@ -111,7 +104,7 @@ class SteamRuntimeBundleDeviceTest {
                 SteamRuntimeProvisioner.Progress { _, _ -> fail("Local launch tried to download") }, withSteam = false)
             val elapsed = SystemClock.elapsedRealtime() - began
             assertTrue(SteamRuntimeProvisioner.isPrepared(root))
-            assertTrue(Files.isExecutable(root.resolve("box64-linux")))
+            assertTrue(Files.isExecutable(root.resolve("fex-runtime-v1/FEX")))
             assertFalse(SteamRuntimeProvisioner.hasClient(root))
             for (entry in packages.filter { it != client }) {
                 val required = entry.getJSONArray("files")
@@ -120,10 +113,10 @@ class SteamRuntimeBundleDeviceTest {
                         Files.isRegularFile(root.resolve(required.getJSONArray(i).getString(1))))
                 }
             }
-            val before = Files.getLastModifiedTime(root.resolve("box64-linux"))
+            val before = Files.getLastModifiedTime(root.resolve("fex-runtime-v1/FEX"))
             SteamRuntimeProvisioner.prepare(isolated, BooleanSupplier { false },
                 SteamRuntimeProvisioner.Progress { _, _ -> fail("Prepared runtime requested another download") }, withSteam = false)
-            assertEquals(before, Files.getLastModifiedTime(root.resolve("box64-linux")))
+            assertEquals(before, Files.getLastModifiedTime(root.resolve("fex-runtime-v1/FEX")))
             checkLocalDesktop(isolated, root)
             Log.i("RuntimeBundleTest", "Fresh runtime prepared in ${elapsed}ms; " +
                 "no Steam client downloaded")

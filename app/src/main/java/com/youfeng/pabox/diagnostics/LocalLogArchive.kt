@@ -104,7 +104,7 @@ internal object LocalLogArchive {
         }
     }
 
-    fun write(file: File, files: File, cache: File, reports: File, summary: String) {
+    fun write(file: File, files: File, reports: File, summary: String) {
         ZipOutputStream(file.outputStream().buffered()).use { zip ->
             zip.putNextEntry(ZipEntry("upload-preview.txt"))
             val preview = zip.bufferedWriter(Charsets.UTF_8)
@@ -112,7 +112,7 @@ internal object LocalLogArchive {
             preview.flush()
             zip.closeEntry()
             listOf(LauncherLog.FILE, LauncherLog.PREV, LauncherLog.PREV2, "crash_uncaught.log").forEach { name -> zip.addLog(files.resolve(name), "launcher/$name") }
-            SessionLogs.liveSessions(cache, files).forEachIndexed { i, dir -> zip.addSession(dir, "live/" + (i + 1) + "/") }
+            SessionLogs.liveSessions(files).forEachIndexed { i, dir -> zip.addSession(dir, "live/" + (i + 1) + "/") }
             SessionLogs.history(reports).take(3).forEach { zip.addHistory(it) }
             val profile = files.canonicalFile.resolve("steam-runtime/profile")
             val logs = profile.resolve("Steam/logs")

@@ -75,24 +75,6 @@ class HuskRuntimeTest {
         }
     }
 
-    @Test fun upgradeKeepsGpuLoaderAndIgnoresUnmanagedFilesAndLinks() {
-        val compat = Files.createDirectories(root.resolve("native-compat"))
-        val loader = Files.createFile(compat.resolve("ld-linux-aarch64.so.1"))
-        val retained = Files.createFile(compat.resolve("other-shim.so"))
-        val old = Files.createFile(compat.resolve("libtgcompat-exec.so"))
-        val link = Files.createSymbolicLink(compat.resolve("steam-open-shim.so"), retained)
-        repeat(2) { HuskRuntime.removeLegacyShims(root) }
-        assertFalse(Files.exists(old))
-        assertTrue(Files.isRegularFile(loader))
-        assertTrue(Files.isSymbolicLink(link))
-        assertTrue(Files.isRegularFile(retained))
-        val other = Files.createDirectory(root.resolve("other"))
-        Files.createSymbolicLink(other.resolve("native-compat"), compat)
-        Files.createFile(old)
-        HuskRuntime.removeLegacyShims(other)
-        assertTrue(Files.isRegularFile(old))
-    }
-
     @Test fun unmanagedDirectoryIsNotReplaced() {
         Files.createDirectories(root.resolve("tmp"))
         val keep = Files.createFile(root.resolve("tmp/user-file"))

@@ -99,12 +99,11 @@ See app/src/main/assets/licenses/steam-linux-runtime/NOTICE.txt for the
 runtime, locale data and source notices. The optional Steam client is
 downloaded from Valve on demand.
 
-Box64                   MIT License          Copyright (c) 2020 ptitSeb
-                        The fallback Linux build comes from the Debian arm64 package.
-                        PABox also bundles a game-specific ARM64 build from
-                        https://github.com/ptitSeb/box64 at e2345d735af36f7915ab861a55b489d69f2350c7.
-                        Local changes and build instructions are in tools/box64-aot.
-                        MIT license in app/src/main/assets/licenses/box64-aot.txt
+FEX                     MIT License          Copyright (c) 2019 Ryan Houdek
+                        FEX-2610 from https://github.com/FEX-Emu/FEX.
+                        Local changes and rebuild instructions are in tools/fex.
+                        FEXServer and GL thunks from DroidDeck-Components, fex-2610-r5.
+                        See app/src/main/assets/licenses/fex for third-party notices.
 
 Mesa                   MIT License          Copyright (c) The Mesa 3D Graphics
                                             Library contributors

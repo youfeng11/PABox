@@ -4,12 +4,6 @@ mode=$1
 root=$2
 native=$3
 variant=$4
-dynarec=1
-level=1
-case "$variant" in
-    *interpreter) dynarec=0; level=2 ;;
-    *trace) level=2 ;;
-esac
 runtime=$root/runtime
 worker=$root/worker
 session=$runtime/session
@@ -57,33 +51,60 @@ fi
 
 [ "$mode" = worker ] || exit 64
 unset LD_PRELOAD LD_LIBRARY_PATH
-export BOX64_LOG=$level BOX64_SHOWSEGV=1 BOX64_SHOWBT=1 BOX64_DYNACACHE=0 BOX64_DYNAREC="$dynarec"
-export BOX64_DYNAREC_CALLRET=0 BOX64_LD_LIBRARY_PATH="$root/guest" BOX64_NOBANNER=1
-export BOX64_LIBGL="$worker/libpridroid_worker_egl.so"
 export MG_DIR_PATH="$root/shader" MG_ANGLE_DIR= PABOX_RENDERER=mobileglues MOBILEGL_BACKEND_TYPE=DirectGLES
 export SFPEW_EGL="$native/libmobileglues.so" PABOX_SFPEW="$native/libSimpleFPEWrapper.so"
 printf '{"enableANGLE":2}\n' > "$root/shader/config.json"
-binary="$root/guest/diagnosis.x86_64"
-translator="$native/libpabox_box64.so"
+fex="$root/fex"
+fex_pid=
+fex_launch=0
+trace_launch() { echo "LAB $*"; }
+# @FEX@
+trap stop_fex_server EXIT
+trap 'exit 124' INT TERM HUP
+export PABOX_GAME=1 PABOX_STEAM_FUTEX=local FEX_ROOTFS="$session/fex-root"
+export FEX_APP_CONFIG_LOCATION="$session/config/" FEX_APP_DATA_LOCATION="$session/data/"
+export FEX_APP_CACHE_LOCATION="$session/cache/" FEX_OUTPUTLOG=stderr FEX_SILENTLOG=0
+export FEX_THUNKHOSTLIBS="$fex/thunks"
+mkdir -p "$FEX_ROOTFS/lib64" "$FEX_ROOTFS/etc" "$session/gl" "$session/config" "$session/data" "$session/cache"
+cp "$root/guest/ld-linux-x86-64.so.2" "$FEX_ROOTFS/lib64/"
+chmod 700 "$FEX_ROOTFS/lib64/ld-linux-x86-64.so.2"
+for name in libGL.so.1 libGLX.so.0 libOpenGL.so.0; do
+    ln -sf "$worker/libpridroid_worker_egl.so" "$session/gl/$name"
+done
+ln -sf libGL.so.1 "$fex/x64/libOpenGL.so.0"
+: > "$FEX_ROOTFS/etc/ld.so.preload"
+export FEX_ENV="LD_LIBRARY_PATH=$fex/x64:$root/guest"
+libs="$session/gl:$fex/host:$worker:$linux_libs"
+start_fex_server
 case "$variant" in
     loader*)
-        binary="$root/game/PrisonArchitect.x86_64"
-        translator="$native/libpabox_box64_loader.so"
-        [ -f "$translator" ] && [ -f "$binary" ] || exit 65
-        export BOX64_LD_PRELOAD="$root/game/game-touch-state.so"
-        export BOX64_LD_LIBRARY_PATH="$root/game/lib64:$root/compat"
-        export BOX64_EMULATED_LIBS=libSDL2-2.0.so.0
-        export SDL_AUDIODRIVER=alsa SDL_VIDEODRIVER=x11 SDL_VIDEO_GL_DRIVER=libGL.so.1
+        # Ask the guest loader for dependencies without entering the game.
         cd "$root/game"
+        preload="$root/game/game-touch-state.so"
         case "$variant" in
-            loader-direct) export LAB_NO_SNDIO_RUNPATH=1 ;;
             loader-cwd) cd "$root/game/lib64" ;;
-            loader-preload) export BOX64_LD_PRELOAD="$BOX64_LD_PRELOAD:$root/game/lib64/libsndio.so.6.1" ;;
-            loader-notouch) unset BOX64_LD_PRELOAD ;;
+            loader-preload) preload="$preload:$root/game/lib64/libsndio.so.6.1" ;;
+            loader-notouch) preload= ;;
         esac
+        printf '%s\n' "$preload" > "$FEX_ROOTFS/etc/ld.so.preload"
+        export FEX_ENV="LD_LIBRARY_PATH=$fex/x64:$root/game/lib64:$root/guest:$root/compat"
+        set -- "$native/libpabox_fexld.so" --library-path "$fex/gnu:$libs" \
+            "$fex/FEX" "$FEX_ROOTFS/lib64/ld-linux-x86-64.so.2"
+        if [ "$variant" = loader-trace ]; then
+            "$@" --verify "$root/game/PrisonArchitect.x86_64"
+            echo LAB_VERIFY_OK
+        fi
+        "$@" --list "$root/game/PrisonArchitect.x86_64" > "$session/deps" 2>&1 || { cat "$session/deps"; exit 65; }
+        cat "$session/deps"
+        grep -q 'libsteam_api.so => /' "$session/deps" || exit 65
+        if grep -qE 'not found|cannot be preloaded' "$session/deps"; then exit 65; fi
+        echo LAB_DEPENDENCIES_OK
         ;;
-    *) cd "$root/guest" ;;
+    base)
+        cd "$root/guest"
+        "$native/libpridroid_worker_egl_host.so" --game "$worker/ld-linux-aarch64.so.1" \
+            "$libs" "$worker/libpridroid_worker_egl.so:$native/libpridroid_steam_posix_shm.so" \
+            "$fex/FEX" "$root/guest/diagnosis.x86_64" "$root/gpu.sock"
+        ;;
+    *) exit 64 ;;
 esac
-exec "$native/libpridroid_worker_egl_host.so" --game "$worker/ld-linux-aarch64.so.1" \
-    "$worker:$linux_libs" "$worker/libpridroid_worker_egl.so:$native/libpridroid_steam_posix_shm.so" \
-    "$translator" "$binary" "$root/gpu.sock"

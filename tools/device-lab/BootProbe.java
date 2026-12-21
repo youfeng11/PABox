@@ -56,7 +56,8 @@ public final class BootProbe extends Instrumentation {
                 Files.createDirectories(dest.getParentFile().toPath());
                 Files.copy(input, dest.toPath(), StandardCopyOption.REPLACE_EXISTING);
                 if (e.getName().equals("bin/web-test") || e.getName().endsWith("/bin/sh") ||
-                    e.getName().equals("bin/husk-test") || e.getName().equals("bin/box64") ||
+                    e.getName().equals("bin/husk-test") || e.getName().endsWith("/FEX") ||
+                    e.getName().endsWith("/FEXServer") || e.getName().endsWith("/ld-linux-x86-64.so.2") ||
                     e.getName().endsWith("/xkbcomp") || e.getName().endsWith("/Xvfb") ||
                     e.getName().endsWith("ld-linux-aarch64.so.1") || e.getName().endsWith(".x86_64")) {
                     dest.setExecutable(true, true);
@@ -107,7 +108,7 @@ public final class BootProbe extends Instrumentation {
                 status = stage(root, "husk", 120) == 0 ? Activity.RESULT_OK : Activity.RESULT_CANCELED;
                 return;
             }
-            if (!mode.matches("runtime|base|trace|interpreter|loader(-trace|-interpreter|-preload|-direct|-cwd|-notouch)?"))
+            if (!mode.matches("runtime|base|loader(-trace|-preload|-cwd|-notouch)?"))
                 throw new IllegalArgumentException();
             boolean ok = true;
             if (mode.equals("base") || mode.equals("runtime")) {

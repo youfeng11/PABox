@@ -30,7 +30,7 @@ internal object LogShare {
         if (!directory.mkdirs() && !directory.isDirectory) throw IOException("Cannot create log share directory")
         val file = File.createTempFile("PABox-logs-", ".zip", directory)
         try {
-            LocalLogArchive.write(file, files, cache, reports, snapshot.text)
+            LocalLogArchive.write(file, files, reports, snapshot.text)
             return file
         } catch (failure: Exception) {
             file.delete()

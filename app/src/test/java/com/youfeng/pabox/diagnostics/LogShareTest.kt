@@ -16,7 +16,7 @@ class LogShareTest {
     private fun ZipFile.text(name: String) = getInputStream(getEntry(name)).bufferedReader().use { it.readText() }
 
     @Test fun keepsFullFilesInOrderWithoutSharingPrivateData() {
-        val session = folder.newFolder("pa123")
+        val session = folder.newFolder("steam-runtime", "pa123")
         session.resolve(".pabox-session").createNewFile()
         val raw = "first\n" + "普通行\n".repeat(110000) + "fatal error\n" + "中".repeat(3000) + "\nend\n"
         session.resolve("game.log").writeText(raw)
@@ -47,7 +47,7 @@ class LogShareTest {
             dir.resolve("game.log").writeText("ordinary $i\npassword=private\nerror $i\n")
             SessionLogs.preserve(dir, reports)
         }
-        val summary = SessionLogs.snapshot(folder.root, folder.root, reports)
+        val summary = SessionLogs.snapshot(folder.root, reports)
         assertFalse("ordinary" in summary)
         ZipFile(share(summary)).use { zip ->
             val logs = zip.entries().asSequence().filter { it.name.endsWith("/game.log") }.map { zip.text(it.name) }.toList()
@@ -73,7 +73,7 @@ class LogShareTest {
     }
 
     @Test fun debugModeKeepsModuleIdentityButRedactsSensitiveLines() {
-        val session = folder.newFolder("pa456")
+        val session = folder.newFolder("steam-runtime", "pa456")
         session.resolve(".pabox-session").createNewFile()
         val trace = "PABOX_TRACE syscall tid=123 nr=439 arch=0xc00000b7 call_site=0x1234\n" +
             "PABOX_TRACE pc module=linker64 file_offset=0x52800 build_id=2d19d9f6b326ee3428e5526fa3e9abf5\n"

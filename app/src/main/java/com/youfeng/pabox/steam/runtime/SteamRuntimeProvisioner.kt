@@ -83,8 +83,6 @@ object SteamRuntimeProvisioner {
         // Keep the GNU client out of the Android server's and the game's library paths.
         val directory = location(context).resolve("steam-mobilegl-5bfe17d-v1")
         Files.createDirectories(directory)
-        // Older releases linked libGL.so.1 directly to MobileGL. Replace the link
-        // atomically, without following it or recopying the unchanged frontend.
         val libraries = mapOf(
             "libMobileGL.so" to 15_632_528L,
             "libEGL.so.1" to 10_176L,
@@ -137,22 +135,10 @@ object SteamRuntimeProvisioner {
             }
         }
 
-        // SDL and Box64 must share the same translator and GLX state.
+        // Keep a single GLX provider for the worker.
         val libGL = directory.resolve("libGL.so.1")
         if (!Files.isSymbolicLink(libGL)) Files.createSymbolicLink(libGL, Paths.get("libpridroid_worker_egl.so"))
 
-        // Retire only the files PABox extracted, and only after the new set is ready.
-        val previous = directory.resolveSibling("steam-worker-v5")
-        if (Files.isDirectory(previous, NOFOLLOW_LINKS)) {
-            try {
-                for (name in assets + arrayOf("libGL.so.1", "libMobileGL-a54c7b4.so")) {
-                    Files.deleteIfExists(previous.resolve(name))
-                }
-                Files.deleteIfExists(previous)
-            } catch (failure: IOException) {
-                Log.w(TAG, "Could not remove previous worker runtime", failure)
-            }
-        }
         return directory
     }
 
@@ -160,7 +146,7 @@ object SteamRuntimeProvisioner {
     fun isPrepared(root: Path): Boolean =
         Files.isRegularFile(root.resolve("native-compat/ld-linux-aarch64.so.1")) &&
             Files.isRegularFile(root.resolve("x11-test/usr/bin/Xvfb")) &&
-            Files.isRegularFile(root.resolve("qemu-x86_64")) &&
+            Files.isRegularFile(root.resolve("guest-libs/lib/ld-linux-x86-64.so.2")) &&
             Files.isRegularFile(root.resolve("ca-certificates.crt"))
 
     internal fun hasClient(root: Path) = SteamClientInstall.isComplete(root)
@@ -179,7 +165,6 @@ object SteamRuntimeProvisioner {
         val installClient = withSteam && !hasClient(target)
         val locales = Files.isRegularFile(target.resolve("native-compat/locale/en_US.utf8/LC_CTYPE")) &&
             Files.isRegularFile(target.resolve("x11-test/usr/share/X11/locale/locale.alias"))
-        val translator = Files.isExecutable(target.resolve("box64-linux"))
         val parent = target.parent
         val downloads = parent.resolve("steam-runtime-downloads")
         val stage = if (existing) target else staging(target)
@@ -194,7 +179,7 @@ object SteamRuntimeProvisioner {
                 val entry = allPackages.getJSONObject(i)
                 if (entry.getString("format") == "valve-zip") continue
                 val requiredPath = entry.optString("requiredPath")
-                if (!existing || (!translator && entry.optBoolean("box64")) ||
+                if (!existing ||
                     (requiredPath.isNotEmpty() && !Files.isRegularFile(destination(stage, requiredPath)))
                 ) {
                     packages.add(entry)
@@ -249,6 +234,7 @@ object SteamRuntimeProvisioner {
             }
             shareInstalledLibraries(target, allPackages, manifestKey, cancelled)
             HuskRuntime.prepare(context, target, cancelled)
+            FexRuntime.prepare(context, target, cancelled)
             return target
         } catch (error: JSONException) {
             throw IOException("Cannot prepare Steam runtime", error)
@@ -435,7 +421,7 @@ object SteamRuntimeProvisioner {
         val accept = entry.optString("accept")
         val github = githubDownloadSources(origin, accept, entry.optString("publicUrl"))
         if (github.isNotEmpty()) {
-            val partial = resumeFile(archive, size)
+            val partial = resumeFile(archive)
             val probeBytes = minOf(size, GITHUB_PROBE_BYTES.toLong()).toInt()
             val cached = if (Files.isRegularFile(partial)) Files.size(partial) else 0L
             val offset = minOf(cached, size - probeBytes)
@@ -459,7 +445,7 @@ object SteamRuntimeProvisioner {
     private fun downloadSteamArchive(
         origin: String, archive: Path, size: Long, cancelled: BooleanSupplier, progress: Progress
     ): Path {
-        val partial = resumeFile(archive, size)
+        val partial = resumeFile(archive)
         val filename = origin.removePrefix(SteamDownloadRoutes.ORIGIN)
         val cached = if (Files.isRegularFile(partial)) Files.size(partial) else 0L
         val offset = minOf(maxOf(cached, 12L * 1024 * 1024), (size - SteamDownloadRoutes.PROBE_BYTES).coerceAtLeast(0))
@@ -470,18 +456,7 @@ object SteamRuntimeProvisioner {
         )
     }
 
-    private fun resumeFile(archive: Path, size: Long): Path {
-        val partial = archive.resolveSibling("${archive.fileName}.part")
-        if (!Files.exists(partial)) {
-            // Older builds used a random suffix after the hash.
-            Files.newDirectoryStream(archive.parent, "${archive.fileName}[0-9]*.part").use { files ->
-                val prior = files.filter { Files.isRegularFile(it) && Files.size(it) in 1..size }
-                    .maxByOrNull(Files::size)
-                if (prior != null) Files.move(prior, partial, ATOMIC_MOVE)
-            }
-        }
-        return partial
-    }
+    private fun resumeFile(archive: Path): Path = archive.resolveSibling("${archive.fileName}.part")
 
     private class SlowTransfer(host: String, val bytesPerSecond: Long) :
         IOException("Runtime download from $host slowed to ${bytesPerSecond / 1024} KiB/s")
@@ -693,7 +668,6 @@ object SteamRuntimeProvisioner {
                     if (copies.size > 1) shareLibraryCopies(root, copies)
                 }
             }
-            HuskRuntime.removeLegacyShims(root)
             writeRuntimeMarker(marker, key)
         } catch (failure: IOException) {
             Log.w(TAG, "Could not finish runtime library cleanup", failure)

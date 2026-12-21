@@ -7,7 +7,6 @@ import os
 from pathlib import Path
 import re
 import shutil
-import struct
 import subprocess
 import sys
 import time
@@ -27,17 +26,15 @@ SAFETY = 12  # reserve time for the final log read
 ELF_ALIGNMENT = "ELF load command address/offset not page-aligned"
 LABELS = {
     "OK": "检查通过",
-    "PROOT_DENIED": "旧版 PRoot 的 ptrace 被拒绝，X11 无法启动",
     "ABI_MISMATCH": "ARM64 预加载库与宿主加载器架构不符",
     "ELF_PAGE_ALIGNMENT": "ELF 段未按系统页大小对齐，请核对设备页大小和报错组件的版本",
     "HUSK_FAILED": "Husk 子进程未通过，检查 runtime.log",
     "X11_FAILED": "X11 未就绪，检查 x.log",
     "EARLY_ILL": "X11 连接前非法指令或退出 132，进程位置待查",
-    "SIGSEGV_AFTER_UUID": "加载记录停在 libuuid，尚未见 libsndio，进程发生段错误",
-    "SNDIO_LOADING_SEGV": "SDL 依赖 libsndio 的加载开始后出现段错误，未看到加载完成标记",
+    "WORKER_SIGSYS": "系统调用被拒绝，检查 PABOX_TRACE 中的 syscall 和 signal 记录",
     "WORKER_SEGV": "游戏运行进程段错误，需结合最后加载标记和堆栈判断",
     "WORKER_ILL": "运行进程异常退出 132，检查指令集和崩溃栈",
-    "WORKER_FAILED": "运行进程失败，未确认与 vivo 同一位置",
+    "WORKER_FAILED": "运行进程失败，检查启动阶段及错误日志",
     "DEADLINE": "达到时间上限，停止追加测试",
     "INCONCLUSIVE": "证据不足，不能认定成功或复现",
     "FRAME": "首帧已送达，不代表后续游戏稳定性",
@@ -120,16 +117,13 @@ def scrub(text):
 
 
 SAFE_GAME = re.compile(
-    r"LAB_(?:IO|ELF|SIGNAL|TLS_UUID_OK|GAME_ENTRY_READY|GUEST_ENTRY|ASOUND_OK)|"
-    r"NativeBT|EmulatedBT|(?:SIGSEGV|SIGBUS|SIGILL|SIGABRT|SIGFPE) (?:@|pc=)|"
-    r"Using (?:emulated|native\(wrapped\))|Resolving symbol|Calling Init|Done Init|All Init Done|"
-    r"Applying [0-9]+ .*Relocation|Refreshing .*TLS|Loading needed|[Rr]elocating symbols|"
-    r"^WindowManagerSDL2 :: Main|^PABox AOT|First (?:nonblack|Vulkan) GPU frame|"
+    r"LAB_(?:TLS_UUID_OK|DEPENDENCIES_OK|VERIFY_OK|GUEST_ENTRY|ASOUND_OK)|"
+    r"^PABOX_TRACE |^E FEX |^E Failed to |=> not found|^WindowManagerSDL2 :: Main|First (?:nonblack|Vulkan) GPU frame|"
     r"^OpenGL (?:Renderer|Vendor|Version)|Could not connect to the GPU|Could not load the selected renderer|"
     rf"error (?:loading|initializing)|undefined symbol|symbol lookup error|{re.escape(ELF_ALIGNMENT)}|"
     r"^LAB |^INSTRUMENTATION_(?:STATUS|RESULT|CODE)|^LAB_HUSK_OK|^LAB_X11_OK|^stage=|"
     r"^boot_s=|^epoch_s=|^failure=|^game=|^desktop=|^exitCode=|^touchPatch=|"
-    r"^proot (?:error|info)|ptrace\(TRACEME\)|Illegal instruction|Segmentation fault|"
+    r"Illegal instruction|Segmentation fault|"
     r"CANNOT LINK EXECUTABLE|is for EM_|exec format error|^Launching |^Fatal server error|"
     r"startup stage=|startup failed type=|Steam runtime exited with status|^===|"
     r"^#\d+ pc|^signal [0-9]|^Abort message:|^native crash|^android +:|^gpu +:|^soc +:|^device +:",
@@ -179,8 +173,6 @@ def classify(log, stage="session"):
     # Classify observations, never attribute a crash to the last printed library.
     if ELF_ALIGNMENT in log:
         return "ELF_PAGE_ALIGNMENT"
-    if "ptrace(TRACEME)" in log and "Operation not permitted" in log:
-        return "PROOT_DENIED"
     if re.search(r"is for EM_AARCH64 .*instead of EM_X86_64|Exec format error", log, re.I):
         return "ABI_MISMATCH"
     if "containerExit=132" in log or ("Illegal instruction" in log and "x11-connected" not in log
@@ -192,14 +184,9 @@ def classify(log, stage="session"):
         return "HUSK_FAILED"
     if re.search(r"LAB x11 exit=(?!0\b)\d+", log):
         return "X11_FAILED"
-    sig = re.search(r"(?:workerExit=|LAB worker exit=)139\b|Segmentation fault", log)
-    if sig:
-        begin = log.rfind("LAB_ELF library begin libsndio.so")
-        if begin >= 0 and not re.search(r"LAB_ELF library (?:end|miss) libsndio\.so", log[begin:]):
-            return "SNDIO_LOADING_SEGV"
-        uuid = log.rfind("libuuid.so.1")
-        if uuid >= 0 and not re.search(r"libsndio\.so|WindowManagerSDL2|PABox AOT active|LAB_GAME_ENTRY_READY|LAB_GUEST_ENTRY|First nonblack", log[uuid:]):
-            return "SIGSEGV_AFTER_UUID"
+    if re.search(r"(?:workerExit=|LAB worker exit=)159\b|PABOX_TRACE death .*signal=31\b", log):
+        return "WORKER_SIGSYS"
+    if re.search(r"(?:workerExit=|LAB worker exit=)139\b|Segmentation fault|PABOX_TRACE death .*signal=11\b", log):
         return "WORKER_SEGV"
     if re.search(r"(?:workerExit=|LAB worker exit=)132\b", log):
         return "WORKER_ILL"
@@ -210,7 +197,7 @@ def classify(log, stage="session"):
     if stage == "runtime" and "LAB_HUSK_OK" in log and "LAB runtime exit=0" in log:
         return "OK"
     if "LAB worker exit=0" in log:
-        if stage.startswith("loader") and "LAB_GAME_ENTRY_READY" in log:
+        if stage.startswith("loader") and "LAB_DEPENDENCIES_OK" in log:
             return "OK"
         if not stage.startswith("loader") and "LAB_ASOUND_OK" in log and "LAB_TLS_UUID_OK" in log:
             if stage != "base" or "LAB_X11_OK" in log:
@@ -273,13 +260,13 @@ def check_files(depth, detail=True):
             entries = set(z.namelist())
             needed = {"AndroidManifest.xml", "classes.dex", "lib/arm64-v8a/libpabox_husk.so"}
             if name == "GameLab":
-                needed.update(["assets/steam-game/game.tar.zst.part", "lib/arm64-v8a/libpabox_box64_lab.so"])
+                needed.update(["assets/steam-game/game.tar.zst.part", "assets/fex-runtime-v1.tar.zst"])
                 if GAME.encode("utf-16le") not in z.read("AndroidManifest.xml"):
                     raise LabError("Unexpected application ID")
             else:
                 needed.add("assets/lab.zip")
-                if name == "Loader":
-                    needed.add("lib/arm64-v8a/libpabox_box64_loader.so")
+                if name != "HuskStart":
+                    needed.add("lib/arm64-v8a/libpabox_fexld.so")
             if not needed.issubset(entries):
                 raise LabError(f"{target.name} missing required component")
         if detail:
@@ -321,7 +308,7 @@ def shorten_log(text):
     rows = select_log(text).splitlines()
     if len(rows) < 1500:
         return "\n".join(rows)
-    relevant = [s for s in rows if re.search(r"LAB_|NativeBT|EmulatedBT|SIG[A-Z]|stage=|phase=|Using (?:native|emulated)", s)]
+    relevant = [s for s in rows if re.search(r"LAB_|PABOX_TRACE |SIG[A-Z]|stage=|phase=", s)]
     return "\n".join(relevant[:800] + rows[-700:])
 
 
@@ -407,7 +394,7 @@ class Runner:
 
     def record(self, name, started, text, variant, state=None):
         status = state or classify(text, name)
-        if status in {"WORKER_SEGV", "WORKER_ILL", "SIGSEGV_AFTER_UUID", "SNDIO_LOADING_SEGV", "EARLY_ILL", "WORKER_FAILED"}:
+        if status in {"WORKER_SEGV", "WORKER_ILL", "WORKER_SIGSYS", "EARLY_ILL", "WORKER_FAILED"}:
             # Limit to the new crash interval and the exact package named by debuggerd.
             marker = re.search(r"LAB_TIME=(\d{10})", text)
             if marker and self.remaining > 5:
@@ -533,15 +520,13 @@ class Runner:
             return
         self.install("Probe" if depth == "probe" else "Loader")
         basic = self.probe("base")
-        if basic in ("PROOT_DENIED", "HUSK_FAILED", "ABI_MISMATCH", "ELF_PAGE_ALIGNMENT", "X11_FAILED", "DEVICE_IO"):
+        if basic in ("HUSK_FAILED", "ABI_MISMATCH", "ELF_PAGE_ALIGNMENT", "X11_FAILED", "DEVICE_IO"):
             return
-        if basic != "OK" and self.remaining > 60:
-            self.probe("interpreter")
         if depth == "probe":
             return
         if matrix:
-            for name in ("loader", "loader-trace", "loader-direct", "loader-preload",
-                         "loader-cwd", "loader-notouch", "loader-interpreter"):
+            for name in ("loader", "loader-trace", "loader-preload",
+                         "loader-cwd", "loader-notouch"):
                 if self.remaining < 48:
                     raise Deadline("Pre-entry comparison stopped at the time limit")
                 self.probe(name)
@@ -551,8 +536,6 @@ class Runner:
             if status != "OK":
                 if self.remaining > 50:
                     self.probe("loader-trace")
-                if self.remaining > 50:
-                    self.probe("loader-interpreter")
                 return
             if self.remaining < 65:
                 break
@@ -565,12 +548,10 @@ class Runner:
             return
         self.shell(f"cmd locale set-app-locales {GAME} --locales zh-CN", check=False)
         status = self.game("base")
-        if status in ("FRAME", "PROOT_DENIED", "X11_FAILED", "ABI_MISMATCH", "ELF_PAGE_ALIGNMENT", "EARLY_ILL"):
+        if status in ("FRAME", "X11_FAILED", "ABI_MISMATCH", "ELF_PAGE_ALIGNMENT", "EARLY_ILL"):
             return
         if self.remaining > 70:
             self.game("trace")
-        if self.remaining > 70:
-            self.game("interpreter")
 
     def stop(self):
         # No global pkill. Nothing outside these two disposable package IDs can be stopped.
@@ -759,44 +740,6 @@ class Lease:
             print("Check the reservation immediately. See", self.out / "reservation.txt", flush=True)
 
 
-def symbolize(folder, item):
-    name = {"base": "libpabox_box64.so", "lab": "libpabox_box64_lab.so",
-            "loader": "libpabox_box64_loader.so"}.get(item.variant)
-    if not name:
-        return []
-    path = folder / "symbols" / name
-    if not path.exists():
-        path = KIT / "symbols" / name
-    llvm = SDK / "ndk/27.0.12077973/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-addr2line.exe"
-    if not path.exists() or not llvm.exists():
-        return []
-    # Only use fixed executable PT_LOAD ranges, never pass arbitrary JIT or driver addresses.
-    with path.open("rb") as f:
-        header = f.read(64)
-        if header[:6] != b"\x7fELF\x02\x01" or struct.unpack_from("<H", header, 16)[0] != 2:
-            return []
-        f.seek(struct.unpack_from("<Q", header, 32)[0])
-        size, count = struct.unpack_from("<HH", header, 54)
-        executable = []
-        for _ in range(count):
-            ptype, flags, _, addr, _, _, length, _ = struct.unpack("<IIQQQQQQ", f.read(size)[:56])
-            if ptype == 1 and flags & 1:
-                executable.append((addr, addr + length))
-    log = (folder / item.evidence).read_text(encoding="utf-8")
-    addresses = set()
-    for line in log.splitlines():
-        if not re.search("LAB_SIGNAL|NativeBT|SIGSEGV|SIGILL|SIGBUS", line):
-            continue
-        for pc in re.findall(r"(?<!x64)(?:\bpc=|\blr=|@|\[)(0x[0-9A-Fa-f]+)", line):
-            if any(low <= int(pc, 16) < high for low, high in executable):
-                addresses.add(hex(int(pc, 16)))
-    if not addresses:
-        return []
-    chosen = sorted(addresses)[:70]
-    functions = command([llvm, "-C", "-f", "-e", path, *chosen]).splitlines()
-    return [f"{pc} {fn}" for pc, fn in zip(chosen, functions[::2])]
-
-
 def report(out, steps, release, problem, seconds):
     lines = ["# PABox 设备测试", "", f"设备阶段用时约 {seconds:.1f} 秒，云端归还状态为 {release}。", ""]
     if problem:
@@ -808,18 +751,12 @@ def report(out, steps, release, problem, seconds):
         lines.append(f"{LABELS[item.state]}。[筛选记录]({item.evidence})\n")
         logs = (out / item.evidence).read_text(encoding="utf-8")
         marks = [l for l in logs.splitlines() if re.search(
-            r"LAB_(?:IO|SIGNAL|ELF|GAME_ENTRY_READY|ASOUND_OK|GUEST_ENTRY)|Calling Init|Using (?:emulated|native)|"
-            r"stage=worker|failure=|ptrace\(TRACEME\)|CANNOT LINK|containerExit=", l)]
+            r"LAB_(?:DEPENDENCIES_OK|ASOUND_OK|GUEST_ENTRY)|PABOX_TRACE (?:signal|syscall|death)|"
+            r"stage=worker|failure=|CANNOT LINK|containerExit=", l)]
         if marks:
             lines += ["\x60\x60\x60text", *[s[:220] for s in marks[-7:]], "\x60\x60\x60", ""]
-        try:
-            decoded = symbolize(out, item)
-            if decoded:
-                lines += ["匹配该轮 Box64 的函数", "", *["- " + f for f in decoded], ""]
-        except (OSError, LabError, struct.error) as e:
-            lines.append("地址未解析，已保留对应日志。")
     lines += ["## 判读范围", "", "Husk 与 X11 失败时尚未运行游戏。合成探针验证基础加载能力。"
-              "私有加载测试在游戏入口前停止。完整包以首帧作为此次验证终点。"
+              "私有加载测试仅列出动态依赖。完整包以首帧作为此次验证终点。"
               "最后出现的库名、信号处理器收到的信号均不能单独确认根因。", ""]
     (out / "report.md").write_text("\n".join(lines), encoding="utf-8")
 

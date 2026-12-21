@@ -1,5 +1,6 @@
 package com.youfeng.pabox.steam.runtime
 
+import com.github.luben.zstd.ZstdOutputStream
 import com.youfeng.pabox.steam.installResource
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
@@ -25,11 +26,11 @@ class SteamRuntimeBundleTest {
         Files.write(profile, byteArrayOf(1, 2, 3))
         val library = ".pabox-library-data/${"a".repeat(64)}-493/libexample.so.1"
         val bytes = tar(
-            Item("box64-linux", "translator"), Item(library, "library"),
+            Item("sample-guest", "translator"), Item(library, "library"),
             Item("guest-libs/libexample.so.1", link = "../$library")
         )
         assertEquals(3, SteamRuntimeProvisioner.extractBundledRuntime(bytes, root, BooleanSupplier { false }))
-        assertEquals("translator", String(Files.readAllBytes(root.resolve("box64-linux"))))
+        assertEquals("translator", String(Files.readAllBytes(root.resolve("sample-guest"))))
         assertTrue(Files.isSymbolicLink(root.resolve("guest-libs/libexample.so.1")))
         assertTrue(Files.isSameFile(root.resolve(library), root.resolve("guest-libs/libexample.so.1")))
         assertArrayEquals(byteArrayOf(1, 2, 3), Files.readAllBytes(profile))
@@ -92,6 +93,31 @@ class SteamRuntimeBundleTest {
         assertEquals(2, SteamRuntimeProvisioner.extractBundledRuntime(tar(*items), root, BooleanSupplier { false }))
         assertEquals("second", String(Files.readAllBytes(root.resolve("two"))))
     }
+
+    @Test
+    fun fexInstallRepairsPartialFilesAndReusesCompleteRuntime() {
+        val root = temporary.newFolder().toPath()
+        val expected = mapOf("FEX" to 3L, "FEXServer" to 6L, "x64/libGL.so.1" to 2L)
+        val complete = arrayOf(Item("FEX", "exe"), Item("FEXServer", "server"), Item("x64/libGL.so.1", "gl"))
+        fun bundle(vararg items: Item): ByteArrayInputStream {
+            val bytes = ByteArrayOutputStream()
+            ZstdOutputStream(bytes).use { tar(*items).copyTo(it) }
+            return ByteArrayInputStream(bytes.toByteArray())
+        }
+        val active = BooleanSupplier { false }
+        assertThrows(IOException::class.java) {
+            FexRuntime.install(root, expected, active) { bundle(complete.first()) }
+        }
+        val target = root.resolve(FexRuntime.BUNDLE)
+        assertFalse(Files.exists(target.resolve(".ready")))
+        FexRuntime.install(root, expected, active) { bundle(*complete) }
+        assertTrue(Files.isSameFile(target.resolve("x64/libGL.so.1"), target.resolve("x64/libOpenGL.so.0")))
+        FexRuntime.install(root, expected, active) { error("Unexpected re-extraction") }
+        Files.write(target.resolve("FEXServer"), byteArrayOf(0))
+        FexRuntime.install(root, expected, active) { bundle(*complete) }
+        assertEquals(6L, Files.size(target.resolve("FEXServer")))
+    }
+
 
     private data class Item(val name: String, val text: String = "", val link: String? = null)
 

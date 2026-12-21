@@ -1,6 +1,6 @@
 // Only preloaded in the PABox ARM64 Steam session. No hooks in the game or Android process.
 #define _GNU_SOURCE
-#include "../../box64-aot/steam_futex.h"
+#include "steam_futex.h"
 
 __attribute__((constructor))
 static void steam_environment(void) {

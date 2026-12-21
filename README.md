@@ -1,6 +1,6 @@
 # PABox
 
-在 Android 手机或平板上运行《监狱建筑师》电脑版。PABox 基于 Box64，在设备上直接运行 Steam Linux 版游戏，无需电脑串流。支持触屏和手柄，也能通过 Steam 使用云存档和创意工坊。
+在 Android 手机或平板上运行《监狱建筑师》电脑版。PABox 基于 FEX，在设备上直接运行 Steam Linux 版游戏，无需电脑串流。支持触屏和手柄，也能通过 Steam 使用云存档和创意工坊。
 
 **设备要求**　Android 11 或更高版本，64 位 ARM 处理器（ARM64），无需 Root。
 
@@ -96,7 +96,7 @@ Steam 客户端使用 MobileGL。登录页、创意工坊等网页由 Steam WebH
 
 打开 **设置 → 诊断与反馈 → 诊断日志**，点 **查看上传摘要** 检查云端上传内容。
 
-- **分享完整日志** 通过系统分享面板发送脱敏 ZIP。包内按来源保存仍可读取的启动器、游戏、Steam 和运行环境日志，以及最近三次会话的记录。旧版已清理的会话只保留摘要。登录记录仅保留状态，聊天、存档和凭据不收集。PABox 不会自动上传该文件。
+- **分享完整日志** 通过系统分享面板发送脱敏 ZIP。包内按来源保存仍可读取的启动器、游戏、Steam 和运行环境日志，以及最近三次会话的记录。登录记录仅保留状态，聊天、存档和凭据不收集。PABox 不会自动上传该文件。
 - **上传** 会将日志发送到服务器。将反馈编号发给开发者即可，云端日志会在 7 天后自动删除。
 
 ## 常见问题
@@ -120,7 +120,7 @@ PABox 代码采用 [GPL-3.0](LICENSE) 许可。游戏及其素材的权利归各
 感谢以下项目的作者和贡献者。版权与许可证详见 [NOTICE](NOTICE)。
 
 - **项目基础与参考**　[PriDroid](https://github.com/udarmolota/pridroid)、[RimDroid](https://github.com/udarmolota/rimdroid)、[Zomdroid](https://github.com/udarmolota/zomdroid)、[Winlator](https://github.com/brunodev85/winlator)、[Prison Architect Android Mod](https://github.com/youfeng11/PrisonArchitectAndroidMod)
-- **运行与转译**　[Box64](https://github.com/ptitSeb/box64)、[Husk](https://github.com/xishanp/Husk)、[glibc-worker](https://github.com/Eurya0x13/glibc-worker)
+- **运行与转译**　[FEX](https://github.com/FEX-Emu/FEX)、[DroidDeck](https://github.com/Droid-Deck/DroidDeck)、[Husk](https://github.com/xishanp/Husk)、[glibc-worker](https://github.com/Eurya0x13/glibc-worker)
 - **图形与显示**　[MobileGlues](https://github.com/MobileGL-Dev/MobileGlues)、[SimpleFPEWrapper](https://github.com/MobileGL-Dev/SimpleFPEWrapper)、[MobileGL](https://github.com/MobileGL-Dev/MobileGL)、[X.Org](https://www.x.org/wiki/)、[Mesa](https://gitlab.freedesktop.org/mesa/mesa)
 - **Steam 运行环境**　[steam-arm64-termux](https://github.com/moio9/steam-arm64-termux)、[termux-glibc-compat](https://github.com/huntergdavis/termux-glibc-compat)
 - **加速方案参考**　[Watt Toolkit](https://github.com/BeyondDimension/SteamTools)

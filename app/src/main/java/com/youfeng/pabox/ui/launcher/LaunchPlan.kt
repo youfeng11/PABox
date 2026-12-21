@@ -25,7 +25,7 @@ internal enum class LaunchPlan(val label: Int, val detail: Int, val destination:
             return when (account) {
                 SteamAccountState.READY -> when (files) {
                     GameAvailability.REGISTERED -> Online
-                    GameAvailability.BUNDLED, GameAvailability.IMPORTED -> Register
+                    GameAvailability.BUNDLED, GameAvailability.LOCAL -> Register
                     GameAvailability.INCOMPLETE -> Resume
                     GameAvailability.MISSING -> Install
                 }

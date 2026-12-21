@@ -8,7 +8,6 @@ native=$3
 export HOME="$root/home" TMPDIR="$root/tmp" PATH=/system/bin LC_ALL=C
 mkdir -p home tmp tmp/.X11-unix run/husk/ipc/shm run/husk/ipc/sem run/husk/ipc/msg dev/shm
 export GLIBC_TUNABLES=glibc.pthread.rseq=0
-export BOX64_NOBANNER=1 BOX64_LOG=1 BOX64_DYNACACHE=0 BOX64_DYNAREC=1
 unset LD_PRELOAD LD_LIBRARY_PATH
 test_case() {
     label=$1
@@ -17,11 +16,9 @@ test_case() {
     timeout -k 1 7 "$@"
     echo "END $label $?"
 }
-export BOX64_LD_LIBRARY_PATH="$root/guest"
 test_case compat-control "$native/liblabcompat.so" --library-path "$root/compat:$root/lib" bin/husk-test control
 test_case worker-control "$native/liblabworker.so" --library-path "$root/worker:$root/lib" bin/husk-test control
 PABOX_STEAM_ROOT="$root" test_case game-semaphore-pid "$native/liblabworker.so" --library-path "$root/worker:$root/lib" --preload "$native/liblabgameipc.so" bin/husk-test semaphore-pid
-test_case worker-box64 "$native/liblabworker.so" --library-path "$root/worker:$root/lib" bin/box64 "$root/guest/diagnosis.x86_64"
 test_case steam-control "$native/liblabcompat.so" --library-path "$root/compat:$root/steam:$root/lib" --list steam/steam
 export NR_ROOTFS="$root" NR_LD="$native/liblabhusk.so" NR_SIGSYS=enosys NR_PERF_CACHE=0
 export NR_SIGSYS_LOG="$root/tmp/sigsys.log"
@@ -89,10 +86,6 @@ done
 stop_x
 trap - EXIT
 echo "END xvfb $rc"
-test_case box64 "$NR_LD" --library-path "$NR_LIBRARY_PATH" bin/box64 "$root/guest/diagnosis.x86_64"
-export BOX64_LD_LIBRARY_PATH=/guest
-test_case box64-guest "$NR_LD" --library-path "$NR_LIBRARY_PATH" bin/box64 /guest/diagnosis.x86_64
-PABOX_STEAM_FUTEX=steam test_case box64-futex "$NR_LD" --library-path "$NR_LIBRARY_PATH" bin/box64 /guest/futex.x86_64
 export NR_LIBRARY_PATH="$root/husk:$root/noble:$root/steam:$root/lib"
 for elf in steam/steam steam/steamclient.so steam/steamwebhelper worker/libpridroid_worker_egl.so; do
     test_case "list-${elf##*/}" "$NR_LD" --library-path "$NR_LIBRARY_PATH" --list "$elf"

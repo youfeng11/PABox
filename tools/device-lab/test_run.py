@@ -35,7 +35,7 @@ class LaunchScript(unittest.TestCase):
                     expected.append("profile/.steam/sdk64")
                 self.assertEqual(result.stdout.split(":"), expected)
 
-    def test_only_stock_translator_needs_the_sndio_preload(self):
+    def test_fex_preloads_for_both_launch_modes(self):
         # Execute the real launcher setup with paths containing spaces and both backends.
         shell = shutil.which("sh")
         if not shell and os.name == "nt" and shutil.which("git"):
@@ -44,54 +44,42 @@ class LaunchScript(unittest.TestCase):
         script = run.HERE.parents[1] / "app/src/main/assets/steam-desktop.sh"
         subprocess.run([shell, "-n", str(script)], check=True)
         text = script.read_text(encoding="utf-8")
-        setup = text[text.index("    game_preload="):text.index("    game_has_run=1")]
-        choice = text[text.index('    translator="$runtime/box64-linux"'):text.index("    printf 'Launching %s")]
-        program = 'session="$PWD"\ngame="$session/Prison Architect"\nnative="$session"\nruntime="$session"\n' + setup + "\n" + choice + """
-printf '%s\\n' "$BOX64_LD_PRELOAD"
-"""
+        setup = text[text.index("\n    game_preload=\n"):text.index("    game_has_run=1")]
+        self.assertNotIn("box64", text.lower())
+        worker = text[text.index('    preloads="$worker/'):text.index("    export FEX_ROOTFS")]
+        program = ('session="$PWD"\nfex="$PWD/fex"\nrootfs="$PWD"\nworker=w\nnative=n\n'
+                   + setup + "\n" + worker + '\ncat "$rootfs/etc/ld.so.preload"')
         with tempfile.TemporaryDirectory(prefix="PABox lab ") as folder:
-            for backend in ("local", "steam"):
-                for touch, specialized in ((False, False), (True, False), (True, True)):
-                    with self.subTest(backend=backend, touch=touch, specialized=specialized):
-                        translator = Path(folder) / "libpabox_box64.so"
-                        translator.unlink(missing_ok=True)
-                        if specialized:
-                            translator.write_bytes(b"#!/bin/sh\n")
-                            translator.chmod(0o700)
-                        state = Path(folder) / "game-touch-state"
-                        state.write_bytes(b"test" if touch else b"")
+            (Path(folder) / "etc").mkdir()
+            for mode in ("local", "steam"):
+                for touch in (False, True):
+                    with self.subTest(mode=mode, touch=touch):
+                        (Path(folder) / "game-touch-state").write_bytes(b"test" if touch else b"")
                         result = subprocess.run(
                             [shell, "-eu", "-c", program], cwd=folder,
-                            env=dict(os.environ, backend=backend), text=True, capture_output=True, check=True,
+                            env=dict(os.environ, backend=mode, launch_mode=mode),
+                            text=True, capture_output=True, check=True,
                         )
-                        paths = result.stdout.strip().split(":")
-                        expected = []
-                        if backend == "steam":
-                            expected.append("steam-workshop-link.so")
+                        paths = [p.split("/")[-1] for p in result.stdout.strip().split(":") if p]
+                        expected = ["pa-posix.so", "steam-workshop-link.so"] if mode == "steam" else []
                         if touch:
                             expected.append("game-touch-state.so")
-                        if not specialized:
-                            expected.append("Prison Architect/lib64/libsndio.so.6.1")
-                        self.assertEqual(len(paths), len(expected))
-                        for path, tail in zip(paths, expected):
-                            self.assertTrue(path.endswith("/" + tail), path)
-                            self.assertNotIn("/../", path)
+                        self.assertEqual(paths, expected)
 
 
 class Analysis(unittest.TestCase):
     def test_stage_is_not_root_cause(self):
-        self.assertEqual(run.classify("libuuid.so.1\nLAB_SIGNAL sig=0xb"), "INCONCLUSIVE")
-        self.assertEqual(run.classify("libuuid.so.1\nSegmentation fault"), "SIGSEGV_AFTER_UUID")
-        self.assertEqual(run.classify("libuuid.so.1\nUsing emulated libsndio.so.6.1\nworkerExit=139"), "WORKER_SEGV")
+        self.assertEqual(run.classify("PABOX_TRACE signal tid=1 sig=11"), "INCONCLUSIVE")
+        self.assertEqual(run.classify("PABOX_TRACE death pid=1 signal=11"), "WORKER_SEGV")
+        self.assertEqual(run.classify("PABOX_TRACE syscall tid=1 nr=439\nworkerExit=139"), "WORKER_SEGV")
         self.assertEqual(run.classify("containerExit=132"), "EARLY_ILL")
         self.assertEqual(run.classify("containerExit=21"), "X11_FAILED")
-        self.assertEqual(run.classify("containerExit=21\nptrace(TRACEME): Operation not permitted"), "PROOT_DENIED")
         self.assertEqual(run.classify("containerExit=21\nis for EM_AARCH64 (183) instead of EM_X86_64 (62)"), "ABI_MISMATCH")
 
-    def test_loader_success_requires_entry(self):
+    def test_loader_success_requires_dependency_check(self):
         self.assertEqual(run.classify("LAB worker exit=0", "loader"), "INCONCLUSIVE")
-        self.assertEqual(run.classify("LAB worker exit=0\nLAB_GAME_ENTRY_READY", "loader-trace"), "OK")
-        self.assertEqual(run.classify("LAB worker exit=0\nLAB_GAME_ENTRY_READY", "base"), "INCONCLUSIVE")
+        self.assertEqual(run.classify("LAB worker exit=0\nLAB_DEPENDENCIES_OK", "loader-trace"), "OK")
+        self.assertEqual(run.classify("LAB worker exit=0\nLAB_DEPENDENCIES_OK", "base"), "INCONCLUSIVE")
         self.assertEqual(run.classify("First nonblack GPU frame delivered to Android"), "FRAME")
 
     def test_only_own_crash_and_only_this_run(self):
@@ -105,7 +93,7 @@ class Analysis(unittest.TestCase):
         self.assertEqual(result, "signal 11 (SIGSEGV) code=1 fault=0x1\n#00 pc 00001230 lib103.so")
 
     def test_redact_account_and_keep_pc(self):
-        s = run.select_log("LAB_SIGNAL pc=0x0000000034d517f4\nCookie=private LAB\n"
+        s = run.select_log("PABOX_TRACE signal pc=0x0000000034d517f4\nCookie=private LAB\n"
                            "startup stage=foo person@example.com\nunrelated content\n")
         self.assertIn("0x0000000034d517f4", s)
         for item in ("person@", "private", "unrelated"):
@@ -115,12 +103,12 @@ class Analysis(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             z = Path(tmp) / "report.zip"
             with zipfile.ZipFile(z, "w") as f:
-                f.writestr("live/1/game.log", "Using native(wrapped) libuuid.so.1\n")
+                f.writestr("live/1/game.log", "PABOX_TRACE signal tid=1 sig=11\n")
                 f.writestr("live/1/launch.log", "Segmentation fault")
-                f.writestr("history/session-1/x.log", "proot error: ptrace(TRACEME): Operation not permitted")
+                f.writestr("history/session-1/x.log", "failure=x11-start")
                 f.writestr("launcher/launcher.log", "not part of the session")
                 f.writestr("../other", "ignored")
-            self.assertEqual(dict(run.zip_report(z)), {"live/1": "SIGSEGV_AFTER_UUID", "history/session-1": "PROOT_DENIED"})
+            self.assertEqual(dict(run.zip_report(z)), {"live/1": "WORKER_SEGV", "history/session-1": "X11_FAILED"})
 
     def test_alignment_error_in_steam_log_has_its_own_verdict(self):
         line = "steam: error while loading shared libraries: " + run.ELF_ALIGNMENT
@@ -180,14 +168,17 @@ class Workflow(unittest.TestCase):
             self.r.execute("loader", 1, True)
             self.assertEqual([i.args[0] for i in install.call_args_list], ["HuskStart", "Loader"])
             self.assertIn("loader-preload", [i.args[0] for i in probe.call_args_list])
-            self.assertEqual(probe.call_count, 9)
-        detail = "LAB worker exit=139\nLAB_ELF library begin libsndio.so.6.1\nLAB_IO header begin"
-        self.assertEqual(run.classify(run.select_log(detail)), "SNDIO_LOADING_SEGV")
-        self.assertEqual(run.classify(detail + "\nLAB_ELF library end libsndio.so.6.1"), "WORKER_SEGV")
+            self.assertEqual(probe.call_count, 7)
+
+    def test_worker_signal_requires_a_fatal_exit(self):
+        detail = "PABOX_TRACE syscall tid=1 nr=437\nPABOX_TRACE signal tid=1 sig=31"
+        self.assertEqual(run.classify(run.select_log(detail)), "INCONCLUSIVE")
+        self.assertEqual(run.classify(run.select_log(detail + "\nPABOX_TRACE death pid=1 signal=31")), "WORKER_SIGSYS")
+        self.assertEqual(run.classify("LAB worker exit=159"), "WORKER_SIGSYS")
 
     def test_loader_reproduction_does_not_transfer_game(self):
-        result = {"runtime": "OK", "base": "OK", "loader": "SIGSEGV_AFTER_UUID",
-                  "loader-trace": "WORKER_SEGV", "loader-interpreter": "OK"}
+        result = {"runtime": "OK", "base": "OK", "loader": "WORKER_SEGV",
+                  "loader-trace": "WORKER_SEGV"}
         with patch.object(self.r, "install") as install, patch.object(self.r, "probe", side_effect=result.get) as probe:
             self.r.execute("game", 2)
             self.assertEqual([i.args[0] for i in install.call_args_list], ["HuskStart", "Loader"])

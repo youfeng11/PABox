@@ -71,7 +71,7 @@ jobs:
           path: |
             build/husk
             ~/.rustup/toolchains/1.99.1-*
-          key: husk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/steam-graphics/husk/**', 'tools/steam-graphics/prepare-husk.py', 'tools/steam-graphics/build-husk-loader.py', 'tools/steam-graphics/pack-runtime.py', 'tools/steam-graphics/game-ipc.rs', 'tools/steam-graphics/pabox-husk.rs', 'tools/steam-graphics/desktop/husk-steam.c', 'tools/box64-aot/steam_futex.h') }}
+          key: husk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/steam-graphics/husk/**', 'tools/steam-graphics/prepare-husk.py', 'tools/steam-graphics/build-husk-loader.py', 'tools/steam-graphics/pack-runtime.py', 'tools/steam-graphics/game-ipc.rs', 'tools/steam-graphics/pabox-husk.rs', 'tools/steam-graphics/desktop/husk-steam.c', 'tools/steam-graphics/desktop/steam_futex.h') }}
           restore-keys: |
             husk-${{ runner.os }}-${{ runner.arch }}-
 
@@ -110,6 +110,9 @@ jobs:
         shell: bash
         run: |
           bash -n app/src/main/assets/steam-desktop.sh
+          work=$(mktemp -d)
+          c++ -std=c++17 -Wall -Wextra -Werror tools/fex/tests/android-compat.cpp -o "$work/check"
+          (cd "$work" && ./check)
           python tools/steam-graphics/check_husk.py app/build/outputs/apk/{debug,release}/*.apk
 
       - name: Verify embedded game archives

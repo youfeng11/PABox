@@ -38,7 +38,7 @@ python tools/steam-graphics/check_husk.py app/build/outputs/apk/release/PABox-re
 | `pack-locales.py` | 生成语言环境资源 |
 | [desktop](desktop/README.md) | Steam WebHelper 的图形集成 |
 | [glibc-worker](glibc-worker/README.md) | PABox 图形桥的构建与接口 |
-| [Box64](../box64-aot/README.md) | 游戏专用转译器 |
+| [FEX](../fex/README.md) | 游戏专用转译器 |
 | [游戏资源](../steam-game/README.md) | 游戏资源准备和 CI 打包 |
 
 更新原生组件时保留配套的加载器、GNU 库、协议版本和许可证。运行库来源见 [NOTICE](../../NOTICE)。

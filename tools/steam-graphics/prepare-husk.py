@@ -29,7 +29,7 @@ def digest(path):
 def inputs():
     paths = [CONFIG, Path(__file__), HERE / "build-husk-loader.py", HERE / "pack-runtime.py", HERE / "game-ipc.rs",
              HERE / "pabox-husk.rs", HERE / "desktop/husk-steam.c",
-             HERE.parent / "box64-aot/steam_futex.h", *sorted((HERE / "husk").glob("*.patch"))]
+             HERE / "desktop/steam_futex.h", *sorted((HERE / "husk").glob("*.patch"))]
     return {p.relative_to(ROOT).as_posix(): digest(p) for p in paths}
 
 

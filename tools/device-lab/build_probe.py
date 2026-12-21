@@ -26,7 +26,7 @@ NATIVE = "lib/arm64-v8a/"
 HUSK = ["libpabox_husk.so"]
 WORKER = ["libpridroid_worker_egl_host.so",
           "libpridroid_steam_posix_shm.so", "libmobileglues.so",
-          "libSimpleFPEWrapper.so", "libpabox_box64.so"]
+          "libSimpleFPEWrapper.so", "libpabox_fexld.so"]
 
 
 def run(*cmd):
@@ -43,12 +43,13 @@ def shell(apk):
 
     script = script.replace("# @HUSK@", section('husk_libs=', "steam_libs="))
     script = script.replace("# @X11@", section("# Xvfb allocates", '\nif [ "$backend" = steam ]; then'))
+    script = script.replace("# @FEX@", section("stop_fex_server() {", "# Steam itself"))
     if "Xvfb" not in script or "husk_env()" not in script or "stage=x11-ready" not in script:
         raise ValueError("Review launcher changes")
     return script.encode()
 
 
-def synthetic(*, futex=False):
+def synthetic():
     # No game libraries. The linker-only import stubs never enter the APK.
     clang = LLVM / "clang.exe"
     linker = LLVM / "ld.lld.exe"
@@ -57,7 +58,7 @@ def synthetic(*, futex=False):
     base = [linker, "-m", "elf_x86_64", "--no-as-needed", "--build-id=none"]
     stubs = {
         "libz.so.1": [], "libresolv.so.2": [], "libuuid.so.1": ["uuid_unparse_lower"],
-        "libc.so.6": ["_exit", "write"] + (["syscall"] if futex else []), "ld-linux-x86-64.so.2": ["__tls_get_addr"],
+        "libc.so.6": ["_exit", "write"], "ld-linux-x86-64.so.2": ["__tls_get_addr"],
         "libasound.so.2": ["snd_asoundlib_version"], "libm.so.6": [], "libGL.so.1": [],
     }
     for name, functions in stubs.items():
@@ -98,7 +99,7 @@ def runtime(apk):
             name = entry.name
             if entry.issym():
                 links[name] = entry.linkname
-            elif entry.isfile() and (name.startswith(("x11-test/", "shell-tools/usr/bin/bash", ".pabox-library-data/"))
+            elif entry.isfile() and (name.startswith(("guest-libs/lib/", "x11-test/", "shell-tools/usr/bin/bash", ".pabox-library-data/"))
                     or str(PurePosixPath(name).parent) in {d[:-1] or "." for d in dirs}):
                 if entry.size < 40 * 1024 * 1024:
                     data[name] = archive.extractfile(entry).read()
@@ -149,7 +150,43 @@ def runtime(apk):
             raise FileNotFoundError("Missing ARM dependency " + name)
         output[key] = body
         queue.extend(dependencies(body))
+    with tarfile.open(fileobj=BytesIO(apk.read("assets/fex-runtime-v1.tar.zst")), mode="r|zst") as bundle:
+        for entry in bundle:
+            if entry.isfile():
+                output["fex/" + entry.name] = bundle.extractfile(entry).read()
+    # Resolve the x86 dependencies separately from the ARM64 host libraries.
+    for name in data.keys() | links.keys():
+        if name.startswith("guest-libs/lib/") and ".so" in name:
+            blob = get(name)
+            if blob:
+                output["guest/" + PurePosixPath(name).name] = blob
     return output
+
+
+def guest_closure(files):
+    selected = {k: v for k, v in files.items() if not k.startswith("guest/") or
+                k in ("guest/liblab-tls.so", "guest/liblab-audio.so", "guest/diagnosis.x86_64",
+                      "guest/ld-linux-x86-64.so.2")}
+    todo = deque(k for k in selected if k.startswith(("game/", "guest/", "fex/x64/")))
+    seen = set()
+    while todo:
+        key = todo.popleft()
+        if key in seen:
+            continue
+        seen.add(key)
+        elf = ELFFile(BytesIO(selected[key]))
+        if elf["e_machine"] != "EM_X86_64":
+            raise ValueError("Unexpected guest ABI: " + key)
+        for tag in elf.get_section_by_name(".dynamic").iter_tags("DT_NEEDED"):
+            # FexRuntime and probe.sh symlink both GL names to the same thunk.
+            name = "libGL.so.1" if tag.needed == "libOpenGL.so.0" else tag.needed
+            dep = next((d + name for d in ("fex/x64/", "game/lib64/", "guest/", "compat/")
+                        if d + name in files), None)
+            if not dep:
+                raise ValueError("Missing x86 dependency " + name)
+            selected[dep] = files[dep]
+            todo.append(dep)
+    return selected
 
 
 def package(apk, tag, payload, libraries, *, extra_native=None):
@@ -173,9 +210,6 @@ def package(apk, tag, payload, libraries, *, extra_native=None):
             if not re.fullmatch(r"lib[\w-]+\.so", name):
                 raise ValueError("Invalid test library name")
             z.writestr(NATIVE + name, data, ZIP_DEFLATED)
-        if tag == "Loader":
-            diag = OUT / "work/trace/arm64-v8a/libpabox_box64_loader.so"
-            z.write(diag, NATIVE + diag.name, ZIP_DEFLATED)
         for entry in apk.namelist():
             if not entry.startswith("assets/licenses/") or entry.endswith("/"):
                 continue
@@ -229,10 +263,10 @@ def main():
         package(apk, "HuskStart", files, HUSK)
         files.update(synthetic())
         files.update(bundle)
-        package(apk, "Probe", files, HUSK + WORKER)
+        package(apk, "Probe", guest_closure(files), HUSK + WORKER)
         if args.private_loader:
             files.update(private_files(apk))
-            package(apk, "Loader", files, HUSK + WORKER)
+            package(apk, "Loader", guest_closure(files), HUSK + WORKER)
 
 
 if __name__ == "__main__":

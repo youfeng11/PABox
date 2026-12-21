@@ -28,7 +28,7 @@ internal object SessionLogs {
     private val header = Regex("""^(device|soc|gpu|vulkan|android|ram|pabox|started|free space)\s*:""")
     private val tag = Regex("""\s(?:PABox[\w./-]*|SteamDesktop|SteamPrelaunch|SteamRuntime|SteamPCM|DatRepacker|WorkshopProxy|AndroidRuntime|libc|MobileGL|DEBUG)\s*:|\[launcher]""")
     private val fault = Regex("""(?i)^PABOX_TRACE |uncaught|error|fatal|failed|failure|abort|exception|crash|sig(?:segv|bus|abrt|ill)|terminated with signal|backtrace|stack trace|^\s*(?:at |#\d+|caused by:)|out of memory|timed? ?out|denied|missing|unavailable|unresolved|cannot |could not |warning|exit.code|signal \d+""")
-    private val activity = Regex("""(?i)^\[box64]|^OpenGL |^Launching |^\[SteamWrapper]|MobileGL|GPU frame|AHardwareBuffer|AImageReader|EGL_|GL_VERSION|GL_VENDOR|VK_ERROR|libGL|libEGL|libGLES|dlopen|undefined symbol|not found|permission denied|cannot link|segmentation fault|killed|game.touch|patch|GL_RENDERER|gpu_compositing|rasterization|swiftshader|ANGLE|Vulkan|download|connect|install|sync|update|workshop|retry|resolution|frame time| fps\b""")
+    private val activity = Regex("""(?i)^E FEX |^D LoadLib: |FEXServer|^OpenGL |^Launching |^\[SteamWrapper]|MobileGL|GPU frame|AHardwareBuffer|AImageReader|EGL_|GL_VERSION|GL_VENDOR|VK_ERROR|libGL|libEGL|libGLES|dlopen|undefined symbol|not found|permission denied|cannot link|segmentation fault|killed|game.touch|patch|GL_RENDERER|gpu_compositing|rasterization|swiftshader|ANGLE|Vulkan|download|connect|install|sync|update|workshop|retry|resolution|frame time| fps\b""")
     val sensitive = Regex(
         """(?i)password|passwd|secret|cookie|authorization|bearer|token|credential|session.?id|account|login|api.?key|authkey|command.line|argv|userdata|\.prison\b|savegames|chat|friends|persona|ticket|steamguard|steamid|access.key|private.key|set-cookie|[?&]\w+=|CONSOLE\("""
     )
@@ -123,14 +123,13 @@ internal object SessionLogs {
         }
     }
 
-    fun liveSessions(cache: File, files: File? = null) = (cache.listFiles().orEmpty().asList() +
-        files?.resolve("steam-runtime")?.listFiles().orEmpty()).filter {
+    fun liveSessions(files: File) = files.resolve("steam-runtime").listFiles().orEmpty().filter {
         it.name.matches(Regex("pa[0-9]+")) && Files.isDirectory(it.toPath(), NOFOLLOW_LINKS) &&
             Files.isRegularFile(it.resolve(".pabox-session").toPath(), NOFOLLOW_LINKS)
     }.sortedByDescending { it.lastModified() }
 
-    fun snapshot(files: File, cache: File, folder: File): String = buildString {
-        val live = liveSessions(cache, files).firstOrNull()
+    fun snapshot(files: File, folder: File): String = buildString {
+        val live = liveSessions(files).firstOrNull()
         append(extract(File(files, "crash_uncaught.log"), 64))
         if (live != null) append(session(live))
         append(extract(File(files, LauncherLog.FILE), 384, launcher = true))

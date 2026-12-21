@@ -197,7 +197,7 @@ class ComposeScreensTest {
         compose.onNodeWithText(label(R.string.steam_play)).performClick()
         compose.runOnIdle {
             assertEquals(LauncherAction.Primary, action)
-            ui = ui.copy(files = GameAvailability.IMPORTED, account = SteamAccountState.READY)
+            ui = ui.copy(files = GameAvailability.LOCAL, account = SteamAccountState.READY)
         }
         compose.onNodeWithText(label(R.string.game_sync_play)).assertIsDisplayed()
         compose.onNodeWithText(label(R.string.steam_play)).assertDoesNotExist()

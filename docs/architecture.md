@@ -24,7 +24,7 @@
 ## 状态流向
 
 - 首页由 `LauncherViewModel` 结合账号状态和本地资源决定启动入口。检查客户端文件时切换到 IO 调度器。返回或取消时放弃未完成的检查，防止迟到的结果打开新页面。
-- `GameSettingsRepository` 统一持有分辨率百分比、全屏、帧率、缩放和渲染器设置。Steam 预启动和正式启动都从当前设置快照计算窗口尺寸。已有的设置存储格式保持兼容。
+- `GameSettingsRepository` 统一持有分辨率百分比、全屏、帧率、缩放和渲染器设置。Steam 预启动和正式启动都从当前设置快照计算窗口尺寸。设置只读写当前 DataStore 文件，经典、触控和逃脱布局分别保存。
 - `SteamDesktopViewModel` 持有桌面 UI 状态与请求队列。`DesktopInstallation` 决定何时检查安装进度以及何时等待云同步。`DesktopWindows` 根据账号、前后台状态、窗口和 GPU 首帧决定显示内容。
 - `ReportViewModel` 消费应用级诊断提示，管理准备、预览、上传、失败和成功状态。只有确认后才会上传，重试使用同一份预览。预览正文不写入 SavedStateHandle。本地分享时，`LocalLogArchive` 将允许收集的完整日志逐行脱敏并写入 ZIP，保留各文件的行序。最近三个会话的脱敏 ZIP 保存在 `noBackupFilesDir/reports`，云端只读取摘要。`LogShare` 通过 `FileProvider` 临时授权读取分享副本。启动和分享时清理超过 24 小时的副本。
 
@@ -46,8 +46,7 @@ FIFO 申请 4 KiB 容量，内核可按页大小向上取整。线程使用音�
 
 - `workerExit` 是等待到的启动进程状态，`none` 表示没有拿到退出状态。`signalHint` 是按常见 Shell 约定推测的信号，需结合原生日志核实。`containerExit` 则属于整个容器。
 - `frameMarker` 来自游戏日志，`first-frame-submitted` 表示 Android 已提交首帧。两者不一致时需检查 GPU 通道和窗口状态。缺少标记本身不能证明显卡不兼容。
-- `game.log` 出现 Box64 信号时，`pc` 是原生指令地址，`x64pc` 是游戏指令地址，`fault` 是被访问的地址。`NativeBT` 和 `EmulatedBT` 分别是宿主栈和客体栈。脱敏时保留模块名、函数和偏移，丢弃路径与寄存器转储。
-- 对 `libpabox_box64.so` 的固定地址帧，可用 `llvm-addr2line -C -f -e <同版未剥离的Box64> <pc>` 解析。不要用它解析其他模块或 JIT 地址。栈顶的 `ShowNativeBT` 和 `my_box64signalhandler` 是采集函数，排查时优先核对故障指令和后续帧。
+- 游戏使用 FEX 转译 x86-64 指令，游戏日志记录 GL 转发库加载情况。原生崩溃由调试模式下的 PABOX_TRACE 记录。
 - Android 12 及以上若提供原生退出记录，报告还会提取崩溃线程的 `pc`、模块相对地址 `relPc` 和符号。进程被强制终止或系统未保存现场时可能只有退出码。
 - 云端摘要包含最近的启动事件。本地 ZIP 的 `live/` 和 `history/` 保留当前及历史会话各自的脱敏日志。
 
@@ -55,17 +54,17 @@ FIFO 申请 4 KiB 容量，内核可按页大小向上取整。线程使用音�
 
 - 桌面使用 [Husk 0.0.41](https://github.com/xishanp/Husk/releases/tag/v0.0.41)。Xvfb、Steam、授权探针、工坊证书工具和 WebHelper 浏览器进程以 `files/steam-runtime` 为根目录，优先加载配套 glibc 2.39。第一次运行关闭路径缓存，成功提交游戏画面后为后续会话启用。
 - Husk 处理临时路径、Unix 套接字、子进程、桌面 POSIX 共享内存和进程路径。各发行版常用的三个 CA 文件路径通过相对链接指向同一个证书包。桌面仅预加载 PABox 的 Steam 适配库和同 UID 连接查询库。
-- 游戏和 WebHelper GPU 子进程在 Husk 之外使用独立加载器，仍需 POSIX 共享内存适配。WebHelper GPU 保留 `native-compat` 的加载器和配套 GNU 库。升级时只清理旧版内置的七个兼容库，保留用户目录和其他库。
+- 游戏和 WebHelper GPU 子进程在 Husk 之外使用独立加载器，仍需 POSIX 共享内存适配。WebHelper GPU 保留 `native-compat` 的加载器和配套 GNU 库。
 - `profile` 保留在原位。容器锁保护会话创建、相对链接切换和清理。临时目录和共享内存指向同一会话，清理时只移除本次会话的链接，不跟随链接进入游戏目录。
-- Steam 使用命名事件通知客户端读取管道命令。PABox 的 Husk 加载器按信号量成员记录最近一次成功操作的进程号，让 Steam 能区分活跃事件和已失效的事件。通过 Steam 启动游戏时，Box64 还会预加载 `libpabox_game_ipc.so`，与桌面加载器共同编译 Husk 的 `ipc_sem.rs`，以同一套文件格式处理 x86-64 Steam SDK 的 System V 信号量。离线本地启动不加载这个库。
+- Steam 使用命名事件通知客户端读取管道命令。PABox 的 Husk 加载器按信号量成员记录最近一次成功操作的进程号，让 Steam 能区分活跃事件和已失效的事件。通过 Steam 启动游戏时，FEX 还会预加载 `libpabox_game_ipc.so`，与桌面加载器共同编译 Husk 的 `ipc_sem.rs`，以同一套文件格式处理 x86-64 Steam SDK 的 System V 信号量。离线本地启动不加载这个库。
 - WebHelper 按原始依赖顺序加载 CEF。PABox 的启动适配将本机连接检查和 GPU 子进程交给两个 Android 可执行文件。GPU 子进程保留独立的加载器、原生 GLES 桥和 AHardwareBuffer。
-- 游戏进程在本地和 Steam 模式下都从会话视图直接启动。Box64 和图形桥保留配套的 glibc-worker，Steam 模式额外使用当前账号的游戏 SDK。两种架构的 Steam 线程锁兼容实现共用同一份链表代码。
+- 游戏进程在本地和 Steam 模式下都从会话视图直接启动。FEX 和图形桥保留配套的 glibc-worker，Steam 模式额外使用当前账号的游戏 SDK。两种架构的 Steam 线程锁兼容实现共用同一份链表代码。
 - 运行库来源、构建方法与探针见 [Husk 验证说明](../tools/device-lab/HUSK.md)。
 
 ## 构建与验证
 
 - Husk 的构建、缓存和源码校验见 [Linux 运行库工具说明](../tools/steam-graphics/README.md)。Gradle 的 `verifyHuskRuntime` 在打包前验证源码与二进制记录，Actions 自动重建和缓存产物。
-- `gamepatch` 的触控 JNI 支持 `arm64-v8a` 和 `x86_64`。主应用依赖 ARM64 的 Box64、Husk 和图形库，因此 APK 只发布 `arm64-v8a`。随包提供的 x86-64 游戏组件在 Linux 环境中加载。
+- `gamepatch` 的触控 JNI 支持 `arm64-v8a` 和 `x86_64`。主应用依赖 ARM64 的 FEX、Husk 和图形库，因此 APK 只发布 `arm64-v8a`。随包提供的 x86-64 游戏组件在 Linux 环境中加载。
 - `LauncherActivity` 为 Android 13–15 显式启用预测返回，低版本通过 AndroidX 处理返回键。验证时要区分设置页返回、游戏内 Esc 和首页退出。
 - `./gradlew :app:lintDebug :app:lintRelease :gamepatch:lintDebug :gamepatch:lintRelease --warning-mode=all` 检查两个模块的资源、API 兼容性和构建脚本。
 - `./gradlew :app:testDebugUnitTest :gamepatch:testDebugUnitTest` 覆盖启动决策、设置、报告、账号、安装和窗口切换。

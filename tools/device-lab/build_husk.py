@@ -62,7 +62,6 @@ def libraries(apk):
             files["worker/" + posixpath.basename(name)] = apk.read(name)
     for name in ("libpridroid_steam_peer_lsof_direct.so", "libpabox_husk_steam.so"):
         files["compat/" + name] = apk.read(lab.NATIVE + name)
-    files["bin/box64"] = apk.read(lab.NATIVE + "libpabox_box64.so")
     return files
 
 
@@ -87,7 +86,7 @@ def select(files, out):
 
     used = {p for p in files if not p.startswith("lib/")}
     report = {}
-    roots = ["bin/sh", "bin/Xvfb", "bin/xkbcomp", "bin/box64", "steam/steam", "steam/steamclient.so",
+    roots = ["bin/sh", "bin/Xvfb", "bin/xkbcomp", "steam/steam", "steam/steamclient.so",
              "steam/steamwebhelper", "steam/libMobileGL.so", "worker/libpridroid_worker_egl.so"]
     for entry in roots:
         search = ["husk", "noble"] + (["steam"] if entry.startswith("steam/") else []) + ["lib"]
@@ -177,11 +176,6 @@ def main():
         files["bin/web-test"] = (lab.WORK / "web-test").read_bytes()
         if lab.dependencies(files["bin/web-test"]) != [n for n in needed if n != "ld-linux-aarch64.so.1"]:
             raise RuntimeError("Unexpected WebHelper probe dependency order")
-        files.update(lab.synthetic(futex=True))
-        lab.run(lab.LLVM / "clang.exe", "--target=x86_64-linux-gnu", "-fuse-ld=lld", "-nostdlib",
-                "-fno-stack-protector", "-ffreestanding", "-fPIE", "-pie", lab.SRC / "husk-futex.c",
-                "-Wl,--no-as-needed", "libc.so.6", "-o", "futex.x86_64")
-        files["guest/futex.x86_64"] = (lab.WORK / "futex.x86_64").read_bytes()
         files["bin/husk-test"] = (lab.WORK / "husk-test").read_bytes()
         files["etc/lab-marker"] = b"PABox"
         files["probe.sh"] = (lab.SRC / "husk.sh").read_text(encoding="utf-8").encode()

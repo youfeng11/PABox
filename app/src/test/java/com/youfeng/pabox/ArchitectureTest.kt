@@ -94,7 +94,7 @@ class ArchitectureTest {
 
     @Test fun onlyExplicitSteamActionsAskForTheClientDownload() {
         clientInstalled = false
-        files = GameAvailability.IMPORTED
+        files = GameAvailability.LOCAL
         val model = LauncherViewModel(repository, SavedStateHandle())
         model.resume()
         assertNull(model.state.value.pendingDownload)
@@ -167,7 +167,7 @@ class ArchitectureTest {
         assertEquals(LaunchPlan.Online, LaunchPlan.resolve(GameAvailability.REGISTERED, SteamAccountState.READY))
         assertEquals(LaunchPlan.Resume, LaunchPlan.resolve(GameAvailability.INCOMPLETE, SteamAccountState.READY))
         assertEquals(LaunchPlan.Reconnect, LaunchPlan.resolve(GameAvailability.INCOMPLETE, SteamAccountState.OFFLINE))
-        assertEquals(LaunchPlan.Offline, LaunchPlan.resolve(GameAvailability.IMPORTED, SteamAccountState.OFFLINE))
+        assertEquals(LaunchPlan.Offline, LaunchPlan.resolve(GameAvailability.LOCAL, SteamAccountState.OFFLINE))
         assertEquals(LaunchPlan.Connecting, LaunchPlan.resolve(GameAvailability.REGISTERED, SteamAccountState.VERIFYING))
     }
 
@@ -344,8 +344,8 @@ class ArchitectureTest {
         assertNull(queue.observe("idle", SteamAccountState.OFFLINE))
     }
 
-    @Test fun importedFilesRequireRegistrationOnlyWhenOnline() {
-        files = GameAvailability.IMPORTED
+    @Test fun localFilesRequireRegistrationOnlyWhenOnline() {
+        files = GameAvailability.LOCAL
         val model = LauncherViewModel(repository, SavedStateHandle())
         model.resume()
         assertEquals(LaunchPlan.Local, model.state.value.plan)

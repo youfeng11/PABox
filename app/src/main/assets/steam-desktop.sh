@@ -20,8 +20,6 @@ compat=$runtime/native-compat
 x11=$runtime/x11-test
 ldr=$native/libpabox_husk.so
 pipe="$home/.steam/steam.pipe"
-helper=$client/steamwebhelper.sh
-original=$client/steamwebhelper.sh.pridroid-original
 
 mkdir -p "$session/.X11-unix" "$session/shm" "$session/framebuffer" "$home/run" "$home/fc-cache"
 chmod 700 "$session" "$session/shm" "$home/run"
@@ -31,16 +29,13 @@ printf 'hosts: files dns\n' > "$runtime/etc/nsswitch.conf"
 printf 'pabox:x:%s:%s:PABox:/profile:/bin/sh\n' "$(id -u)" "$(id -g)" > "$runtime/etc/passwd"
 printf 'pabox:x:%s:\n' "$(id -g)" > "$runtime/etc/group"
 
-# Recover an interrupted session from older builds. New sessions leave the client intact.
-if [ -f "$original" ]; then
-    mv -f "$original" "$helper"
-fi
-
 x_pid=
 steam_pid=
 steam_main=
 client_gpu_pid=
 game_pid=
+fex_pid=
+fex_launch=0
 game_has_run=0
 send_steam_command() {
     timeout -s KILL 2 /system/bin/sh -c 'printf "steam %s\n" "$2" > "$1"' sh "$pipe" "$1"
@@ -109,6 +104,7 @@ cleanup() {
         kill -KILL "$game_pid" 2>/dev/null || true
         wait "$game_pid" 2>/dev/null || true
     fi
+    stop_fex_server
     stop_steam
     if [ "$backend" = steam ]; then stop_steam_webhelpers; fi
     if [ -f "$session/workshop-trusted" ]; then
@@ -490,29 +486,69 @@ launch_stage() {
     trace_launch "stage=$game_stage"
 }
 
-# Both modes use the same direct glibc-worker path. Only Steam uses the client SDK.
+# FEXServer and the translator share a private socket. A new launch must not
+# attach to a previous server while Steam keeps its desktop session open.
+stop_fex_server() {
+    [ -n "$fex_pid" ] || return 0
+    kill "$fex_pid" 2>/dev/null || true
+    wait "$fex_pid" 2>/dev/null || true
+    fex_pid=
+}
+
+start_fex_server() {
+    fex_launch=$((fex_launch + 1))
+    export FEX_SERVERSOCKETPATH="pafx-${session##*/}-$fex_launch"
+    "$native/libpabox_fexld.so" --library-path "$fex/gnu:$fex/host" \
+        "$fex/FEXServer" --foreground --persistent=360 > "$session/fex-server.log" 2>&1 &
+    fex_pid=$!
+    attempts=0
+    while [ ! -S "$XDG_RUNTIME_DIR/$FEX_SERVERSOCKETPATH" ]; do
+        if ! kill -0 "$fex_pid" 2>/dev/null || [ "$attempts" -ge 100 ]; then
+            trace_launch "failure=fex-server-unavailable"
+            stop_fex_server
+            return 1
+        fi
+        sleep .05
+        attempts=$((attempts + 1))
+    done
+}
+
+# Steam itself stays on ARM64. Only the game enters the FEX worker.
 run_worker() {
     game_dir=$(cat "$session/local-game-path") || return 1
+    fex="$runtime/fex-runtime-v1"
+    rootfs="$session/fex-root"
+    mkdir -p "$rootfs/lib64" "$rootfs/etc" "$session/fex-gl" "$session/fex-config" \
+        "$session/fex-data" "$session/fex-cache" || return 1
+    cp "$guest/lib/ld-linux-x86-64.so.2" "$rootfs/lib64/ld-linux-x86-64.so.2" || return 1
+    chmod 700 "$rootfs/lib64/ld-linux-x86-64.so.2" || return 1
+    for name in libGL.so.1 libGLX.so.0 libOpenGL.so.0; do
+        ln -sf "$worker/libpridroid_worker_egl.so" "$session/fex-gl/$name" || return 1
+    done
     preloads="$worker/libpridroid_worker_egl.so:$native/libpridroid_steam_posix_shm.so"
     if [ "$launch_mode" = steam ]; then
-        # The x86-64 Steam SDK uses the same named events as the ARM64 client.
         preloads="$preloads:$native/libpabox_game_ipc.so"
+        game_preload="$fex/x64/pa-posix.so${game_preload:+:}$game_preload"
     fi
+    printf '%s\n' "$game_preload" > "$rootfs/etc/ld.so.preload" || return 1
+    export FEX_ROOTFS="$rootfs" FEX_OUTPUTLOG=stderr FEX_SILENTLOG=0
+    export FEX_APP_CONFIG_LOCATION="$session/fex-config/" FEX_APP_DATA_LOCATION="$session/fex-data/"
+    export FEX_APP_CACHE_LOCATION="$session/fex-cache/"
+    export FEX_THUNKHOSTLIBS="$fex/thunks" FEX_ENV="LD_LIBRARY_PATH=$fex/x64:$steam_game_libs"
     printf 'direct\n' > "$session/game-backend"
     launch_stage worker
-    trace_launch "path=direct translator=${translator##*/} renderer=$renderer backend=$mgl_backend audio=$audio_driver"
-    # Only the game translator should emit native and guest signal backtraces.
-    set -- /system/bin/env $cache_policy BOX64_SHOWSEGV=1 BOX64_SHOWBT=1 PABOX_STEAM_FUTEX="$launch_mode" \
+    trace_launch "path=direct translator=FEX renderer=$renderer backend=$mgl_backend audio=$audio_driver"
+    start_fex_server || return 1
+    set -- /system/bin/env PABOX_GAME=1 PABOX_STEAM_FUTEX="$launch_mode" \
         MG_DIR_PATH="$renderer_config" MG_ANGLE_DIR= \
         PABOX_RENDERER="${renderer%-vulkan}" MOBILEGL_BACKEND_TYPE="$mgl_backend" \
         SFPEW_EGL="$renderer_library" PABOX_SFPEW="$native/libSimpleFPEWrapper.so" \
-        SDL_VIDEODRIVER=x11 \
-        BOX64_LIBGL="$worker/libpridroid_worker_egl.so" \
-        SDL_VIDEO_GL_DRIVER=libGL.so.1 BOX64_EMULATED_LIBS=libSDL2-2.0.so.0 \
+        SDL_VIDEODRIVER=x11 SDL_VIDEO_GL_DRIVER=libGL.so.1 \
         /system/bin/sh -c 'exec "$@"' sh "$worker_host" \
-        --game "$worker/ld-linux-aarch64.so.1" "$worker:$linux_libs" \
-        "$preloads" "$translator" \
+        --game "$worker/ld-linux-aarch64.so.1" "$session/fex-gl:$fex/host:$worker:$linux_libs" \
+        "$preloads" "$fex/FEX" \
         "$game_dir/PrisonArchitect.x86_64" "$session/gpu.sock"
+
     (
         if [ -f "$session/debug-mode" ]; then
             if [ -x "$native/libpabox_game_trace.so" ]; then
@@ -528,7 +564,10 @@ run_worker() {
         exec "$@"
     ) > "$session/game.log" 2>&1 &
     game_pid=$!
-    wait_for_game
+    result=0
+    wait_for_game || result=$?
+    stop_fex_server
+    return "$result"
 }
 
 wait_for_game() {
@@ -622,34 +661,22 @@ launch_game() {
     audio_driver=dummy
     if [ -s "$session/alsa.conf" ]; then audio_driver=alsa; fi
 
-    # Match the game to the private X11 screen and undo the old intro override once.
+    # Match the game to the private X11 screen.
     launch_stage preferences
     preferences_dir="$home/.Prison Architect"
     preferences="$preferences_dir/preferences.txt"
-    intro_restored="$preferences_dir/.pabox-intro-restored"
     mkdir -p "$preferences_dir" || return 1
-    preferences_tmp=$(mktemp "$preferences_dir/.pridroid-preferences.XXXXXX") || return 1
-    intro_edit=
-    if [ ! -f "$intro_restored" ]; then
-        intro_edit='/^[[:space:]]*ShowAttractScreen[[:space:]]/d'
-    fi
+    preferences_tmp=$(mktemp "$preferences_dir/.pabox-preferences.XXXXXX") || return 1
     {
         if [ -f "$preferences" ]; then
             sed -e '/^[[:space:]]*ScreenW[[:space:]]/d' \
                 -e '/^[[:space:]]*ScreenH[[:space:]]/d' \
                 -e '/^[[:space:]]*ScreenWindowed[[:space:]]/d' \
-                -e "$intro_edit" \
                 -e '/^[[:space:]]*UiScale[[:space:]]/d' "$preferences"
         fi
         printf '\nScreenW %s\nScreenH %s\nScreenWindowed true\nUiScale %s\n' "$screen_width" "$screen_height" "$ui_scale"
-        if [ -n "$intro_edit" ]; then
-            printf 'ShowAttractScreen true\n'
-        fi
     } > "$preferences_tmp" || return 1
     mv -f "$preferences_tmp" "$preferences" || return 1
-    if [ -n "$intro_edit" ]; then
-        touch "$intro_restored" || true
-    fi
 
     # The game uses UTF-32LE for save labels and SDL text. Our glibc has an
     # equivalent little-endian conversion built in under the name UCS-4LE.
@@ -674,7 +701,6 @@ launch_game() {
     launch_stage game-directory
     cd "$game" || return 1
 
-    export BOX64_DYNAREC=1 BOX64_DYNAREC_CALLRET=0 BOX64_LOG=1 BOX64_LD_LIBRARY_PATH="$steam_game_libs"
     export SteamAppId=233450 SteamGameId=233450
     export SDL_AUDIODRIVER="$audio_driver" ALSA_CONFIG_PATH="$session/alsa.conf"
     worker_host="$native/libpridroid_worker_egl_host.so"
@@ -711,18 +737,8 @@ launch_game() {
     if [ "$renderer" = mobileglues ]; then
         printf '{"enableANGLE":2}\n' > "$renderer_config/config.json" || return 9
     fi
-    translator="$runtime/box64-linux"
-    cache_policy=
-    if [ -s "$session/game-touch-state" ] && [ -x "$native/libpabox_box64.so" ]; then
-        translator="$native/libpabox_box64.so"
-        cache_policy=BOX64_DYNACACHE=0
-    else
-        # The stock translator lacks the directory-path fix in PABox's Box64.
-        game_preload="${game_preload:+$game_preload:}$game/lib64/libsndio.so.6.1"
-    fi
-    export BOX64_LD_PRELOAD="$game_preload"
     printf 'Launching %s + SimpleFPEWrapper\n' "$renderer" >&2
-    [ -x "$translator" ] || trace_launch "warning=translator-not-executable"
+    [ -x "$runtime/fex-runtime-v1/FEX" ] || { trace_launch "failure=fex-missing"; return 1; }
     [ -r "$worker/libpridroid_worker_egl.so" ] || trace_launch "warning=worker-egl-unreadable"
     [ -r "$native/libSimpleFPEWrapper.so" ] || trace_launch "warning=fpe-library-unreadable"
     [ -r "$game/PrisonArchitect.x86_64" ] || trace_launch "warning=game-binary-unreadable"

@@ -61,19 +61,6 @@ internal object HuskRuntime {
         Files.createFile(marker)
     }
 
-    // Only called on package-manifest changes. Never traverse a redirected directory.
-    fun removeLegacyShims(root: Path) {
-        val compat = root.resolve("native-compat")
-        if (!Files.isDirectory(compat, NOFOLLOW_LINKS)) return
-        for (name in listOf(
-            "libtgcompat-exec.so", "libtgcompat-robust.so", "steam-legacy-tmp-shim.so",
-            "steam-open-shim.so", "steam-cert-shim.so", "steam-unix-socket-shim.so", "steam-proc-self-shim.so",
-        )) {
-            val path = compat.resolve(name)
-            if (Files.isRegularFile(path, NOFOLLOW_LINKS)) Files.deleteIfExists(path)
-        }
-    }
-
     // A session ending after a hand-off must not remove the new session's links.
     fun unbindSession(session: Path) {
         val root = session.parent

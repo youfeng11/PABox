@@ -71,7 +71,7 @@ abstract class BuildSteamHelpers : DefaultTask() {
             args("-Wl,-e,_start", "-Wl,--no-as-needed", "-o",
                 output.resolve("steam-license-probe-arm64.so"), sources.resolve("license_probe.c"), stub)
         }
-        // This is a guest ELF loaded by Box64. Android must not select an x86-64 app ABI for it.
+        // This is a guest ELF loaded by FEX. Android must not select an x86-64 app ABI for it.
         execOperations.exec {
             executable(clang)
             args(flags)
@@ -226,7 +226,7 @@ android {
             }
         }
         ndk {
-            // Only ARM64 has a complete Linux runtime, Box64 and graphics stack.
+            // Only ARM64 has a complete Linux runtime, FEX and graphics stack.
             abiFilters += "arm64-v8a"
         }
     }

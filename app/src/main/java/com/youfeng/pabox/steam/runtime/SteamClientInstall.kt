@@ -14,8 +14,6 @@ import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 internal object SteamClientInstall {
     private const val CLIENT = "profile/Steam/steamrtarm64/"
     private const val PENDING = "profile/Steam/.pabox-installing-client"
-    private val flag = Regex("""\s*"(MostRecent|AllowAutoLogin)"\s+"([01])"\s*""", RegexOption.IGNORE_CASE)
-
     fun isComplete(root: Path): Boolean =
         Files.isRegularFile(root.resolve(CLIENT + "steam")) &&
             Files.isRegularFile(root.resolve(CLIENT + "steamwebhelper.sh")) &&
@@ -32,6 +30,7 @@ internal object SteamClientInstall {
             (Files.exists(link, NOFOLLOW_LINKS) && !Files.isSymbolicLink(link))
         ) return "unmanaged"
 
+        // Steam controls both paths and can change the active SDK during a self-update.
         val sdk = listOf("linux64", "steamrt64").firstOrNull { name ->
             isGameClient(profile.resolve("Steam/$name/steamclient.so"))
         } ?: return "missing"
@@ -84,48 +83,8 @@ internal object SteamClientInstall {
     }
 
     fun autoLoginEnabled(root: Path): Boolean = try {
-        val file = root.resolve(PREFERENCE)
-        if (Files.exists(file)) Files.newInputStream(file).use { it.read() == 1 }
-        else legacyLogin(root)
+        Files.newInputStream(root.resolve(PREFERENCE)).use { it.read() == 1 }
     } catch (_: IOException) {
         false
-    }
-
-    // Upgrade only. A single recent profile may omit AllowAutoLogin.
-    private fun legacyLogin(root: Path): Boolean = try {
-        Files.newBufferedReader(root.resolve("profile/Steam/config/loginusers.vdf")).useLines { lines ->
-            hasAutoLoginUser(lines)
-        }
-    } catch (_: IOException) {
-        false
-    }
-
-    // Only consider the flags within a single user block. Empty or signed-out profiles stay local.
-    internal fun hasAutoLoginUser(lines: Sequence<String>): Boolean {
-        var recent = false
-        var allowed: Boolean? = null
-        var records = 0
-        var candidate = false
-        for (line in lines) {
-            when (line.trim()) {
-                "{" -> {
-                    recent = false
-                    allowed = null
-                }
-                "}" -> {
-                    if (recent && allowed == true) return true
-                    if (recent || allowed != null) records++
-                    if (recent && allowed == null) candidate = true
-                    recent = false
-                    allowed = null
-                }
-                else -> {
-                    val (name, value) = flag.matchEntire(line)?.destructured ?: continue
-                    if (name.equals("MostRecent", ignoreCase = true)) recent = value == "1"
-                    else allowed = value == "1"
-                }
-            }
-        }
-        return records == 1 && candidate
     }
 }

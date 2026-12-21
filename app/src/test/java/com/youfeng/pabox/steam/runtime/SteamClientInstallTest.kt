@@ -23,7 +23,7 @@ class SteamClientInstallTest {
         return Files.write(dir.resolve("steamclient.so"), header)
     }
 
-    @Test fun migratesOldSdkLinkAndTracksUpdatesInBothDirections() {
+    @Test fun tracksSteamSdkLocationAfterClientUpdates() {
         val old = installLibrary("steamrt64")
         assertEquals("steamrt64", SteamClientInstall.prepareGameSdk(runtime))
         assertTrue(Files.isSameFile(old, sdk.resolve("steamclient.so")))
@@ -65,13 +65,13 @@ class SteamClientInstallTest {
         installLibrary("linux64", 183)
         assertEquals("missing", SteamClientInstall.prepareGameSdk(runtime))
         assertFalse(Files.isSymbolicLink(sdk))
-        val legacy = installLibrary("steamrt64")
+        val alternate = installLibrary("steamrt64")
         val current = installLibrary("linux64")
         Files.write(current, byteArrayOf(0x7f, 0x45))
         assertEquals("steamrt64", SteamClientInstall.prepareGameSdk(runtime))
         Files.write(current, ByteArray(64))
         assertEquals("steamrt64", SteamClientInstall.prepareGameSdk(runtime))
-        assertTrue(Files.isSameFile(legacy, sdk.resolve("steamclient.so")))
+        assertTrue(Files.isSameFile(alternate, sdk.resolve("steamclient.so")))
     }
 
     @Test fun keepsRealSdkDirectoryAndItsContents() {
@@ -97,29 +97,12 @@ class SteamClientInstallTest {
         assertTrue(SteamClientInstall.isComplete(root))
     }
 
-    @Test fun legacyLoginNeverCombinesDifferentUsers() {
-        fun enabled(vararg flags: String) = SteamClientInstall.hasAutoLoginUser(flags.asSequence())
-        val recent = "\"MostRecent\" \"1\""
-        val auto = "\"AllowAutoLogin\" \"1\""
-        assertTrue(enabled("{", recent, "}"))
-        assertFalse(enabled("users", "{", "}"))
-        assertFalse(enabled("{", recent, "}", "{", auto, "}"))
-        assertFalse(enabled("{", recent, "\"AllowAutoLogin\" \"0\"", "}"))
-        assertFalse(enabled("{", recent, auto))
-        assertTrue(enabled("{", auto, recent, "}"))
-    }
-
-    @Test fun explicitPreferenceWinsOverLegacyProfileOnEveryRestart() {
-        val runtime = temporary.root.toPath()
-        val config = runtime.resolve("profile/Steam/config/loginusers.vdf")
-        assertFalse(SteamClientInstall.autoLoginEnabled(runtime))
-        Files.createDirectories(config.parent)
-        Files.write(config, "{\n\"MostRecent\" \"1\"\n\"AllowAutoLogin\" \"1\"\n}\n".toByteArray())
-        assertTrue(SteamClientInstall.autoLoginEnabled(runtime))
-        SteamClientInstall.setPrelaunch(runtime, false)
-        assertFalse(SteamClientInstall.autoLoginEnabled(runtime))
-        Files.delete(config)
-        SteamClientInstall.setPrelaunch(runtime, true)
-        assertTrue(SteamClientInstall.autoLoginEnabled(runtime))
+    @Test fun onlyExplicitPrelaunchEnablesClientStartup() {
+        val root = temporary.root.toPath()
+        assertFalse(SteamClientInstall.autoLoginEnabled(root))
+        SteamClientInstall.setPrelaunch(root, true)
+        assertTrue(SteamClientInstall.autoLoginEnabled(root))
+        SteamClientInstall.setPrelaunch(root, false)
+        assertFalse(SteamClientInstall.autoLoginEnabled(root))
     }
 }

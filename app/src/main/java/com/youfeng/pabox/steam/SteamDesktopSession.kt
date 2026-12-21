@@ -306,7 +306,7 @@ class SteamDesktopSession private constructor(
         touchState = null
         syncLauncherResolution(runtimeDirectory, width, height)
         if (!SteamGameInstallation.isReadyToLaunch(runtimeDirectory)) {
-            recordStartup("stage=game-import")
+            recordStartup("stage=game-files")
             installation.stageForSteam(runtimeDirectory, BooleanSupplier(::isCancelled))
         }
         return SteamGameInstallation.availabilityAt(runtimeDirectory).readyFor(online = account == SteamAccountState.READY)
@@ -497,8 +497,6 @@ class SteamDesktopSession private constructor(
             runtimeProgress: SteamRuntimeProvisioner.Progress, staging: Runnable
         ): SteamDesktopSession {
             val appData = app.dataDir.canonicalFile.toPath()
-            val cache = app.cacheDir.canonicalFile.toPath()
-            SessionCache.reap(cache, app.noBackupFilesDir.resolve("reports"))
             LauncherLog.line("startup stage=runtime steam=$usesSteam game=${mode.runsGame()} " +
                 "storage=${ReportInfo.freeSpace(app.filesDir)}")
             val root = SteamRuntimeProvisioner.prepare(app, cancelled, runtimeProgress, usesSteam)
@@ -508,7 +506,7 @@ class SteamDesktopSession private constructor(
 
             var launchFilesReady = SteamGameInstallation.isReadyToLaunch(root)
             if (!launchFilesReady && mode.runsGame()) {
-                LauncherLog.line("startup stage=game-import")
+                LauncherLog.line("startup stage=game-files")
                 staging.run()
                 installation.stageForSteam(root, cancelled)
                 launchFilesReady = SteamGameInstallation.isReadyToLaunch(root)
@@ -517,7 +515,7 @@ class SteamDesktopSession private constructor(
             LauncherLog.line("startup stage=files-ready complete=$launchFilesReady")
             if (!usesSteam && !launchFilesReady) throw IOException("Local game files are incomplete")
             if (cancelled.asBoolean) throw InterruptedException("Session preparation was cancelled")
-            SessionCache.reap(root, app.noBackupFilesDir.resolve("reports"), legacy = false)
+            SessionCache.reap(root, app.noBackupFilesDir.resolve("reports"))
             val session = SessionCache.create(root)
             try {
                 HuskRuntime.bindSession(root, session)

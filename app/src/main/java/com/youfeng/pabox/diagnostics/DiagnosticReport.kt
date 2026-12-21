@@ -54,7 +54,7 @@ internal object DiagnosticReport {
         } catch (_: RuntimeException) {
             ""
         }
-        return exits + SessionLogs.snapshot(context.filesDir, context.cacheDir, context.noBackupFilesDir.resolve("reports"))
+        return exits + SessionLogs.snapshot(context.filesDir, context.noBackupFilesDir.resolve("reports"))
     }
 
     // Concatenated Zstd frames bound the native level-22 workspace. Fit the

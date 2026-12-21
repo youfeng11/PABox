@@ -16,7 +16,11 @@ import java.util.concurrent.ThreadLocalRandom
 /** Owned by the session holding SteamPrelaunch.containerLock. Never follow links into a profile. */
 internal object SessionCache {
     private const val MARKER = ".pabox-session"
-    private val name = Regex("pa[0-9]{1,20}")
+    private val name = Regex("pa[0-9]{1,6}")
+
+    private fun owns(path: Path): Boolean =
+        name.matches(path.fileName.toString()) && Files.isDirectory(path, NOFOLLOW_LINKS) &&
+            Files.isRegularFile(path.resolve(MARKER), NOFOLLOW_LINKS)
 
     fun create(cache: Path): Path {
         // Keep the guest /tmp target short enough for the Chromium SingletonSocket.
@@ -39,17 +43,10 @@ internal object SessionCache {
     }
 
     // Called only after the previous session (including prelaunch) has been released.
-    fun reap(cache: Path, history: File? = null, legacy: Boolean = true) {
+    fun reap(cache: Path, history: File? = null) {
         try {
             Files.newDirectoryStream(cache, "pa*").use { entries ->
-                for (path in entries) {
-                    if (!name.matches(path.fileName.toString()) || !Files.isDirectory(path, NOFOLLOW_LINKS)) continue
-                    val owned = Files.isRegularFile(path.resolve(MARKER), NOFOLLOW_LINKS)
-                    val oldSession = legacy && Files.isRegularFile(path.resolve("start.sh"), NOFOLLOW_LINKS) &&
-                        Files.isDirectory(path.resolve(".X11-unix"), NOFOLLOW_LINKS) &&
-                        Files.isDirectory(path.resolve("framebuffer"), NOFOLLOW_LINKS)
-                    if (owned || oldSession) release(path, history)
-                }
+                for (path in entries) release(path, history)
             }
         } catch (_: IOException) {
             // An unavailable cache must not block startup.
@@ -57,7 +54,7 @@ internal object SessionCache {
     }
 
     fun release(path: Path, history: File? = null) {
-        if (!name.matches(path.fileName.toString()) || !Files.isDirectory(path, NOFOLLOW_LINKS)) return
+        if (!owns(path)) return
         if (history != null) SessionLogs.preserve(path.toFile(), history)
         try {
             if (path.parent.fileName.toString() == "steam-runtime") HuskRuntime.unbindSession(path)

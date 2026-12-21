@@ -55,10 +55,10 @@ class SessionCacheTest {
 
     @Test fun orphanCleanupKeepsUnrelatedDirectoriesAndNeverFollowsLinks() {
         val cache = temporary.root.toPath()
-        val old = Files.createDirectory(cache.resolve("pa7239975935828178777"))
-        Files.createFile(old.resolve("start.sh"))
-        Files.createDirectory(old.resolve(".X11-unix"))
-        Files.createDirectory(old.resolve("framebuffer"))
+        val unmarked = Files.createDirectory(cache.resolve("pa987654"))
+        Files.createFile(unmarked.resolve("start.sh"))
+        Files.createDirectory(unmarked.resolve(".X11-unix"))
+        Files.createDirectory(unmarked.resolve("framebuffer"))
         val stale = SessionCache.create(cache)
         val profile = Files.createDirectory(cache.resolve("pa123"))
         val saved = Files.createFile(profile.resolve("save.prison"))
@@ -69,7 +69,7 @@ class SessionCacheTest {
         assertTrue(Files.exists(saved))
         assertTrue(Files.isSymbolicLink(cache.resolve("pa234")))
         assertTrue(Files.isDirectory(patches))
-        assertFalse(Files.exists(old))
+        assertTrue(Files.exists(unmarked.resolve("start.sh")))
         assertFalse(Files.exists(stale))
     }
 

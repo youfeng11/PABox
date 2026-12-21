@@ -12,30 +12,30 @@ class NativeCrashTest {
     @get:Rule val temp = TemporaryFolder()
 
     @Test fun keepsBothStacksAndAddressesAfterSessionCleanup() {
-        val session = temp.newFolder("pa123")
+        val session = temp.newFolder("steam-runtime", "pa123")
         val reports = temp.newFolder("reports")
         session.resolve(".pabox-session").createNewFile()
         session.resolve("game.log").writeText(
-            "[BOX64] Using emulated /home/private/Prison Architect/lib64/libsndio.so.6.1\n" +
-                "[\u001b[31mBOX64\u001b[0m] NativeBT: /data/app/private/libpabox_box64.so() [0x34d879c4]\n" +
-                "[BOX64] NativeBT: /data/app/private/libdemo.so(do_work+0x8) [0x748f]\n" +
-                "[BOX64] EmulatedBT: /home/private/fault(broken+6) [0x201266]\n" +
-                "[BOX64] 12546|SIGSEGV @0x73ec2df28c (???) (x64pc=0x201266/\"/home/private/fault\", " +
+            "D LoadLib: libGL -> /home/private/host/libGL-host.so\n" +
+                "[\u001b[31mFEX\u001b[0m] NativeBT: /data/app/private/FEX() [0x34d879c4]\n" +
+                "[FEX] NativeBT: /data/app/private/libdemo.so(do_work+0x8) [0x748f]\n" +
+                "[FEX] EmulatedBT: /home/private/fault(broken+6) [0x201266]\n" +
+                "[FEX] 12546|SIGSEGV @0x73ec2df28c (???) (x64pc=0x201266/\"/home/private/fault\", " +
                 "rsp=0x1), for accessing (nil) (code=1/prot=0)\n" +
                 "RSP+0x00:0xdeadbeef\n"
         )
         fun verify(text: String) {
-            assertTrue(text, "libsndio.so.6.1" in text)
-            assertTrue(text, "NativeBT libpabox_box64.so pc=0x34d879c4" in text)
+            assertTrue(text, "libGL-host.so" in text)
+            assertTrue(text, "NativeBT FEX pc=0x34d879c4" in text)
             assertTrue(text, "NativeBT libdemo.so(do_work+0x8) pc=0x748f" in text)
             assertTrue(text, "EmulatedBT fault(broken+6) pc=0x201266" in text)
             assertTrue(text, "SIGSEGV pc=0x73ec2df28c x64pc=0x201266 fault=0x0 code=1" in text)
             assertFalse("private" in text || "deadbeef" in text)
         }
-        verify(SessionLogs.snapshot(temp.root, temp.root, reports))
+        verify(SessionLogs.snapshot(temp.root, reports))
         SessionLogs.preserve(session, reports)
         assertTrue(session.resolve("game.log").delete())
-        verify(SessionLogs.snapshot(temp.root, temp.root, reports))
+        verify(SessionLogs.snapshot(temp.root, reports))
         ZipFile(reports.listFiles()!!.single { it.extension == "zip" }).use { zip ->
             verify(zip.getInputStream(zip.getEntry("game.log")).bufferedReader().readText())
         }

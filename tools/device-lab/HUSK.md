@@ -2,7 +2,7 @@
 
 2026-12-18，基于 PABox `029cbda` 的迁移版本、[Husk 0.0.41](https://github.com/xishanp/Husk/releases/tag/v0.0.41)、Steam Linux ARM64 `1797451042`。
 
-PABox 在 Xvfb、Steam、WebHelper 和授权检查中使用 Husk。两种启动模式都由 glibc-worker 配套的加载器运行 Box64。APK 内置桌面所需的库，Steam 客户端仍按需安装。两套 glibc 的加载顺序不能互换。
+PABox 在 Xvfb、Steam、WebHelper 和授权检查中使用 Husk。两种启动模式都由 glibc-worker 配套的加载器运行 FEX。APK 内置桌面所需的库，Steam 客户端仍按需安装。两套 glibc 的加载顺序不能互换。
 
 ## xaga 真机
 
@@ -13,7 +13,7 @@ Android 16，ARM64，4 KiB 页。以下结果区分了探针、完整应用和�
 | 独立探针 | 默认 28 项中有 26 项返回 0。两次运行中加载 CEF 均因静态 TLS 不足失败，按原始依赖顺序在进程启动时加载通过。 |
 | 本地游戏 | 独立版连续 5 次使用 MobileGlues 冷启动进入菜单。MobileGL 的 DirectGLES、DirectVulkan 各启动 1 次进入菜单。正式版从 87 原地更新到 97 后，现有游戏可直接启动。 |
 | Steam | 独立版使用真实客户端到达中文登录页，确认 WebHelper GPU 子进程、AHardwareBuffer 窗口、工坊证书导入和退出后的进程清理。 |
-| SDK | 在未登录的独立客户端中手动发起只读查询，ARM64 探针和未设置 App ID 的 Box64 x86-64 探针均收到未持有结果。设置游戏 App ID 后 x86-64 接口返回未就绪。没有发放启动凭据。 |
+| SDK（历史对照） | 在未登录的独立客户端中手动发起只读查询，ARM64 探针和未设置 App ID 的 Box64 x86-64 探针均收到未持有结果。设置游戏 App ID 后 x86-64 接口返回未就绪。没有发放启动凭据。 |
 | 回归 | 19 项设备测试通过。离线安装测试从空目录解压，直接运行 APK 中的脚本，用 X11 客户端打开 800 × 450 的桌面、启用输入并检查退出时移除的链接。 |
 
 精简兼容层前，正式版覆盖安装后已复用 Steam 登录会话，并通过游戏授权检查。修复后 Steam 将游戏登记为完整安装，云日志记录了下载和上传完成，工坊下载回调正常。保持 MobileGlues 连续两次在线启动进入中文主菜单。游戏库命令在修复前只写入了临时配置，修复后可在客户端日志中看到对应的执行记录。新旧版本各 3 次片头采样的场景不同，帧时间离散，无法据此确认 FPS 收益。
@@ -43,7 +43,7 @@ QEMU 全系统 ARM64，Alpine Linux 6.12.115，4 KiB 页，2 个虚拟 CPU，无
 | 显示 | xkbcomp 能执行，Xvfb 能启动并接受 XOpenDisplay 连接。MobileGL 和 libGL 可用 RTLD_NOW 加载。未创建 Android GPU 上下文或验证画面。 |
 | Steam | 真实 Steam、steamclient.so 和 WebHelper 的依赖检查通过。ARM64 steamclient.so 动态加载通过。未登录账号、未运行客户端。 |
 | CEF | 按 WebHelper 的依赖顺序链接测试程序并设置立即符号绑定，能解析 cef_version_info，线程测试通过。加 PABox 的 Steam 预加载库后仍通过。没有渲染网页。 |
-| Box64 | PABox 专用 Box64 在 Husk 下能从宿主路径和 guest 路径运行合成 x86-64 程序，完成 TLS、UUID、ALSA 库调用。独立的 get_robust_list 当前线程查询通过。未加载游戏和存档。 |
+| 旧版 Box64（历史对照） | PABox 专用 Box64 在 Husk 下能从宿主路径和 guest 路径运行合成 x86-64 程序，完成 TLS、UUID、ALSA 库调用。独立的 get_robust_list 当前线程查询通过。未加载游戏和存档。 |
 
 ### Steam 命令交接
 

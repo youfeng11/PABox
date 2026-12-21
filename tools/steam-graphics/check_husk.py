@@ -58,9 +58,40 @@ def verify(path):
             raise ValueError("Missing Steam SDK semaphore adapter")
         if b"proot" in script.lower() or b"NR_ROOTFS=" not in script or b"game-backend" not in script:
             raise ValueError("Unexpected Steam launch script")
-        if b'PABOX_STEAM_FUTEX="$launch_mode"' not in script or b"PABOX_STEAM_FUTEX" not in apk.read(
-                "lib/arm64-v8a/libpabox_box64.so"):
-            raise ValueError("Missing Steam thread lock support in Box64 or launcher")
+        if b"qemu-x86_64" in manifest or b"box64" in script.lower() or b"box64" in manifest.lower() or any(
+                "box64" in name.lower() for name in apk.namelist()):
+            raise ValueError("Obsolete translator packaged")
+        check("FEX loader", apk.read("lib/arm64-v8a/libpabox_fexld.so"))
+        prefix = "assets/fex-runtime-v1"
+        sizes = dict(line.split("=", 1) for line in apk.read(prefix + ".properties").decode().splitlines())
+        expected = {"FEX", "FEXServer", "host/libxxhash.so.0", "host/libgcc_s.so.1", "host/libstdc++.so.6",
+                    "thunks/libGL-host.so", "x64/libGL.so.1", "x64/libGLU.so.1", "x64/libuuid.so.1",
+                    "x64/pa-posix.so", "gnu/libc.so.6", "gnu/libm.so.6", "gnu/libdl.so.2",
+                    "gnu/libpthread.so.0", "gnu/libresolv.so.2", "gnu/librt.so.1"}
+        if set(sizes) != expected:
+            raise ValueError("Incomplete FEX index")
+        with apk.open(prefix + ".tar.zst") as source, tarfile.open(fileobj=source, mode="r|zst") as archive:
+            for entry in archive:
+                if not entry.isfile() or entry.size != int(sizes.pop(entry.name, -1)):
+                    raise ValueError(f"Unexpected FEX component: {entry.name}")
+                data = archive.extractfile(entry).read()
+                if entry.name.startswith("x64/"):
+                    if data[:6] != b"\x7fELF\x02\x01" or struct.unpack_from("<H", data, 18)[0] != 62:
+                        raise ValueError(f"Invalid x86-64 guest component: {entry.name}")
+                else:
+                    check(entry.name, data)
+                if entry.name == "FEX":
+                    # glibc may translate even flags=0 to faccessat2, fatal on some Android builds.
+                    if b"\0faccessat\0" in data or b"\0openat2\0" in data:
+                        raise ValueError("Unsafe Android file access import in FEX")
+                    if b'PABOX_STEAM_FUTEX="$launch_mode"' not in script or b"PABOX_STEAM_FUTEX" not in data:
+                        raise ValueError("Missing FEX Steam thread lock adapter")
+                    if b"PABOX_LAB_IR" in data or b"PABOX_LAB_IR" in script:
+                        raise ValueError("Experimental IR in shipping runtime")
+                if entry.name in ("FEX", "FEXServer") and not entry.mode & 0o100:
+                    raise ValueError(f"Non-executable: {entry.name}")
+        if sizes:
+            raise ValueError(f"Missing FEX components: {sorted(sizes)}")
         libraries = set()
         with tarfile.open(fileobj=io.BytesIO(apk.read("assets/husk-0.0.41.tar.xz")), mode="r:xz") as archive:
             for entry in archive:

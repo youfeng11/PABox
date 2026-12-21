@@ -12,22 +12,29 @@ import org.junit.rules.TemporaryFolder
 class DiagnosticReportTest {
     @get:Rule val temp = TemporaryFolder()
 
-    private fun snapshot() = SessionLogs.snapshot(temp.root, temp.root, temp.root.resolve("history"))
+    private fun snapshot() = SessionLogs.snapshot(temp.root, temp.root.resolve("history"))
+
+    @Test fun ignoresSessionLikeFilesOutsideRuntime() {
+        val unrelated = temp.newFolder("pa123")
+        unrelated.resolve(".pabox-session").createNewFile()
+        unrelated.resolve("game.log").writeText("error: unrelated-folder")
+        assertFalse(snapshot().contains("unrelated-folder"))
+    }
 
     @Test fun audioBufferAndUnderrunCountersSurviveSessionCleanup() {
         val history = temp.newFolder("history")
-        val cache = temp.newFolder("cache").toPath()
+        val cache = temp.newFolder("steam-runtime").toPath()
         val session = SessionCache.create(cache)
         val counters = "bootMs=1234 bufferFrames=512 capacityFrames=6150 peakQueuedFrames=512 underruns=0"
         session.resolve("audio.log").toFile().writeText(counters + "\n")
         SessionCache.release(session, history)
-        val summary = SessionLogs.snapshot(temp.root, cache.toFile(), history)
+        val summary = SessionLogs.snapshot(temp.root, history)
         assertTrue(summary.contains(counters))
     }
 
     @Test fun startupTraceAndRendererErrorsSurviveCleanupInOriginalOrder() {
         val history = temp.newFolder("history")
-        val cache = temp.newFolder("cache").toPath()
+        val cache = temp.newFolder("steam-runtime").toPath()
         val session = SessionCache.create(cache)
         val trace = listOf(
             "boot_s=10.45 shell begin mode=local session=local",
@@ -38,7 +45,7 @@ class DiagnosticReportTest {
         session.resolve("startup.log").toFile().writeText(trace.joinToString("\n") + "\nCookie: private\n")
         session.resolve("game.log").toFile().writeText("GL_VERSION vendor\nEGL_BAD_ALLOC\nundefined symbol: glDraw\n")
         fun checkReport() {
-            val summary = SessionLogs.snapshot(temp.root, cache.toFile(), history)
+            val summary = SessionLogs.snapshot(temp.root, history)
             assertTrue(summary.contains(trace.joinToString("\n")))
             assertTrue(summary.contains("GL_VERSION vendor\nEGL_BAD_ALLOC\nundefined symbol: glDraw"))
             assertFalse(summary.contains("private"))
@@ -60,7 +67,7 @@ class DiagnosticReportTest {
             "E AndroidRuntime: error 192.0.2.1 test@example.org 76561198000000000\n"
         current.writeText(original)
         temp.newFile("launcher.prev.log").writeText("I PABox/Web: previous\n")
-        val session = temp.newFolder("pa123")
+        val session = temp.newFolder("steam-runtime", "pa123")
         session.resolve(".pabox-session").createNewFile()
         session.resolve("game.log").writeText("OpenGL Version : 4.6\nERROR: Cookie private\n")
         val report = snapshot()
@@ -86,10 +93,10 @@ class DiagnosticReportTest {
 
     @Test fun sessionCleanupAndCrashRecoveryPreserveOnlyThreeSanitizedReports() {
         val history = temp.newFolder("history")
-        val cache = temp.newFolder("cache").toPath()
+        val cache = temp.newFolder("steam-runtime").toPath()
         repeat(4) { i ->
             val session = SessionCache.create(cache)
-            session.resolve("game.log").toFile().writeText("[BOX64] signal $i\nERROR: Cookie veryprivate\n")
+            session.resolve("game.log").toFile().writeText("E FEX signal $i\nERROR: Cookie veryprivate\n")
             session.resolve("runtime.log").toFile().writeText("touchPatch=true fpsLimit=60\n")
             session.resolve("webhelper.log").toFile().writeText("ANGLE Display failed\n")
             session.resolve("other.txt").toFile().writeText("ERROR: veryprivate\n")
@@ -98,7 +105,7 @@ class DiagnosticReportTest {
         }
         assertEquals(3, history.listFiles()!!.count { it.extension == "log" })
         assertEquals(3, history.listFiles()!!.count { it.extension == "zip" })
-        val report = SessionLogs.snapshot(temp.root, cache.toFile(), history)
+        val report = SessionLogs.snapshot(temp.root, history)
         assertFalse("signal 0" in report)
         for (marker in listOf("signal 1", "signal 2", "signal 3", "ANGLE Display failed", "fpsLimit=60")) {
             assertTrue(marker, marker in report)
