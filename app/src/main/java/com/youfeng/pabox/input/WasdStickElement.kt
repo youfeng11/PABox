@@ -139,7 +139,7 @@ class WasdStickElement(view: InputControlsView, description: ControlElementDescr
         fill.color = 0x00FFFFFF or ((alpha * 0.20f).toInt() shl 24)
         stroke.color = when {
             highlighted -> view.selectionColor
-            sprintPressed -> 0xff80ccff.toInt()
+            sprintPressed -> view.highlightColor
             else -> 0x00FFFFFF or (minOf(255, alpha + 30) shl 24)
         }
         stroke.strokeWidth = dp(if (highlighted) 3f else 2f)

@@ -972,6 +972,10 @@ internal class SteamDesktopHost(
 
     private inner class DesktopView(context: Context) : View(context) {
         private val bounds = RectF()
+        private val areaHighlight = context.getColor(R.color.pabox_game_highlight)
+        private val areaRemoveHighlight = context.getColor(R.color.pabox_game_removal)
+        private val areaLabelBackground = context.getColor(R.color.pabox_game_overlay)
+        private val areaLabelText = context.getColor(R.color.pabox_on_game_overlay)
         private val areaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
         @Volatile private var lastPreview = 0L
         @Volatile private var previewFlags = 0
@@ -1165,11 +1169,12 @@ internal class SteamDesktopHost(
             val density = resources.displayMetrics.density
             canvas.withClip(bounds) {
                 areaPaint.style = Paint.Style.FILL
-                areaPaint.color = if (areaRemoval) 0x44ff725d else 0x3357baff
+                areaPaint.color = if (areaRemoval) areaRemoveHighlight else areaHighlight
+                areaPaint.alpha = if (areaRemoval) 68 else 51
                 canvas.drawRect(left, top, right, bottom, areaPaint)
                 areaPaint.style = Paint.Style.STROKE
                 areaPaint.strokeWidth = 2 * density
-                areaPaint.color = if (areaRemoval) 0xffff957c.toInt() else 0xff80ccff.toInt()
+                areaPaint.alpha = 255
                 canvas.drawRect(left, top, right, bottom, areaPaint)
                 areaPaint.style = Paint.Style.FILL
                 val handle = 4 * density
@@ -1195,12 +1200,12 @@ internal class SteamDesktopHost(
                     val labelY = (top - 8 * density).coerceIn(
                         bounds.top + 22 * density, maxOf(bounds.top + 22 * density, bounds.bottom - 4 * density)
                     )
-                    areaPaint.color = 0xe21b222c.toInt()
+                    areaPaint.color = areaLabelBackground
                     canvas.drawRoundRect(
                         labelX - half, labelY - 16 * density, labelX + half, labelY + 4 * density,
                         5 * density, 5 * density, areaPaint,
                     )
-                    areaPaint.color = 0xffffffff.toInt()
+                    areaPaint.color = areaLabelText
                     canvas.drawText(label, labelX, labelY, areaPaint)
                 }
             }

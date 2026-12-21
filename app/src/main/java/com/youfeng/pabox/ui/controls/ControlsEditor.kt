@@ -57,7 +57,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -340,9 +339,9 @@ private fun FloatingEditorMenu(
 
 @Composable
 private fun EditorGrid() {
+    val color = MaterialTheme.colorScheme.secondaryFixed.copy(alpha = 0.08f)
     Canvas(Modifier.fillMaxSize()) {
         val spacing = 28.dp.toPx()
-        val color = Color.White.copy(alpha = 0.055f)
         for (column in 1..(size.width / spacing).toInt()) {
             val x = column * spacing
             drawLine(color, Offset(x, 0f), Offset(x, size.height))

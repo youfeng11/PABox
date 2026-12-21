@@ -48,7 +48,7 @@ internal fun MapToolHint(tool: MapTool, selectedStaff: Int, staffMultiselect: Bo
     Surface(
         modifier,
         shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.97f),
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Row(

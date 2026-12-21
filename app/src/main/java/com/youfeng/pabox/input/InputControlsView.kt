@@ -53,6 +53,7 @@ class InputControlsView @AssistedInject internal constructor(
     }
 
     val elements = mutableListOf<ControlElement>()
+    internal val highlightColor = context.getColor(R.color.pabox_game_highlight)
     internal val selectionColor = context.getColor(R.color.pabox_editor_selection)
     private val density = resources.displayMetrics.density
     private var inputSink: InputSink? = null
@@ -85,7 +86,7 @@ class InputControlsView @AssistedInject internal constructor(
     private var escapeContext: EscapeContext? = null
     private val targetPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        color = 0xff80ccff.toInt()
+        color = highlightColor
         strokeWidth = 2f * density
     }
     val inCharacterMode: Boolean get() = avatarMode != AVATAR_NONE

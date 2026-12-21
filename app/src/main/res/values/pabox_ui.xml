@@ -15,7 +15,6 @@
     <string name="editor_more">More editing options</string>
     <string name="editor_preview_hint">Tap or drag a control. Hold it to edit.</string>
     <string name="gamepad_mapper_progress">Button %1$d of %2$d</string>
-    <color name='pabox_editor_selection'>#FFBC78</color>
     <string name="launcher_settings">Settings</string>
     <string name="settings_group_account">Account</string>
     <string name="settings_group_display">Display and frame rate</string>

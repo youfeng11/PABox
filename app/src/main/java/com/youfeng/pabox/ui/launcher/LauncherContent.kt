@@ -62,7 +62,7 @@ internal fun LauncherContent(
     val currentDesktop by rememberUpdatedState(desktopContent)
     NavDisplay(
         backStack = ui.pages,
-        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
         onBack = { if (ui.desktop != null) onDesktopBack() else onAction(LauncherAction.Back) },
         // Rotation and SurfaceView attachment belong to the desktop. Never slide the live surface
         // or preview the launcher when a back gesture is being forwarded to the game as Escape.

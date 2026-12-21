@@ -165,7 +165,7 @@ private fun LauncherBar(modifier: Modifier = Modifier) {
             ) {
                 Image(
                     painterResource(R.drawable.pabox_logo), null,
-                    Modifier.size(40.dp).background(MaterialTheme.colorScheme.tertiaryContainer, CircleShape),
+                    Modifier.size(40.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
                 )
                 Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge)
             }
@@ -178,7 +178,7 @@ private fun LauncherBar(modifier: Modifier = Modifier) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
         windowInsets = WindowInsets(0), // Already consumed by EdgeToEdgePage.
     )
 }
@@ -243,9 +243,9 @@ private fun LaunchStatus(plan: LaunchPlan, compact: Boolean) {
         if (!compact) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompactGap)) {
                 if (local) {
-                    Icon(Icons.Filled.CheckCircle, null, Modifier.size(20.dp), tint = colors.secondary)
+                    Icon(Icons.Filled.CheckCircle, null, Modifier.size(20.dp), tint = colors.tertiary)
                 } else {
-                    Icon(painterResource(R.drawable.ic_steam), null, Modifier.size(20.dp), tint = colors.tertiary)
+                    Icon(painterResource(R.drawable.ic_steam), null, Modifier.size(20.dp), tint = colors.secondary)
                 }
                 Text(
                     stringResource(if (local) R.string.launcher_local_game else R.string.steam_linux_platform),
@@ -374,7 +374,7 @@ private fun HomeLink(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(CompactGap),
                 ) {
-                    Icon(painterResource(icon), null, Modifier.size(24.dp), tint = colors.primary)
+                    LinkIcon(icon, compact = true)
                     headline()
                 }
             } else {
@@ -395,14 +395,18 @@ private fun HomeLink(
 }
 
 @Composable
-private fun LinkIcon(@DrawableRes icon: Int) {
+private fun LinkIcon(@DrawableRes icon: Int, compact: Boolean = false) {
     val colors = MaterialTheme.colorScheme
-    val background = when (icon) {
-        R.drawable.ic_steam -> colors.tertiaryContainer
-        R.drawable.ic_game_settings -> colors.primaryContainer
-        else -> colors.surfaceContainerHighest
+    val (container, accent) = when (icon) {
+        R.drawable.ic_steam -> colors.secondaryContainer to colors.secondary
+        R.drawable.ic_game_settings -> colors.primaryContainer to colors.primary
+        else -> colors.surfaceContainerHighest to colors.onSurfaceVariant
     }
-    Surface(shape = CircleShape, color = background) {
+    if (compact) {
+        Icon(painterResource(icon), null, Modifier.size(24.dp), tint = accent)
+        return
+    }
+    Surface(shape = CircleShape, color = container) {
         Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
             Icon(painterResource(icon), null, Modifier.size(24.dp))
         }

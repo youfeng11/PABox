@@ -167,7 +167,7 @@ class ButtonElement(view: InputControlsView, description: ControlElementDescript
 
         if (needsConfirmation && pointerId >= 0 && holdUptime >= 0) {
             val progress = ((SystemClock.uptimeMillis() - holdUptime).toFloat() / HOLD_CONFIRM_MILLIS).coerceIn(0f, 1f)
-            stroke.color = 0xff80ccff.toInt()
+            stroke.color = view.highlightColor
             stroke.strokeWidth = dp(3f)
             rect.set(cx - halfWidth, cy - halfHeight, cx + halfWidth, cy + halfHeight)
             canvas.drawArc(rect, -90f, progress * 360f, false, stroke)

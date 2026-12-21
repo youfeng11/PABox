@@ -43,7 +43,7 @@ internal fun EdgeToEdgePage(
     alignment: Alignment = Alignment.TopCenter,
     content: @Composable BoxWithConstraintsScope.() -> Unit,
 ) {
-    val background = MaterialTheme.colorScheme.background
+    val background = MaterialTheme.colorScheme.surface
     val scroll = rememberScrollState()
     Scaffold(
         containerColor = background,

@@ -1,39 +1,68 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- PABox Material 3 colors. -->
-    <color name="rd_primary">#8B4A08</color>
-    <color name="rd_on_primary">#FFFFFF</color>
-    <color name="rd_primary_container">#FFDCB5</color>
-    <color name="rd_on_primary_container">#2D1600</color>
-    <color name="md_theme_secondary">#5B6050</color>
+    <!-- Material HCT hue/chroma: orange 48/70, steel 245/36, jade 172/42, neutral 248/7, variant 248/13. -->
+    <color name="md_theme_primary">#9B4500</color>
+    <color name="md_theme_onPrimary">#FFFFFF</color>
+    <color name="md_theme_primaryContainer">#FFDBC9</color>
+    <color name="md_theme_onPrimaryContainer">#331200</color>
+
+    <color name="md_theme_secondary">#2B638B</color>
     <color name="md_theme_onSecondary">#FFFFFF</color>
-    <color name="md_theme_secondaryContainer">#DFE5D0</color>
-    <color name="md_theme_onSecondaryContainer">#1A1F14</color>
-    <color name="md_theme_tertiary">#4B6172</color>
+    <color name="md_theme_secondaryContainer">#CCE5FF</color>
+    <color name="md_theme_onSecondaryContainer">#001E31</color>
+
+    <color name="md_theme_tertiary">#006C53</color>
     <color name="md_theme_onTertiary">#FFFFFF</color>
-    <color name="md_theme_tertiaryContainer">#D1E5F7</color>
-    <color name="md_theme_onTertiaryContainer">#091E2D</color>
+    <color name="md_theme_tertiaryContainer">#94F5D2</color>
+    <color name="md_theme_onTertiaryContainer">#002117</color>
+
     <color name="md_theme_error">#BA1A1A</color>
     <color name="md_theme_onError">#FFFFFF</color>
     <color name="md_theme_errorContainer">#FFDAD6</color>
     <color name="md_theme_onErrorContainer">#410002</color>
-    <color name="md_theme_background">#F8F5F0</color>
-    <color name="md_theme_onBackground">#211D19</color>
-    <color name="md_theme_surface">#F8F5F0</color>
-    <color name="md_theme_onSurface">#211D19</color>
-    <color name="md_theme_surfaceVariant">#EBE3D8</color>
-    <color name="md_theme_onSurfaceVariant">#504940</color>
-    <color name="md_theme_outline">#827568</color>
-    <color name="md_theme_outlineVariant">#D4C8B9</color>
-    <color name="md_theme_inverseSurface">#362F29</color>
-    <color name="md_theme_inverseOnSurface">#F7EEE3</color>
-    <color name="md_theme_inversePrimary">#FFB86D</color>
-    <color name="md_theme_surfaceDim">#DDD6CC</color>
-    <color name="md_theme_surfaceBright">#FFFAF4</color>
+
+    <color name="md_theme_surface">#F7F9FF</color>
+    <color name="md_theme_onSurface">#181C21</color>
+    <color name="md_theme_surfaceDim">#D7DAE1</color>
+    <color name="md_theme_surfaceBright">#F7F9FF</color>
     <color name="md_theme_surfaceContainerLowest">#FFFFFF</color>
-    <color name="md_theme_surfaceContainerLow">#F3EFE8</color>
-    <color name="md_theme_surfaceContainer">#EFE9E1</color>
-    <color name="md_theme_surfaceContainerHigh">#E9E2D9</color>
-    <color name="md_theme_surfaceContainerHighest">#E2DAD0</color>
-    <color name="pabox_desktop_background">#131619</color>
+    <color name="md_theme_surfaceContainerLow">#F0F4FB</color>
+    <color name="md_theme_surfaceContainer">#EBEEF5</color>
+    <color name="md_theme_surfaceContainerHigh">#E5E8EF</color>
+    <color name="md_theme_surfaceContainerHighest">#DFE3E9</color>
+
+    <color name="md_theme_surfaceVariant">#D8E4F2</color>
+    <color name="md_theme_onSurfaceVariant">#3D4853</color>
+    <color name="md_theme_outline">#616C78</color>
+    <color name="md_theme_outlineVariant">#BCC8D6</color>
+
+    <color name="md_theme_inverseSurface">#2C3136</color>
+    <color name="md_theme_inverseOnSurface">#EDF1F8</color>
+    <color name="md_theme_inversePrimary">#FFB68E</color>
+
+    <!-- Fixed roles keep the same tone across day and night. -->
+    <color name="md_theme_primaryFixed">#FFDBC9</color>
+    <color name="md_theme_primaryFixedDim">#FFB68E</color>
+    <color name="md_theme_onPrimaryFixed">#331200</color>
+    <color name="md_theme_onPrimaryFixedVariant">#763300</color>
+    <color name="md_theme_secondaryFixed">#CCE5FF</color>
+    <color name="md_theme_secondaryFixedDim">#98CCF9</color>
+    <color name="md_theme_onSecondaryFixed">#001E31</color>
+    <color name="md_theme_onSecondaryFixedVariant">#044B71</color>
+    <color name="md_theme_tertiaryFixed">#94F5D2</color>
+    <color name="md_theme_tertiaryFixedDim">#78D8B7</color>
+    <color name="md_theme_onTertiaryFixed">#002117</color>
+    <color name="md_theme_onTertiaryFixedVariant">#00513E</color>
+
+    <color name="md_theme_scrim">#000000</color>
+
+    <!-- Canvas controls sit on game pixels in both themes. -->
+    <color name="pabox_desktop_background">#0A0F13</color>
+    <color name="pabox_editor_selection">@color/md_theme_primaryFixedDim</color>
+    <color name="pabox_game_highlight">@color/md_theme_secondaryFixedDim</color>
+    <color name="pabox_game_confirm">@color/md_theme_tertiaryFixedDim</color>
+    <color name="pabox_on_game_confirm">@color/md_theme_onTertiaryFixed</color>
+    <color name="pabox_game_removal">#FFB4AB</color>
+    <color name="pabox_game_overlay">#EB121D27</color>
+    <color name="pabox_on_game_overlay">#FFFFFF</color>
 </resources>

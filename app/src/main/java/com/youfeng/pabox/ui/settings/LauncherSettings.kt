@@ -110,7 +110,7 @@ private fun AccountSettings(state: SteamAccountState, onClick: () -> Unit) {
             onClick = onClick,
             modifier = Modifier.touchTarget(),
             leadingContent = {
-                Surface(shape = CircleShape, color = colors.tertiaryContainer) {
+                Surface(shape = CircleShape, color = colors.secondaryContainer) {
                     Icon(painterResource(R.drawable.ic_steam), null, Modifier.padding(10.dp).size(24.dp))
                 }
             },
@@ -216,8 +216,9 @@ private fun settingsRowColors() = with(MaterialTheme.colorScheme) {
 }
 
 @Composable
-private fun SettingIcon(@DrawableRes id: Int) {
-    Icon(painterResource(id), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun SettingIcon(@DrawableRes id: Int, active: Boolean = false) {
+    val colors = MaterialTheme.colorScheme
+    Icon(painterResource(id), null, Modifier.size(24.dp), tint = if (active) colors.primary else colors.onSurfaceVariant)
 }
 
 @Composable
@@ -261,7 +262,7 @@ private fun ToggleRow(
         modifier = Modifier.touchTarget().semantics { role = Role.Switch },
         checked = checked,
         onCheckedChange = onChange,
-        leadingContent = { SettingIcon(icon) },
+        leadingContent = { SettingIcon(icon, active = checked) },
         supportingContent = if (summary != null) ({ Text(stringResource(summary)) }) else null,
         trailingContent = { Switch(checked, onCheckedChange = null) },
     ) { Text(stringResource(title)) }

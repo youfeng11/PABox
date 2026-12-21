@@ -6,6 +6,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.view.MotionEvent
 import androidx.core.graphics.withTranslation
+import com.youfeng.pabox.R
 
 /** A preview owns its action row only until the tool changes or the user dismisses it. */
 internal class BuildActions(
@@ -22,6 +23,10 @@ internal class BuildActions(
     }
     private val check = Path().apply { moveTo(-9f, 0f); lineTo(-3f, 6f); lineTo(10f, -7f) }
     private val icon = RectF(-13f, -13f, 13f, 13f)
+    private val overlay = view.context.getColor(R.color.pabox_game_overlay)
+    private val onOverlay = view.context.getColor(R.color.pabox_on_game_overlay)
+    private val confirm = view.context.getColor(R.color.pabox_game_confirm)
+    private val onConfirm = view.context.getColor(R.color.pabox_on_game_confirm)
     private val density = view.density()
     private val step = 52f * density
     private var firstX = 0f
@@ -111,14 +116,17 @@ internal class BuildActions(
             canvas.withTranslation(firstX + index * step, y) {
                 scale(this@BuildActions.density, this@BuildActions.density)
                 paint.style = Paint.Style.FILL
-                paint.color = when {
-                    action == Action.CONFIRM && !confirmEnabled -> 0x99505a60.toInt()
-                    pressed == action -> 0xff32628c.toInt()
-                    action == Action.CONFIRM -> 0xe0247151.toInt()
-                    else -> 0xdd18222c.toInt()
-                }
+                val positive = action == Action.CONFIRM && confirmEnabled
+                val foreground = if (positive) onConfirm else onOverlay
+                paint.color = if (positive) confirm else overlay
                 canvas.drawCircle(0f, 0f, 21f, paint)
-                paint.color = 0xffffffff.toInt()
+                if (pressed == action) {
+                    paint.color = foreground
+                    paint.alpha = 26 // 10% pressed state layer
+                    canvas.drawCircle(0f, 0f, 21f, paint)
+                }
+                paint.color = foreground
+                if (action == Action.CONFIRM && !confirmEnabled) paint.alpha = 97
                 paint.strokeWidth = 2.6f
                 paint.style = Paint.Style.STROKE
                 when (action) {

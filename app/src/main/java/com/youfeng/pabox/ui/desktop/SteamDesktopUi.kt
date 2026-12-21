@@ -286,8 +286,8 @@ private fun MovableSettingsButton(
         FilledTonalIconButton(
             onClick, modifier.then(drag).semantics { contentDescription = label },
             colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = colors.inverseSurface.copy(alpha = 0.92f),
-                contentColor = colors.inverseOnSurface,
+                containerColor = colors.secondaryFixed.copy(alpha = 0.95f),
+                contentColor = colors.onSecondaryFixed,
             ),
         ) {
             if (fps == null) {
