@@ -12,7 +12,7 @@ screen_height=585
 x11=$runtime/x11-test
 home=$root/home
 ldr=$native/libpabox_husk.so
-husk=$runtime/husk-0.0.41
+husk=$runtime/husk-0.0.46
 linux_libs=$runtime
 mkdir -p "$session"/.X11-unix "$session"/shm "$session"/framebuffer "$home"/run "$root/shader"
 export HOME="$home" PATH=/system/bin LANG=C LC_ALL=C TMPDIR="$session" STEAM_TMP="$session"

@@ -1,5 +1,6 @@
 """Prepare the small, offline Husk runtime from trusted upstream release files (Python 3.14)."""
 import argparse
+import hashlib
 import io
 import subprocess
 import tarfile
@@ -9,21 +10,22 @@ from check_husk import COMPANIONS, check as check_elf
 
 MAIN = Path(__file__).resolve().parents[2] / "app/src/main"
 LICENSES = MAIN / "assets/licenses/steam-linux-runtime"
-VERSION = "0.0.41"
+VERSION = "0.0.46"
 UBUNTU = b"Ubuntu GLIBC 2.39-0ubuntu8.12"
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("directory", type=Path, help="Verified Husk 0.0.41 archives and Ubuntu libc6 package")
+    p.add_argument("directory", type=Path, help="Verified Husk 0.0.46 archives and Ubuntu libc6 package")
     args = p.parse_args()
     src = args.directory.resolve()
-    with tarfile.open(src / "husk-arm64.tar.gz") as archive:
+    package = src / "husk-arm64.tar.gz"
+    with package.open("rb") as f:
+        if hashlib.file_digest(f, "sha256").hexdigest() != "7c9e9e5e23bad4390391efbdd79ca937b63d35725de0ada7496889fe5780a00f":
+            raise ValueError("Unexpected Husk runtime archive")
+    with tarfile.open(package) as archive:
         loader = archive.extractfile("libld.so").read()
         runtime = {"libc.so.6": archive.extractfile("libc.so.6").read()}
-    with tarfile.open(src / f"husk-loader-{VERSION}-aarch64.tar.gz") as archive:
-        if loader != archive.extractfile(f"husk-{VERSION}-loader-aarch64/libld.so").read():
-            raise ValueError("Different Husk releases")
     check_elf("libld.so", loader)
     data = subprocess.check_output(["tar", "-xOf", src / "libc6_2.39-0ubuntu8.12_arm64.deb", "data.tar.zst"])
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:zst") as deb:

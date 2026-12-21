@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "inputs": {
-    "tools/steam-graphics/husk/build.json": "27e040092e30f92d770187d8c893fea513fb91acba80c70bdf5355ee2533dfed",
+    "tools/steam-graphics/husk/build.json": "c58f3d544091b0cb8a788544941354c22feb6981adbba6252d59181e0c8116af",
     "tools/steam-graphics/prepare-husk.py": "9e7abb262426a603a4c7aeaa66350d910034465da89c622887e66a4279adcdab",
-    "tools/steam-graphics/build-husk-loader.py": "44d53f78bb4d9ac5daef08368762f3f9d1a7c6f26f760ab030f8b646d082ac8b",
+    "tools/steam-graphics/build-husk-loader.py": "78bae363b178b79dc9f78d8a953dd7a79b33842ce538d8cc28439d97c07911d5",
     "tools/steam-graphics/pack-runtime.py": "978d55274bc5f7c70b75e7d7b7c5bf1873703893fa33c81219105a37df3eacef",
     "tools/steam-graphics/game-ipc.rs": "e90c76362fde769d6dc12873ac8ff2a59e03ad6c47c98d71b819ae076b6b8a9c",
     "tools/steam-graphics/pabox-husk.rs": "23d5c6319d49ee0b772ba2f2341e6d8c279927413cebd4d6291f1303996605b7",
@@ -14,7 +14,7 @@
     "tools/steam-graphics/husk/semaphore-pid.patch": "9d0b4cf884f9933c8ed07cdf58e8f6bf7e293c49fd99a3ee19b41bed026baa93"
   },
   "outputs": {
-    "libpabox_husk.so": "2f3f8e733c1560ce7fc05c0663ff25be6694f8b2d0ddecde995757ee699cb6b8",
+    "libpabox_husk.so": "c144f623c18f67063a1f69d669a37c836ba7caf9fd8d09e44c93d62a6e5f411b",
     "libpabox_husk_steam.so": "20043afeeebbc155daa2b3ac823a946f6869e7039c6063d8037af236fb09a398",
     "libpabox_game_ipc.so": "3274cdbc6c42cd10d28d8147bc70e43d244501cd518cfc80f9a7d71d9514790d"
   },

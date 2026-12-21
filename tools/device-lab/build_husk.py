@@ -1,5 +1,6 @@
 """Build a local PABox Lab APK. Only use operator-supplied, trusted binaries."""
 import argparse
+import hashlib
 import json
 import posixpath
 import re
@@ -131,12 +132,13 @@ def main():
     (lab.WORK / "classes").mkdir(parents=True, exist_ok=True)
     with ZipFile(args.apk) as apk:
         files = libraries(apk)
-        with tarfile.open(assets / "husk-arm64.tar.gz") as tgz:
+        package = assets / "husk-arm64.tar.gz"
+        with package.open("rb") as f:
+            if hashlib.file_digest(f, "sha256").hexdigest() != "7c9e9e5e23bad4390391efbdd79ca937b63d35725de0ada7496889fe5780a00f":
+                raise ValueError("Unexpected Husk runtime archive")
+        with tarfile.open(package) as tgz:
             loader = tgz.extractfile("libld.so").read()
             files["husk/libc.so.6"] = tgz.extractfile("libc.so.6").read()
-        with tarfile.open(assets / "husk-loader-0.0.41-aarch64.tar.gz") as tgz:
-            if loader != tgz.extractfile("husk-0.0.41-loader-aarch64/libld.so").read():
-                raise ValueError("Husk release loaders differ")
         files["husk/ld-linux-aarch64.so.1"] = loader
         compressed = subprocess.check_output(["tar", "-xOf", assets / "libc6_2.39-0ubuntu8.12_arm64.deb", "data.tar.zst"])
         with tarfile.open(fileobj=BytesIO(compressed), mode="r|zst") as archive:

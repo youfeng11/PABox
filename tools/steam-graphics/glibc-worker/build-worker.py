@@ -8,15 +8,15 @@ import subprocess
 import tarfile
 import urllib.request
 
-VERSION = "v0.1.3"
+VERSION = "v0.1.4"
 SDK_FILE = "glibc-worker-android-arm64-v8a.tar.gz"
-SDK_SHA256 = "49f853e21721939ef71763c312377e0c069603c01927cf7924ce6ac60055ed03"
+SDK_SHA256 = "6ba94b73f9ddcdd39f11bfec5af20e4f809eed736bebf2957cd24a11c56e2f13"
 SDK_URL = f"https://github.com/Eurya0x13/glibc-worker/releases/download/{VERSION}/{SDK_FILE}"
 SOURCE = Path(__file__).resolve().parent
 
 
 def command(args, **kwargs):
-    return subprocess.run([str(arg) for arg in args], timeout=60, check=True, **kwargs)
+    return subprocess.run([str(arg) for arg in args], timeout=180, check=True, **kwargs)
 
 
 def checksum(path):

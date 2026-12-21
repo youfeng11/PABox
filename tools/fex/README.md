@@ -1,13 +1,13 @@
 # PABox 的 FEX 运行库
 
-正式包内置 FEX-2610。Steam 客户端和 WebHelper 仍运行 ARM64 版本，Husk 提供文件系统环境。游戏的本地启动和 Steam 启动共用 FEX、GL thunk 及现有图形桥。Steam 模式额外启用共享内存和线程锁适配。每次运行游戏都会启动独立的 FEXServer，退出时终止它。
+正式包内置 FEX-2612.1。Steam 客户端和 WebHelper 仍运行 ARM64 版本，Husk 提供文件系统环境。游戏的本地启动和 Steam 启动共用 FEX、GL thunk 及现有图形桥。Steam 模式额外启用共享内存和线程锁适配。每次运行游戏都会启动独立的 FEXServer，退出时终止它。
 
 常规 Gradle 构建直接使用已打包的资源。更新引擎时在仓库外准备 FEX 源码和构建目录。以下命令使用 POSIX shell，PA 指向 PABox 仓库绝对路径。Linux ARM64 交叉编译工具链需提供 GNU sysroot、GCC 14 的 C++ 头文件和运行库、Clang 与 LLD。Android 本机库使用 NDK r29。FEX 的目标平台是 aarch64-linux-gnu。
 
 ```sh
-git clone --branch FEX-2610 --depth 1 https://github.com/FEX-Emu/FEX.git fex-src
+git clone --branch FEX-2612.1 --depth 1 https://github.com/FEX-Emu/FEX.git fex-src
 cd fex-src
-test "$(git rev-parse HEAD)" = 14c92681f4d62cf84d901460e0358de09c8847a7 || exit 1
+test "$(git rev-parse HEAD)" = 89de358992ff7d14a789010f320d067866d9697d || exit 1
 git submodule update --init --depth 1 External/fmt External/drm-headers External/xxhash External/rpmalloc External/unordered_dense External/range-v3 Source/Common/cpp-optparse
 git apply "$PA/tools/fex/android.patch"
 cp "$PA/tools/fex/PABoxAndroid.h" Source/Tools/LinuxEmulation/LinuxSyscalls/
@@ -16,13 +16,13 @@ cmake -S . -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" \
   -DCMAKE_BUILD_TYPE=Release -DTUNE_CPU=none -DBUILD_TESTING=OFF \
   -DENABLE_JEMALLOC_GLIBC_ALLOC=OFF -DENABLE_LTO=OFF -DENABLE_CCACHE=OFF \
   -DBUILD_FEXCONFIG=OFF -DENABLE_OFFLINE_TELEMETRY=OFF \
-  -DOVERRIDE_VERSION=FEX-2610 -DOVERRIDE_HASH=14c92681f4d62cf84d901460e0358de09c8847a7
+  -DOVERRIDE_VERSION=FEX-2612.1 -DOVERRIDE_HASH=89de358992ff7d14a789010f320d067866d9697d
 cmake --build build --target FEX
 ```
 
 使用 Python 3.14 或更高版本运行打包脚本。组件和许可证来源见 [sources.txt](../../app/src/main/assets/licenses/fex/sources.txt)。
 
-- COMPONENTS 指向 DroidDeck-Components 的 fex-2610-r5 版 fex.tzst。只提取 FEXServer 和两侧 GL thunk。
+- COMPONENTS 指向 DroidDeck-Components 的 fex-2612-r30 版 fex.tzst。只提取 FEXServer 和两侧 GL thunk。
 - GNU 目录放置匹配的 ARM64 glibc 2.44 加载器和 libc、libm、libdl、libpthread、libresolv、librt。服务端单独使用这套库。
 - HOST 目录提供 ARM64 libgcc_s.so.1、libstdc++.so.6 和 libxxhash.so.0。
 - GUEST 目录提供 x86-64 libGLU.so.1 和 libuuid.so.1。其余游戏依赖由基础运行库提供。

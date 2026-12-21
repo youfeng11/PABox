@@ -56,3 +56,18 @@ Third-party components
    the path above. `PROVENANCE.md` records the ELF Build ID, SHA-256 and the
    source patches applied by this project. This is a community build, not an
    official Mesa release and not an Adreno/Turnip driver.
+
+6) ZenithBlue universal PanVK v26.3.1 snapshot plus runtime dependencies:
+
+     vendor/panvk/zenithblue-26.3.1-universal/
+
+   Source: https://github.com/zenithblue-oss/panvk-kbase-android
+   Pinned release: panvk-kbase-v26.3.1
+   Driver identity: Mesa 26.3.0-devel (git 795ca7ff3e), community kbase build.
+   License: MIT (Mesa / upstream changes), with the original license text at the
+   path above. The directory also contains SPIRV-Tools under Apache-2.0 and
+   Wayland/XCB runtime libraries with their license texts. `PROVENANCE.md` and
+   `SHA256SUMS` pin every redistributed artifact.
+
+7) `tools/husk-gpu-probe/` is original Husk code under the repository's Apache-2.0
+   license. The prebuilt ELF is provided to keep host App packaging reproducible.

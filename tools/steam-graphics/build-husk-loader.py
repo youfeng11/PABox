@@ -1,4 +1,4 @@
-"""Build the PABox desktop loader from the upstream Husk 0.0.41 source release.
+"""Build the PABox desktop loader from the upstream Husk 0.0.46 source release.
 
 Uses the upstream ARM64 linker and nr-tools. All changes are made to an
 isolated build tree. No checkout, Steam executable or worker SDK is modified.
@@ -83,9 +83,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix="pabox-husk-") as tmp:
         with tarfile.open(args.source) as archive:
             members = [m for m in archive if m.isfile() and m.name.startswith(
-                ("husk-0.0.41/runtime/", "husk-0.0.41/tools/loader/")) and "/target/" not in m.name]
+                ("Husk-0.0.46/runtime/", "Husk-0.0.46/tools/loader/")) and "/target/" not in m.name]
             archive.extractall(tmp, members=members, filter="data")
-        build(Path(tmp) / "husk-0.0.41", args.llvm.resolve(), dest)
+        build(Path(tmp) / "Husk-0.0.46", args.llvm.resolve(), dest)
     gnu = args.sysroot.resolve()
     clang = args.llvm.resolve() / ("clang.exe" if os.name == "nt" else "clang")
     subprocess.run([clang, "--target=aarch64-linux-gnu", f"--sysroot={gnu}", f"--gcc-toolchain={gnu / 'usr'}",

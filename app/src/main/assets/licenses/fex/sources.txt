@@ -1,9 +1,9 @@
-FEX-Emu/FEX FEX-2610 (MIT)
-https://github.com/FEX-Emu/FEX/tree/14c92681f4d62cf84d901460e0358de09c8847a7
+FEX-Emu/FEX FEX-2612.1 (MIT)
+https://github.com/FEX-Emu/FEX/tree/89de358992ff7d14a789010f320d067866d9697d
 Android changes and build instructions: tools/fex
-FEXServer, libGL-host and libGL-guest: DroidDeck-Components fex-2610-r5
-https://github.com/Droid-Deck/DroidDeck-Components/releases/tag/fex-2610-r5
-https://github.com/Droid-Deck/DroidDeck/tree/31a17fa3f07c7de8b734057510c8ec7f7203968d/tools/fex
+FEXServer, libGL-host and libGL-guest: DroidDeck-Components fex-2612-r30
+https://github.com/Droid-Deck/DroidDeck-Components/releases/tag/fex-2612-r30
+https://github.com/Droid-Deck/DroidDeck/tree/e6efaa0c858969aef9eace6d5be2b84015945626/tools/fex
 GNU C Library 2.44 (LGPL-2.1-or-later)
 https://ftp.gnu.org/gnu/glibc/glibc-2.44.tar.xz
 libgcc_s and libstdc++: GCC 14, see ../debian-runtime/gcc-14-base_14.2.0-19_arm64.txt

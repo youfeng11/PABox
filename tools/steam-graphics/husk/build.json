@@ -2,10 +2,10 @@
   "rust": "1.99.1",
   "ndk": "29.0.13113456",
   "source": {
-    "file": "husk-0.0.41-source-3b5d57f.tar.gz",
-    "url": "https://github.com/xishanp/Husk/releases/download/v0.0.41/husk-0.0.41-source-3b5d57f.tar.gz",
-    "size": 142719053,
-    "sha256": "e3aef23e825e8efa13d2722d35c612c7181fea787685ea053c900a78d3d7c87a"
+    "file": "Husk-0.0.46.tar.gz",
+    "url": "https://codeload.github.com/xishanp/Husk/tar.gz/refs/tags/v0.0.46",
+    "size": 152330649,
+    "sha256": "53e2d8d5b1872ecdf1ab6ea88790d5b9825290bf159c16a0191701cb8aa84c79"
   },
   "sysroot": [
     {

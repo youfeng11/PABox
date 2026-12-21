@@ -93,7 +93,7 @@ def verify(path):
         if sizes:
             raise ValueError(f"Missing FEX components: {sorted(sizes)}")
         libraries = set()
-        with tarfile.open(fileobj=io.BytesIO(apk.read("assets/husk-0.0.41.tar.xz")), mode="r:xz") as archive:
+        with tarfile.open(fileobj=io.BytesIO(apk.read("assets/husk-0.0.46.tar.xz")), mode="r:xz") as archive:
             for entry in archive:
                 if not entry.isfile() or "/" in entry.name or entry.name in libraries:
                     raise ValueError(entry.name)

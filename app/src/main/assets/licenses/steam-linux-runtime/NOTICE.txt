@@ -1,9 +1,9 @@
 PABox Linux runtime components
 
-Husk 0.0.41 (Steam, Xvfb and System V semaphores)
+Husk 0.0.46 (Steam, Xvfb and System V semaphores)
 Copyright 2026 戏山 (xishanp). Apache-2.0, see husk-LICENSE and husk-NOTICE.
-Source: https://github.com/xishanp/Husk/releases/tag/v0.0.41
-Source archive: husk-0.0.41-source-3b5d57f.tar.gz
+Source: https://github.com/xishanp/Husk/releases/tag/v0.0.46
+Source archive: Husk-0.0.46.tar.gz (c6698022421553da1362bd78ab1587c5e0438823)
 PABox builds the desktop loader and the Steam game semaphore adapter from that
 source. Both compile the shared ipc_sem module extracted by ipc-module.patch.
 Changes include semaphore PID tracking, Steam thread lock callbacks,
@@ -14,7 +14,7 @@ pabox-husk.rs in tools/steam-graphics/.
 GNU libc and dynamic linker: LGPL-2.1-or-later, see glibc-COPYING.LIB.
 Ubuntu package copyright: husk-ubuntu-copyright
 Sources: https://launchpad.net/ubuntu/+source/glibc/2.39-0ubuntu8.12
-         https://github.com/xishanp/Husk/tree/v0.0.41/tools/loader
+         https://github.com/xishanp/Husk/tree/v0.0.46/tools/loader
 The guest libc comes from the corresponding Husk release. Companion libraries
 are from Ubuntu libc6 2.39-0ubuntu8.12 arm64. See tools/steam-graphics/pack-husk.py.
 
@@ -26,8 +26,8 @@ Binary archive: https://github.com/moio9/steam-arm64-termux/releases/tag/v0.1.7
 Archive SHA256: 29f497ecc26e73bdf3d55414bc39ea3020a534334c186b8ff61bc6b1a3c1230e
 Notices: tgcompat-LICENSE and glibc-COPYING.LIB
 
-glibc-worker v0.1.3 (game runtime and WebHelper GPU integration)
-Source: https://github.com/Eurya0x13/glibc-worker/tree/448a55ec3bb21b4e089a6653d6f490459e7a667e
+glibc-worker v0.1.4 (game runtime and WebHelper GPU integration)
+Source: https://github.com/Eurya0x13/glibc-worker/tree/f4eeb497c8290b4445f85518ca563a82d1d11a2f
 License: glibc-worker-LICENSE
 
 MobileGlues, SimpleFPEWrapper and MobileGL renderer notices are under

@@ -79,7 +79,7 @@ Steam 通过命名事件通知客户端读取命令。Husk 0.0.41 的 `semctl(GE
 
 | 输入 | 来源 |
 | --- | --- |
-| husk-0.0.41-source-3b5d57f.tar.gz、husk-arm64.tar.gz、husk-loader-0.0.41-aarch64.tar.gz | 上方 Husk Release |
+| husk-arm64.tar.gz | [Husk 0.0.46 Release](https://github.com/xishanp/Husk/releases/tag/v0.0.46) |
 | libc6_2.39-0ubuntu8.12_arm64.deb | [Ubuntu 快照中的 libc6 2.39-0ubuntu8.12 arm64](https://snapshot.ubuntu.com/ubuntu/20261120T000000Z/pool/main/g/glibc/libc6_2.39-0ubuntu8.12_arm64.deb) |
 | steam.zip、sdl3.zip、webkit.zip | [Steam Linux ARM64 发行清单](https://client-update.steamstatic.com/steam_client_linuxarm64) 同一版本的 bins_linuxarm64_linuxarm64、sdl3_linuxarm64_linuxarm64、webkit_linuxarm64_linuxarm64 压缩包 |
 | kernel、busybox.apk | [Alpine 3.22 ARM64 虚拟机内核](https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/aarch64/netboot/vmlinuz-virt) 和 [busybox-static](https://dl-cdn.alpinelinux.org/alpine/v3.22/main/aarch64/) |

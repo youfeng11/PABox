@@ -13,7 +13,7 @@ import java.util.function.BooleanSupplier
 
 /** GNU desktop runtime. Never put these libraries on the game's glibc-worker search path. */
 internal object HuskRuntime {
-    const val VERSION = "0.0.41"
+    const val VERSION = "0.0.46"
     const val BUNDLE = "husk-$VERSION"
     // Exact sizes for the pinned release. Detect incomplete upgrades without
     // re-reading the library contents on every launch.

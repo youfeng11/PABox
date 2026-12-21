@@ -114,11 +114,11 @@ def runtime(apk):
         raise ValueError("Link loop")
 
     output = {"runtime/bin/sh": data["shell-tools/usr/bin/bash"]}
-    with tarfile.open(fileobj=BytesIO(apk.read("assets/husk-0.0.41.tar.xz")), mode="r:xz") as bundle:
+    with tarfile.open(fileobj=BytesIO(apk.read("assets/husk-0.0.46.tar.xz")), mode="r:xz") as bundle:
         for entry in bundle:
             if not entry.isfile() or "/" in entry.name:
                 raise ValueError("Invalid Husk asset")
-            output["runtime/husk-0.0.41/" + entry.name] = bundle.extractfile(entry).read()
+            output["runtime/husk-0.0.46/" + entry.name] = bundle.extractfile(entry).read()
     queue = deque(["ld-linux-aarch64.so.1", "libz.so.1", "libuuid.so.1", "libasound.so.2",
                    "libresolv.so.2", "libm.so.6", "libpthread.so.0", "libdl.so.2", "libbsd.so.0",
                    "librt.so.1", "libgcc_s.so.1", "libstdc++.so.6", "libutil.so.1"])

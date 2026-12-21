@@ -52,7 +52,7 @@ FIFO 申请 4 KiB 容量，内核可按页大小向上取整。线程使用音�
 
 ## Linux 运行环境
 
-- 桌面使用 [Husk 0.0.41](https://github.com/xishanp/Husk/releases/tag/v0.0.41)。Xvfb、Steam、授权探针、工坊证书工具和 WebHelper 浏览器进程以 `files/steam-runtime` 为根目录，优先加载配套 glibc 2.39。第一次运行关闭路径缓存，成功提交游戏画面后为后续会话启用。
+- 桌面使用 [Husk 0.0.46](https://github.com/xishanp/Husk/releases/tag/v0.0.46)。Xvfb、Steam、授权探针、工坊证书工具和 WebHelper 浏览器进程以 `files/steam-runtime` 为根目录，优先加载配套 glibc 2.39。第一次运行关闭路径缓存，成功提交游戏画面后为后续会话启用。
 - Husk 处理临时路径、Unix 套接字、子进程、桌面 POSIX 共享内存和进程路径。各发行版常用的三个 CA 文件路径通过相对链接指向同一个证书包。桌面仅预加载 PABox 的 Steam 适配库和同 UID 连接查询库。
 - 游戏和 WebHelper GPU 子进程在 Husk 之外使用独立加载器，仍需 POSIX 共享内存适配。WebHelper GPU 保留 `native-compat` 的加载器和配套 GNU 库。
 - `profile` 保留在原位。容器锁保护会话创建、相对链接切换和清理。临时目录和共享内存指向同一会话，清理时只移除本次会话的链接，不跟随链接进入游戏目录。

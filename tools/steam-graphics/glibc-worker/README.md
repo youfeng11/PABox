@@ -2,7 +2,7 @@
 
 ## Runtime
 
-The game and WebHelper bridges use [glibc-worker v0.1.3](https://github.com/Eurya0x13/glibc-worker/releases/tag/v0.1.3).
+The game and WebHelper bridges use [glibc-worker v0.1.4](https://github.com/Eurya0x13/glibc-worker/releases/tag/v0.1.4).
 The ARM64 SDK supplies its core libraries under `prefixes/core` and the
 matching loader and libc under `borrowed`. Rebuild both hosts with the same SDK
 and update the asset directory in SteamRuntimeProvisioner and the lab probe

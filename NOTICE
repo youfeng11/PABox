@@ -64,17 +64,17 @@ SimpleFPEWrapper (LGPL-3.0), revision 566fb5f1eafea84af5ede4938de87b886862b076
 https://github.com/MobileGL-Dev/SimpleFPEWrapper/tree/566fb5f1eafea84af5ede4938de87b886862b076
 Their licenses and dependency notices are in app/src/main/assets/licenses/mobile-renderer/.
 
-The direct GPU presenter uses glibc-worker v0.1.3 (GPL-3.0) and the matched
+The direct GPU presenter uses glibc-worker v0.1.4 (GPL-3.0) and the matched
 GNU loader and libc from its published ARM64 SDK. The source revision is
-https://github.com/Eurya0x13/glibc-worker/tree/448a55ec3bb21b4e089a6653d6f490459e7a667e.
+https://github.com/Eurya0x13/glibc-worker/tree/f4eeb497c8290b4445f85518ca563a82d1d11a2f.
 Its source tree provides the GNU runtime build recipes and patches. License
 texts are included in app/src/main/assets/licenses/steam-linux-runtime.
 The PABox-side bridge and its build are in tools/steam-graphics/glibc-worker.
 The WebHelper GPU process also uses glibc-worker for native EGL/GLES.
 See tools/steam-graphics/desktop/build-webhelper.py.
 
-Husk 0.0.41             Apache License 2.0     Copyright 2026 戏山 (xishanp)
-                        https://github.com/xishanp/Husk/releases/tag/v0.0.41
+Husk 0.0.46             Apache License 2.0     Copyright 2026 戏山 (xishanp)
+                        https://github.com/xishanp/Husk/releases/tag/v0.0.46
                         PABox builds a desktop loader with its own Steam startup callbacks
                         and Android system font access. The Steam game IPC adapter also uses
                         Husk's file-backed semaphore implementation with per-member PID tracking.
@@ -100,9 +100,9 @@ runtime, locale data and source notices. The optional Steam client is
 downloaded from Valve on demand.
 
 FEX                     MIT License          Copyright (c) 2019 Ryan Houdek
-                        FEX-2610 from https://github.com/FEX-Emu/FEX.
+                        FEX-2612.1 from https://github.com/FEX-Emu/FEX.
                         Local changes and rebuild instructions are in tools/fex.
-                        FEXServer and GL thunks from DroidDeck-Components, fex-2610-r5.
+                        FEXServer and GL thunks from DroidDeck-Components, fex-2612-r30.
                         See app/src/main/assets/licenses/fex for third-party notices.
 
 Mesa                   MIT License          Copyright (c) The Mesa 3D Graphics
