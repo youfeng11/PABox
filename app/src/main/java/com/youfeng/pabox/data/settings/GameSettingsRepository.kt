@@ -25,7 +25,7 @@ internal data class GameSettings(
     val editorScale: Float = 1f,
     val preferMobileGL: Boolean = false,
     val mobileGLBackend: MobileGLBackend = MobileGLBackend.GLES,
-    val uiScalePercent: Int = 100,
+    val uiScalePercent: Int = GameUiScale.DEFAULT,
 )
 
 /** Shared by the launcher and the in-game menu. Only changed preferences are written. */
@@ -64,6 +64,7 @@ internal class GameSettingsRepository(
             )
         ) { old, new ->
             if (old.resolutionPercent != new.resolutionPercent) store.setRenderScalePercent(new.resolutionPercent)
+            if (old.uiScalePercent != new.uiScalePercent) store.setUiScalePercent(new.uiScalePercent)
             if (old.frameRate != new.frameRate) store.setFrameRateLimit(new.frameRate)
             if (old.showFps != new.showFps) store.setFpsVisible(new.showFps)
             if (old.mobileGLBackend != new.mobileGLBackend) store.setMobileGLBackend(new.mobileGLBackend)

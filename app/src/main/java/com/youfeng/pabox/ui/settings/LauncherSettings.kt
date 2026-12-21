@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import com.youfeng.pabox.R
 import com.youfeng.pabox.data.settings.FrameRateLimit
 import com.youfeng.pabox.data.settings.GameSettings
+import com.youfeng.pabox.data.settings.GameUiScale
 import com.youfeng.pabox.data.settings.MobileGLBackend
 import com.youfeng.pabox.data.settings.ResolutionScale
 import com.youfeng.pabox.steam.account.SteamAccountState
@@ -58,7 +59,7 @@ import com.youfeng.pabox.ui.common.summaryResource
 import com.youfeng.pabox.ui.common.touchTarget
 import kotlin.math.roundToInt
 
-internal enum class DisplayPicker { Resolution, FrameRate, Backend }
+internal enum class DisplayPicker { Resolution, UiScale, FrameRate, Backend }
 
 @Composable
 internal fun LauncherSettingsScreen(
@@ -126,20 +127,23 @@ private fun GraphicsSettings(
     onChange: (SettingChange) -> Unit,
 ) {
     SettingsGroup(R.string.settings_group_display) {
-        ValueRow(0, 4, R.drawable.ic_resolution, R.string.steam_resolution, "${settings.resolutionPercent}%") {
+        ValueRow(0, 5, R.drawable.ic_resolution, R.string.steam_resolution, "${settings.resolutionPercent}%") {
             select(DisplayPicker.Resolution)
         }
         ValueRow(
-            1, 4, R.drawable.ic_speed, R.string.steam_max_fps,
+            1, 5, R.drawable.ic_ui_scale, R.string.game_ui_scale, "${settings.uiScalePercent}%",
+        ) { select(DisplayPicker.UiScale) }
+        ValueRow(
+            2, 5, R.drawable.ic_speed, R.string.steam_max_fps,
             stringResource(R.string.steam_fps_value, settings.frameRate.fps),
         ) { select(DisplayPicker.FrameRate) }
         ToggleRow(
-            ListItemDefaults.segmentedShapes(2, 4), R.drawable.ic_fps, R.string.steam_show_fps, settings.showFps,
+            ListItemDefaults.segmentedShapes(3, 5), R.drawable.ic_fps, R.string.steam_show_fps, settings.showFps,
         ) {
             onChange(SettingChange.FpsVisible(it))
         }
         ToggleRow(
-            ListItemDefaults.segmentedShapes(3, 4), R.drawable.ic_fullscreen, R.string.steam_fullscreen, settings.fullscreen,
+            ListItemDefaults.segmentedShapes(4, 5), R.drawable.ic_fullscreen, R.string.steam_fullscreen, settings.fullscreen,
             R.string.steam_fullscreen_summary,
         ) { onChange(SettingChange.Fullscreen(it)) }
     }
@@ -275,38 +279,15 @@ internal fun DisplayPickerDialog(
     val context = LocalContext.current
     val (resolutionPercent, frameRate) = settings
     when (picker) {
-        DisplayPicker.Resolution -> {
-            var percent by rememberSaveable(resolutionPercent) { mutableStateOf(resolutionPercent) }
-            AlertDialog(
-                onDismissRequest = dismiss,
-                title = { Text(stringResource(R.string.steam_resolution)) },
-                text = {
-                    Column {
-                        Text("$percent%", style = MaterialTheme.typography.titleLarge)
-                        val slider = rememberSliderState(
-                            value = percent.toFloat(),
-                            steps = ResolutionScale.MAX - ResolutionScale.MIN - 1,
-                            trackRange = ResolutionScale.MIN.toFloat()..ResolutionScale.MAX.toFloat(),
-                        )
-                        slider.value = percent.toFloat()
-                        Slider(
-                            state = slider,
-                            onValueChange = { percent = ResolutionScale.clamp(it.roundToInt()) },
-                        )
-                        Text(stringResource(R.string.steam_resolution_restart))
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        if (percent != resolutionPercent) onChange(SettingChange.Resolution(percent))
-                        dismiss()
-                    }) { Text(stringResource(android.R.string.ok)) }
-                },
-                dismissButton = {
-                    TextButton(onClick = dismiss) { Text(stringResource(android.R.string.cancel)) }
-                },
-            )
-        }
+        DisplayPicker.Resolution -> PercentageDialog(
+            R.string.steam_resolution, R.string.steam_resolution_restart,
+            resolutionPercent, ResolutionScale.MIN..ResolutionScale.MAX, dismiss,
+        ) { onChange(SettingChange.Resolution(it)) }
+
+        DisplayPicker.UiScale -> PercentageDialog(
+            R.string.game_ui_scale, R.string.game_ui_scale_restart,
+            settings.uiScalePercent, GameUiScale.MIN..GameUiScale.MAX step GameUiScale.STEP, dismiss,
+        ) { onChange(SettingChange.UiScale(it)) }
 
         DisplayPicker.Backend -> OptionDialog(
             title = stringResource(R.string.mobilegl_backend),
@@ -346,4 +327,42 @@ private fun SettingsPreview() {
     PABoxTheme {
         LauncherSettingsScreen(GameSettings(preferMobileGL = true), {}, SteamAccountState.READY, {}, {}, {})
     }
+}
+
+@Composable
+private fun PercentageDialog(
+    @StringRes title: Int,
+    @StringRes hint: Int,
+    initial: Int,
+    range: IntProgression,
+    dismiss: () -> Unit,
+    save: (Int) -> Unit,
+) {
+    var percent by rememberSaveable(title, initial) { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text(stringResource(title)) },
+        text = {
+            Column {
+                Text("$percent%", style = MaterialTheme.typography.titleLarge)
+                val slider = rememberSliderState(
+                    value = percent.toFloat(),
+                    steps = (range.last - range.first) / range.step - 1,
+                    trackRange = range.first.toFloat()..range.last.toFloat(),
+                )
+                slider.value = percent.toFloat()
+                Slider(state = slider, onValueChange = { percent = it.roundToInt() })
+                Text(stringResource(hint))
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (percent != initial) save(percent)
+                dismiss()
+            }) { Text(stringResource(android.R.string.ok)) }
+        },
+        dismissButton = {
+            TextButton(onClick = dismiss) { Text(stringResource(android.R.string.cancel)) }
+        },
+    )
 }

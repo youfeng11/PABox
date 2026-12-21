@@ -62,6 +62,8 @@
     <string name="steam_fps_value">%1$d FPS</string>
     <string name="steam_hide_fps">隐藏 FPS</string>
     <string name="steam_resolution">分辨率</string>
+    <string name="game_ui_scale">界面缩放</string>
+    <string name="game_ui_scale_restart">调整游戏菜单和文字大小，下次启动游戏时生效。</string>
     <string name="steam_resolution_restart">分辨率将在下次启动游戏时生效。</string>
     <string name="steam_toggle_controls">显示或隐藏屏幕按键</string>
     <string name="steam_edit_controls">编辑屏幕按键</string>

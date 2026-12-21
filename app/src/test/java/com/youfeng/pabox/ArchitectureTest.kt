@@ -437,6 +437,16 @@ class ArchitectureTest {
         assertEquals(listOf(false, true), writes)
     }
 
+    @Test fun gameUiScaleSnapsAndDoesNotChangeResolution() {
+        val initial = GameSettings(resolutionPercent = 75)
+        val model = SettingsViewModel(GameSettingsRepository(initial) { _, _ -> })
+        assertEquals(100, model.state.value.uiScalePercent)
+        for ((input, expected) in listOf(0 to 50, 107 to 105, 108 to 110, 200 to 150)) {
+            model.applyChange(SettingChange.UiScale(input))
+            assertEquals(initial.copy(uiScalePercent = expected), model.state.value)
+        }
+    }
+
     @Test fun debugModeIsOptInAndPersistsChangesOnly() {
         val writes = mutableListOf<Boolean>()
         val store = GameSettingsRepository(GameSettings()) { _, next -> writes.add(next.debugMode) }

@@ -66,6 +66,8 @@
     <string name="steam_fps_value">%1$d FPS</string>
     <string name="steam_hide_fps">Ocultar FPS</string>
     <string name="steam_resolution">Resolución</string>
+    <string name="game_ui_scale">Escala de la interfaz</string>
+    <string name="game_ui_scale_restart">El tamaño de los menús y el texto cambiará la próxima vez que inicies el juego.</string>
     <string name="steam_resolution_restart">La resolución cambiará la próxima vez que inicies el juego.</string>
     <string name="steam_toggle_controls">Mostrar u ocultar los controles en pantalla</string>
     <string name="steam_edit_controls">Editar controles en pantalla</string>

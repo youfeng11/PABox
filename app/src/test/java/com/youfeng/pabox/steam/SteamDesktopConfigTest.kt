@@ -48,6 +48,15 @@ class SteamDesktopConfigTest {
         assertTrue(initial.canReuse(initial, gameRunning = false))
     }
 
+    @Test fun uiScaleOnlyChangesTheGameInterface() {
+        val settings = GameSettings(resolutionPercent = 75)
+        val base = SteamDesktopConfig.forViewport(1920, 1080, settings, Locale.CHINA)
+        val larger = SteamDesktopConfig.forViewport(1920, 1080, settings.copy(uiScalePercent = 125), Locale.CHINA)
+        assertEquals(base.copy(gameUiScale = "1.687500"), larger)
+        assertFalse(base.canReuse(larger, gameRunning = false))
+        assertTrue(base.canReuse(larger, gameRunning = true))
+    }
+
     @Test fun viewportFollowsSettingsSnapshotAndKeepsLocaleIndependentDecimals() {
         val settings = GameSettings(resolutionPercent = 25, uiScalePercent = 110)
         val smooth = SteamDesktopConfig.forViewport(1920, 1080, settings, Locale.GERMANY)

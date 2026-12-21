@@ -83,7 +83,12 @@ class InstanceSettings(instanceName: String, private val global: LauncherPrefere
         }
     }
 
-    fun getUiScalePercent(): Int = preferences.getInt(prefix + "ui_scale_pct", 100)
+    fun getUiScalePercent(): Int =
+        GameUiScale.normalize(preferences.getInt(prefix + "ui_scale_pct", GameUiScale.DEFAULT))
+
+    fun setUiScalePercent(percent: Int) {
+        preferences.edit { putInt(prefix + "ui_scale_pct", GameUiScale.normalize(percent)) }
+    }
 
     fun isHapticFeedback(): Boolean = preferences.getBoolean(prefix + "haptic", global.isHapticFeedback())
 
