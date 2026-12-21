@@ -1,0 +1,22 @@
+// Experimental debug application only. Pass -I explicitly.
+gradle.beforeProject { proj ->
+    if (proj.path == ':app') {
+        def path = System.getenv('PABOX_FEX_LAB')
+        if (!path || !new File(path).isAbsolute()) {
+            throw new GradleException('PABOX_FEX_LAB must point to the prepared absolute work directory')
+        }
+        def lab = new File(path)
+        if (!new File(lab, 'assets/steam-desktop.sh').isFile() ||
+            !new File(lab, 'jnilibs/arm64-v8a/libpabox_fexld.so').isFile()) {
+            throw new GradleException('Missing lab assets. Run prepare.py first.')
+        }
+        proj.layout.buildDirectory.set(new File(lab, 'apk'))
+        proj.pluginManager.withPlugin('com.android.application') {
+            proj.androidComponents.finalizeDsl { dsl ->
+                dsl.buildTypes.debug.applicationIdSuffix = '.fexlab'
+                dsl.sourceSets.debug.jniLibs.srcDir(new File(lab, 'jnilibs'))
+                dsl.sourceSets.debug.assets.srcDir(new File(lab, 'assets'))
+            }
+        }
+    }
+}

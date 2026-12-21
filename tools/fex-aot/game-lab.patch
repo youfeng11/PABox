@@ -1,0 +1,111 @@
+--- a/Source/Tools/FEXInterpreter/FEXInterpreter.cpp
++++ b/Source/Tools/FEXInterpreter/FEXInterpreter.cpp
+@@ -384,6 +384,51 @@
+   return FEXFD;
+ }
+
++// Opt-in integration test only. Compare the overlay with the local 1.02
++// executable before folding any of its calls. Do not enable other FEX guests.
++static bool EnableGameLab(const char *program) {
++  const char *original = std::getenv("PABOX_LAB_REFERENCE");
++  const char *mode = std::getenv("PABOX_LAB_IR");
++  if (!original || !mode || std::strcmp(mode, "7") || !std::getenv("PABOX_ISOLATED_GAME") ||
++      !std::strstr(program, "/com.youfeng.pabox.fexlab/files/steam-runtime/pa") ||
++      !std::strstr(program, "/local-game-") ||
++      !std::strrchr(program, '/') || std::strcmp(std::strrchr(program, '/') + 1, "PrisonArchitect.x86_64"))
++    return false;
++  auto a = std::fopen(original, "rb");
++  auto b = std::fopen(program, "rb");
++  bool good = a && b;
++  struct Range { long pc; size_t length; };
++  static constexpr Range regions[] = {
++    // The installed NeedsSystemPatch removes the original call at 0xc1e041.
++    // Only enable the remaining sites and compare them with the stock image.
++    {0x400000, 64}, {0x400000 + 0x40, 56}, {0xdb84ad,0xdb86af-0xdb84ad},
++    {0xbd2278, 8}, {0xc89fcf, 8},
++     {0xbf79c0,64}, {0xdc9580,7}, {0xa741b0,15},
++    {0xdc82b0,32}, {0xdc7d70,27}, {0xd9b8e0,123}, {0xd13940,12},
++    {0xd17220,5}, {0xb1b090,37}, {0xb15990,335}, {0xdca270,16},
++    {0x101e3d0,4}, {0x1020150,4}
++  };
++  uint8_t before[1024], after[1024];
++  for (auto [pc,n] : regions) {
++    if (!good) break;
++    long offset = pc - 0x400000;
++    good = n <= sizeof(before) && !std::fseek(a, offset, SEEK_SET) && !std::fseek(b, offset, SEEK_SET) &&
++      std::fread(before, 1, n, a) == n && std::fread(after, 1, n, b) == n && !std::memcmp(before, after, n);
++    if (!good) fprintf(stderr,"PA-IR mismatch at %lx\n",pc);
++  }
++  if (good) {
++    uint64_t entry{};
++    good = std::fseek(b,0,SEEK_END)==0 && std::ftell(b)==15505792 &&
++           !std::fseek(b,24,SEEK_SET) && std::fread(&entry,1,8,b)==8 && entry==0x6d2ba0;
++  }
++  if (a) std::fclose(a);
++  if (b) std::fclose(b);
++  if (good) PAExperiment::Enabled = 13;
++  fprintf(stderr, "PA-IR isolated game checks %s\n", good ? "passed" : "failed");
++  return good;
++}
++
++
+ int main(int argc, char** argv, char** const envp) {
+   auto SBRKPointer = FEX::SBRKAllocations::DisableSBRKAllocations();
+   FEXCore::Allocator::GLIBCScopedFault GLIBFaultScope;
+@@ -405,7 +450,7 @@
+   auto Args = ArgsLoader->Get();
+   auto ParsedArgs = ArgsLoader->GetParsedArgs();
+   auto Program = FEX::Config::GetApplicationNames(Args, ExecutedWithFD, FEXFD);
+-  if (FEXFD == -1) PAExperiment::Configure(Program.ProgramPath.c_str());
++  if (FEXFD == -1 && !EnableGameLab(Program.ProgramPath.c_str())) PAExperiment::Configure(Program.ProgramPath.c_str());
+   if (Program.ProgramPath.empty() && FEXFD == -1) {
+     // Early exit if we weren't passed an argument
+     return 0;
+@@ -447,6 +492,12 @@
+     return -1;
+   }
+
++  if (const char *Root = std::getenv("FEX_ROOTFS")) {
++    if (std::getenv("PABOX_ISOLATED_GAME")) {
++      fprintf(stderr, "FEX lab: using supplied root=%s, program=%s, fd=%d, aux=%lu\n", Root,Program.ProgramPath.c_str(), FEXFD,getauxval(AT_EXECFD));
++      FEXCore::Config::Set(FEXCore::Config::CONFIG_ROOTFS, Root);
++    }
++  }
+   FEX_CONFIG_OPT(LDPath, ROOTFS);
+   FEX_CONFIG_OPT(Environment, ENV);
+   FEX_CONFIG_OPT(HostEnvironment, HOSTENV);
+@@ -493,6 +544,8 @@
+     putenv(HostEnv.data());
+   }
+
++  if (std::getenv("PABOX_ISOLATED_GAME"))
++    fprintf(stderr, "FEX lab: resolved root=%s file=%s\n", LDPath().c_str(),Program.ProgramPath.c_str());
+   ELFCodeLoader Loader {Program.ProgramPath, FEXFD, LDPath(), Args, ParsedArgs, envp, &Environment};
+   FEXCore::Config::Set(FEXCore::Config::CONFIG_IS64BIT_MODE, Loader.Is64BitMode() ? "1" : "0");
+
+--- a/Source/Tools/LinuxEmulation/LinuxSyscalls/Syscalls/Passthrough.cpp
++++ b/Source/Tools/LinuxEmulation/LinuxSyscalls/Syscalls/Passthrough.cpp
+@@ -464,7 +464,12 @@
+     REGISTER_SYSCALL_IMPL_X64(waitid, SyscallPassthrough5<SYSCALL_DEF(waitid)>);
+     REGISTER_SYSCALL_IMPL_X64(pselect6, SyscallPassthrough6<SYSCALL_DEF(pselect6)>);
+     REGISTER_SYSCALL_IMPL_X64(ppoll, SyscallPassthrough5<SYSCALL_DEF(ppoll)>);
+-    REGISTER_SYSCALL_IMPL_X64(set_robust_list, SyscallPassthrough2<SYSCALL_DEF(set_robust_list)>);
++    // Android applications cannot register a second robust-futex list for the host thread.
++    if (getenv("PABOX_ISOLATED_GAME")) {
++      REGISTER_SYSCALL_IMPL_X64(set_robust_list, [](FEXCore::Core::CpuStateFrame*, uint64_t, uint64_t) -> uint64_t {return -ENOSYS;});
++    } else {
++      REGISTER_SYSCALL_IMPL_X64(set_robust_list, SyscallPassthrough2<SYSCALL_DEF(set_robust_list)>);
++    }
+     REGISTER_SYSCALL_IMPL_X64(get_robust_list, SyscallPassthrough3<SYSCALL_DEF(get_robust_list)>);
+     REGISTER_SYSCALL_IMPL_X64(sync_file_range, SyscallPassthrough4<SYSCALL_DEF(sync_file_range)>);
+     REGISTER_SYSCALL_IMPL_X64(vmsplice, SyscallPassthrough4<SYSCALL_DEF(vmsplice)>);
+--- a/FEXCore/Source/Interface/Core/PAExperiment.h
++++ b/FEXCore/Source/Interface/Core/PAExperiment.h
+@@ -76,6 +76,7 @@
+   }
+   auto code = reinterpret_cast<const unsigned char*>(pc);
+   if (dest == 0xb327a0) {
++    if (std::getenv("PABOX_ISOLATED_GAME")) return false;
+     return code[5] == 0xf6 && code[6] == 0x40 && code[7] == 0x64 && code[8] == 4;
+   }
+   return code[5] == 0x84 && code[6] == 0xc0;

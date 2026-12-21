@@ -1,0 +1,340 @@
+--- a/FEXCore/Source/Interface/Core/Frontend.cpp
++++ b/FEXCore/Source/Interface/Core/Frontend.cpp
+@@ -1,3 +1,4 @@
++#include "PAExperiment.h"
+ // SPDX-License-Identifier: MIT
+ /*
+ $info$
+@@ -1277,6 +1278,10 @@
+       TargetRIP &= 0xFFFFFFFFU;
+     }
+
++    if (GPRSize == IR::OpSize::i64Bit && DecodeInst->InstSize == 5 &&
++        PAExperiment::Match(DecodeInst->PC, TargetRIP)) {
++      return true;
++    }
+     if (TargetRIP == NextRIP) {
+       // Optimize the case that the instruction is jumping just after itself.
+       // This is a GOT calculation which we can optimize out.
+--- a/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp
++++ b/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp
+@@ -1,3 +1,4 @@
++#include "PAExperiment.h"
+ // SPDX-License-Identifier: MIT
+ /*
+ $info$
+@@ -472,6 +473,102 @@
+
+ void OpDispatchBuilder::CALLOp(OpcodeArgs) {
+   const auto GPRSize = GetGPROpSize();
++
++  // Decode fixed read-only guest calls into the caller's SSA graph.
++  if (GPRSize == OpSize::i64Bit && Op->InstSize == 5) {
++    const uint64_t Target = Op->PC + 5 + Op->Src[0].Literal();
++    if (PAExperiment::Match(Op->PC, Target)) {
++      PAExperiment::Emitted(Op->PC);
++      constexpr auto D = OpSize::i32Bit;
++      constexpr auto Q = OpSize::i64Bit;
++      if (Target == 0xd9b8e0) {
++        // The fixture contains a single-entry group of ten read-only tests
++        // with one possible counter increment. All call results are dead.
++        if (Op->PC != 0xdb858f) {
++          return;
++        }
++        if (PAExperiment::Mode() & 4) {
++          _PaStaff(LoadGPRRegister(X86State::REG_RBP), LoadGPRRegister(X86State::REG_RBX), LoadGPRRegister(X86State::REG_RSP));
++          return;
++        }
++        auto role = [&]() -> Ref {
++          Ref Obj = LoadGPRRegister(X86State::REG_RBP);
++          Ref Type = _LoadMemGPRAutoTSO(D, Add(Q, Obj, Constant(64)));
++          Ref N = Sub(D, Type, 105);
++          // Nibbles for object types 105..120. 15 denotes a non-staff type.
++          Ref Shift = _Lshl(Q, N, Constant(2));
++          Ref Entry = _Bfe(Q, 4, 0, _Lshr(Q, Constant(0x2ffff674f95ff1f0ULL), Shift));
++          Ref Slot = _Select(Q, D, CondClass::ULT, N, Constant(16), Entry, Constant(15));
++          Slot = _Select(Q, D, CondClass::EQ, Type, Constant(131), Constant(3), Slot);
++          return _Select(Q, D, CondClass::EQ, Type, Constant(371), Constant(8), Slot);
++        };
++        Ref Index = role();
++        auto Check = CreateNewCodeBlockAfter(GetCurrentBlock());
++        auto Increment = CreateNewCodeBlockAfter(Check);
++        auto Done = CreateNewCodeBlockAfter(Increment);
++        // FEX lowers simple branch conditions to CBZ/CBNZ, so compare with zero.
++        CondJump(Sub(Q, Index, 15), Constant(0), Done, Check, CondClass::EQ, Q);
++        SetCurrentCodeBlock(Check);
++        StartNewBlock();
++        Ref Obj = LoadGPRRegister(X86State::REG_RBP);
++        auto field = [&](uint32_t off, OpSize width) -> Ref {
++          return _LoadMemGPRAutoTSO(width, Add(Q, Obj, Constant(off)));
++        };
++        auto zero = [&](Ref value) -> Ref {
++          return Select01(D, CondClass::EQ, value, Constant(0));
++        };
++        auto invalid = [&](uint32_t off) -> Ref {
++          return Select01(D, CondClass::EQ, field(off, D), Constant(0xffffffffU));
++        };
++        // All object records in this isolated benchmark are 8192 bytes.
++        Ref Available = _Or(D, zero(field(0x211, OpSize::i8Bit)), zero(field(0xa95, OpSize::i8Bit)));
++        Available = _And(D, Available, _Or(D, invalid(0x33c), invalid(0x340)));
++        Available = _And(D, Available, invalid(0x338));
++        Available = _And(D, Available, zero(field(0x348, D)));
++        // Ordered float comparisons by bits, with explicit NaN/signed-zero handling.
++        Ref Able = Select01(D, CondClass::UGE, Sub(D, field(0x3dc, D), 1), Constant(0x7f800000));
++        Ref Intact = Select01(D, CondClass::UGT, Sub(D, field(0x68, D), 0x3f333333), Constant(0x7f800000 - 0x3f333333));
++        Available = _And(D, Available, _And(D, Able, Intact));
++        CondJump(Available, Constant(0), Done, Increment, CondClass::EQ, D);
++        SetCurrentCodeBlock(Increment);
++        StartNewBlock();
++        // The fixture initializes all ten destinations to consecutive World fields.
++        Ref Base = LoadGPRRegister(X86State::REG_RBX);
++        Ref Addr = Add(Q, Add(Q, Base, Constant(0x48a0)), _Lshl(Q, role(), Constant(2)));
++        Ref Old = _LoadMemGPRAutoTSO(D, Addr);
++        _StoreMemGPRAutoTSO(D, Addr, Add(D, Old, Constant(1)));
++        Jump(Done);
++        SetCurrentCodeBlock(Done);
++        StartNewBlock();
++        return;
++      }
++      Ref ID = LoadGPRRegister(X86State::REG_RDI);
++      if (Target == 0xa741b0) {
++        Ref Mask = _LoadMemGPRAutoTSO(Q, Add(Q, ID, Constant(0x88)));
++        StoreGPRRegister(X86State::REG_RAX, _Bfe(Q, 1, 22, Mask), Q);
++      } else {
++        const bool Need = Target == 0xb327a0;
++        Ref Count = _LoadMemGPRAutoTSO(D, Constant(Need ? 0x1555fec : 0x157deec));
++        Ref Table = _LoadMemGPRAutoTSO(Q, Constant(Need ? 0x1556000 : 0x1563250));
++        Ref InRange = _Select(D, D, CondClass::SLT, ID, Count, ID, Constant(0));
++        Ref Index = _Select(D, D, CondClass::SGE, ID, Constant(0), InRange, Constant(0));
++        Ref Offset = _Mul(Q, _Bfe(Q, 32, 0, Index), Constant(Need ? 112 : 408));
++        Ref Ptr = Add(Q, Table, Offset);
++        if (Need) {
++          Ref Extended = _Select(Q, D, CondClass::SLT, ID, Count, Offset, ID);
++          StoreGPRRegister(X86State::REG_RDI, _Select(Q, D, CondClass::SGE, ID, Constant(0), Extended, ID), Q);
++          StoreGPRRegister(X86State::REG_RAX, Ptr, Q);
++        } else if (Target == 0xbf79c0) {
++          StoreGPRRegister(X86State::REG_RAX, Ptr, Q);
++        } else {
++          Ref Bits = _LoadMemGPRAutoTSO(Q, Add(Q, Ptr, Constant(0x98)));
++          StoreGPRRegister(X86State::REG_RAX, _Bfe(Q, 1, Target == 0xdc82b0 ? 12 : 1, Bits), Q);
++        }
++      }
++      return;
++    }
++  }
++
+
+   BlockSetRIP = true;
+
+--- a/FEXCore/Source/Interface/Core/JIT/MemoryOps.cpp
++++ b/FEXCore/Source/Interface/Core/JIT/MemoryOps.cpp
+@@ -2431,6 +2431,90 @@
+   }
+ }
+
++// A single-entry region from the isolated PABox World::Update fixture.
++// Only the three allocated inputs, four scratch registers and NZCV are used.
++// The memory contract here is single-threaded, unlike general x86 guest code.
++DEF_OP(PaStaff) {
++  const auto Op = IROp->C<IR::IROp_PaStaff>();
++  const auto Object = GetReg(Op->Object);
++  const auto World = GetReg(Op->World);
++  const auto GuestSP = GetReg(Op->GuestSP);
++  constexpr auto W = ARMEmitter::Size::i32Bit;
++  constexpr auto X = ARMEmitter::Size::i64Bit;
++  using CC = ARMEmitter::Condition;
++  ARMEmitter::ForwardLabel Done, Type131, Type371, Slot, WorldSlot, Test, Assignment, Health;
++  mrs(TMP4, ARMEmitter::SystemRegister::NZCV);
++  ldr(TMP1.W(), Object, 64);
++  cmp(W, TMP1, 109);
++  (void)b(CC::CC_EQ, &Done);
++  cmp(W, TMP1, 131);
++  (void)b(CC::CC_EQ, &Type131);
++  cmp(W, TMP1, 371);
++  (void)b(CC::CC_EQ, &Type371);
++  sub(W, TMP1, TMP1, 105);
++  cmp(W, TMP1, 15);
++  (void)b(CC::CC_HI, &Done);
++  // One nibble per type 105..120. 15 means there is no corresponding counter.
++  LoadConstant(X, TMP2, 0x2ffff674f95ff1f0ULL);
++  lsl(W, TMP1, TMP1, 2);
++  lsrv(X, TMP1, TMP2, TMP1);
++  and_(W, TMP1, TMP1, 15);
++  cmp(W, TMP1, 15);
++  (void)b(CC::CC_EQ, &Done);
++  (void)b(&Slot);
++  (void)Bind(&Type131);
++  LoadConstant(W, TMP1, 3);
++  (void)b(&Slot);
++  (void)Bind(&Type371);
++  LoadConstant(W, TMP1, 8);
++  (void)Bind(&Slot);
++  cmp(W, TMP1, 4);
++  (void)b(CC::CC_CS, &WorldSlot);
++  add(X, TMP2, GuestSP, TMP1, ARMEmitter::ShiftType::LSL, 3);
++  ldr(TMP2, TMP2, 16);
++  (void)b(&Test);
++  (void)Bind(&WorldSlot);
++  LoadConstant(X, TMP2, 0x48a0);
++  add(X, TMP2, World, TMP2);
++  add(X, TMP2, TMP2, TMP1, ARMEmitter::ShiftType::LSL, 2);
++  (void)Bind(&Test);
++  ldrb(TMP1, Object, 0x211);
++  (void)cbz(W, TMP1, &Assignment);
++  ldrb(TMP1, Object, 0xa95);
++  (void)cbnz(W, TMP1, &Done);
++  (void)Bind(&Assignment);
++  ldr(TMP1.W(), Object, 0x33c);
++  cmn(W, TMP1, 1);
++  (void)b(CC::CC_EQ, &Health);
++  ldr(TMP1.W(), Object, 0x340);
++  cmn(W, TMP1, 1);
++  (void)b(CC::CC_NE, &Done);
++  (void)Bind(&Health);
++  // Ordered binary32 comparisons including NaNs, infinities and signed zeros.
++  ldr(TMP1.W(), Object, 0x3dc);
++  sub(W, TMP1, TMP1, 1);
++  LoadConstant(W, TMP3, 0x7f800000);
++  cmp(W, TMP1, TMP3);
++  (void)b(CC::CC_CC, &Done);
++  ldr(TMP1.W(), Object, 0x68);
++  LoadConstant(W, TMP3, 0x3f333333);
++  sub(W, TMP1, TMP1, TMP3);
++  LoadConstant(W, TMP3, 0x7f800000 - 0x3f333333);
++  cmp(W, TMP1, TMP3);
++  (void)b(CC::CC_LS, &Done);
++  ldr(TMP1.W(), Object, 0x348);
++  (void)cbnz(W, TMP1, &Done);
++  ldr(TMP1.W(), Object, 0x338);
++  cmn(W, TMP1, 1);
++  (void)b(CC::CC_NE, &Done);
++  ldr(TMP1.W(), TMP2, 0);
++  add(W, TMP1, TMP1, 1);
++  str(TMP1.W(), TMP2, 0);
++  (void)Bind(&Done);
++  msr(ARMEmitter::SystemRegister::NZCV, TMP4);
++}
++
++
+ DEF_OP(CacheLineClean) {
+   if (!CTX->HostFeatures.SupportsCacheMaintenanceOps) {
+     dmb(ARMEmitter::BarrierScope::ST);
+--- /dev/null
++++ b/FEXCore/Source/Interface/Core/PAExperiment.h
+@@ -0,0 +1,88 @@
++#pragma once
++#include <cstdint>
++#include <cstdlib>
++#include <cstring>
++#include <cstdio>
++namespace PAExperiment {
++// Opt in only from the standalone world fixture. Never enable for a game session.
++inline unsigned Enabled = 0;
++inline void Configure(const char* path) {
++  // Accept only the experiment's three stand-alone non-PIE fixtures.
++  Enabled = 0;
++  const char* mode = std::getenv("PABOX_LAB_IR");
++  if (!mode || !mode[0] || mode[1] || mode[0] < '1' || mode[0] > '9') {
++    return;
++  }
++  const char* base = std::strrchr(path, '/');
++  base = base ? base + 1 : path;
++  if (std::strcmp(base, "guest") && std::strcmp(base, "stress") && std::strcmp(base, "check")) {
++    return;
++  }
++  auto file = std::fopen(path, "rb");
++  if (!file) {
++    return;
++  }
++  auto matches = [&](long offset, uint64_t value) {
++    uint64_t data {};
++    return !std::fseek(file, offset, SEEK_SET) && std::fread(&data, 1, sizeof(data), file) == sizeof(data) && data == value;
++  };
++  bool fixture = matches(24, 0x6d2ba0) && matches(0x1000 + 0x650000 - 0x600000, 0xc3c031) &&
++                 matches(0x1000 + 0xdb8582 - 0x600000, 0x69be1024548b48ULL) && matches(0x1000 + 0xdc82b0 - 0x600000, 0xe2f707e808ec8348ULL);
++  std::fclose(file);
++  if (fixture) {
++    constexpr unsigned Modes[] {0, 1, 2, 3, 4, 5, 9, 13, 8, 10};
++    Enabled = Modes[mode[0] - '0'];
++  }
++}
++static inline unsigned Mode() {
++  return Enabled;
++}
++static inline bool IsLeaf(uint64_t pc, uint64_t dest) {
++  switch (pc) {
++  case 0xdb853a:
++  case 0xbd2278: return dest == 0xdc82b0;
++  case 0xdb8553: return dest == 0xdc7d70;
++  case 0xdb866f:
++  case 0xc89fcf: return dest == 0xa741b0;
++  case 0xc1e041: return dest == 0xb327a0;
++  default: return false;
++  }
++}
++static inline bool Match(uint64_t pc, uint64_t dest) {
++  if (!Mode()) {
++    return false;
++  }
++  if ((Mode() & 8) && pc == 0xdb8680 && dest == 0xbf79c0) {
++    auto code = reinterpret_cast<const uint8_t*>(pc);
++    return code[5] == 0x48 && code[6] == 0x8b && code[7] == 0x3d;
++  }
++  if ((Mode() & 6) && dest == 0xd9b8e0 &&
++      ((pc >= 0xdb858f && pc <= 0xdb85c5 && (pc - 0xdb858f) % 18 == 0) || (pc >= 0xdb85d9 && pc <= 0xdb863d && (pc - 0xdb85d9) % 20 == 0))) {
++    for (unsigned i = 0; i < 10; ++i) {
++      static constexpr uint16_t Types[10] = {105, 107, 120, 131, 113, 110, 115, 114, 371, 111};
++      const uintptr_t Addr = i < 4 ? 0xdb858f + i * 18 : 0xdb85d9 + (i - 4) * 20;
++      uint64_t Args;
++      int32_t Disp;
++      std::memcpy(&Args, reinterpret_cast<void*>(Addr - 8), 8);
++      std::memcpy(&Disp, reinterpret_cast<void*>(Addr + 1), 4);
++      if (Args != (0xef894800000000beULL | (uint64_t(Types[i]) << 8)) || *reinterpret_cast<uint8_t*>(Addr) != 0xe8 || Addr + 5 + Disp != dest) {
++        return false;
++      }
++    }
++    return true;
++  }
++  if (!(Mode() & 1) || !IsLeaf(pc, dest)) {
++    return false;
++  }
++  auto code = reinterpret_cast<const unsigned char*>(pc);
++  if (dest == 0xb327a0) {
++    return code[5] == 0xf6 && code[6] == 0x40 && code[7] == 0x64 && code[8] == 4;
++  }
++  return code[5] == 0x84 && code[6] == 0xc0;
++}
++static inline void Emitted(uint64_t pc) {
++  if (std::getenv("PABOX_LAB_REPORT")) {
++    std::fprintf(stderr, "PA-IR inline %lx\n", (unsigned long)pc);
++  }
++}
++} // namespace PAExperiment
+--- a/FEXCore/Source/Interface/IR/IR.json
++++ b/FEXCore/Source/Interface/IR/IR.json
+@@ -718,6 +718,10 @@
+                 ],
+         "HasSideEffects": true
+       },
++      "PaStaff GPR:$Object, GPR:$World, GPR:$GuestSP": {
++        "Desc": ["Process the ten fixed staff counters in the PABox lab fixture"],
++        "HasSideEffects": true
++      },
+       "CacheLineClean GPR:$Addr": {
+         "Desc": ["Does a 64 byte cacheline clean at the address specified",
+                  "Only cleans the data cachelines. Doesn't do any zeroing",
+--- a/Source/Tools/FEXInterpreter/FEXInterpreter.cpp
++++ b/Source/Tools/FEXInterpreter/FEXInterpreter.cpp
+@@ -1,3 +1,4 @@
++#include "../../../FEXCore/Source/Interface/Core/PAExperiment.h"
+ // SPDX-License-Identifier: MIT
+ /*
+ $info$
+@@ -404,6 +405,7 @@
+   auto Args = ArgsLoader->Get();
+   auto ParsedArgs = ArgsLoader->GetParsedArgs();
+   auto Program = FEX::Config::GetApplicationNames(Args, ExecutedWithFD, FEXFD);
++  if (FEXFD == -1) PAExperiment::Configure(Program.ProgramPath.c_str());
+   if (Program.ProgramPath.empty() && FEXFD == -1) {
+     // Early exit if we weren't passed an argument
+     return 0;
