@@ -21,11 +21,14 @@ def main():
         # Keep SIMD out of game regions. The independent reference uses real float comparisons.
         subprocess.run(cc + ["-mgeneral-regs-only", "-fno-stack-protector", "-c",
                              ROOT / "regions.c", "-o", obj], check=True)
-        for name in ("cell", "nav", "slot"):
+        for name in ("cell", "nav", "slot", "worker-signals"):
             binary = Path(folder) / name
-            subprocess.run(cc + ["-fuse-ld=lld", obj, ROOT / "entry.S",
-                                 ROOT / "tests" / f"{name}-test.c", ROOT / "tests" / f"{name}-test.S",
-                                 "-o", binary], check=True)
+            if name == "worker-signals":
+                sources = [ROOT / "android_compat.c", ROOT / "tests/worker-signals.c"]
+            else:
+                sources = [obj, ROOT / "entry.S", ROOT / "tests" / f"{name}-test.c",
+                           ROOT / "tests" / f"{name}-test.S"]
+            subprocess.run(cc + ["-fuse-ld=lld", *sources, "-o", binary], check=True)
             remote = subprocess.check_output(
                 adb + ["shell", "mktemp /data/local/tmp/pabox-aot.XXXXXXXX"], text=True
             ).strip()

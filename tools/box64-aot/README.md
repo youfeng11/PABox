@@ -6,6 +6,12 @@ PABox 为 The Jailhouse 1.02 的 Linux x86-64 版本预编译了少量 ARM64 代
 
 游戏补丁模块校验游戏版本并创建当前会话的触控状态文件后，启动脚本才会选择专用转译器。游戏进程使用原有的图形桥。Steam 客户端不加载这些代码。未匹配的版本走原有转译器。每次游戏请求只使用选定的转译器和渲染器。
 
+### Android 文件检查和异常处理
+
+部分 Android 固件会在 GNU libc 尝试 `faccessat2` 时触发 `SIGSYS`。游戏专用 Box64 的 `faccessat` 包装和两个系统调用入口共用 `android_compat.c`。检查符号链接自身是否存在时使用 `fstatat`，普通权限检查交给内核的 `faccessat`。无法等价处理的标志组合返回 `ENOSYS`。
+
+glibc-worker 切换到 GNU 线程环境时没有执行 `exec`。Box64 在初始化前核对继承的异常处理器，仅将与 Android 段错误处理器相同的 `SIGSYS`、`SIGTRAP` 和 `SIGFPE` 处理器恢复为系统默认行为，避免 Android 崩溃记录代码在 GNU 线程状态下再次崩溃。
+
 ### 动态库路径
 
 `box_realpath` 对普通文件名沿用 glibc。遇到独立的 `.`、`..` 目录分量或末尾斜杠时，`loader_path.h` 用 `O_PATH` 打开原路径，读取 `/proc/self/fd` 的目标并核对设备号和 inode。这样可以保留符号链接的真实含义，并让不存在的目录、非目录分量、断链及循环链接正常返回错误。解析失败时不比较未初始化的路径缓冲区。
@@ -59,6 +65,8 @@ python tools/box64-aot/tests/run.py --llvm "$LLVM" --serial "$ANDROID_SERIAL"
 ```
 
 测试覆盖邻近对象输出顺序、容量不足、索引不一致、导航边界、损坏阈值、寄存器保留和空槽跳过。浮点参考实现独立编译。热路径只用整数寄存器，避免覆盖 Box64 保存的浮点状态。
+
+`run.py` 还验证游戏启动前只重置继承的异常处理器。另有独立的 x86-64 测试 `tests/access-guest.c`，使用 Linux x86-64 工具链以 `-nostartfiles -no-pie` 链接 libc。在空目录创建权限为 0644 的 `plain` 文件及指向不存在的 `missing` 的符号链接 `dangling`，通过游戏专用 Box64 运行测试，退出码 0 表示库函数和两种系统调用入口全部通过。
 
 ## xaga 实测
 
