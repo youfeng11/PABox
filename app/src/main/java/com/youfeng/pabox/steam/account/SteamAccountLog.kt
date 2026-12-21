@@ -1,11 +1,10 @@
 package com.youfeng.pabox.steam.account
 
+import com.youfeng.pabox.domain.launch.SteamAccountState
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.nio.file.Path
-
-internal enum class SteamAccountState { STOPPED, STARTING, SIGNED_OUT, CONNECTING, READY, OFFLINE, FAILED, VERIFYING, REJECTED, VERIFY_FAILED }
 
 /** Reads only login-state events emitted by this client instance, never credentials. */
 internal class SteamAccountLog(private val file: Path) {

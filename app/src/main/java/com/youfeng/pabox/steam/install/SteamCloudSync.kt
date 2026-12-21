@@ -1,13 +1,12 @@
 package com.youfeng.pabox.steam.install
 
+import com.youfeng.pabox.domain.launch.CloudState
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.file.Path
 
 /** Follows this client's download log, retaining incomplete lines until Steam finishes writing. */
 internal class SteamCloudSync(private val path: Path, private val now: () -> Long = System::nanoTime) {
-    enum class Status { IDLE, DOWNLOADING, STALLED }
-
     private val tag = "[AppID ${SteamGameInstallation.APP_ID}] "
     private var offset = path.toFile().length()
     private var lastProgress: Long? = null
@@ -16,7 +15,7 @@ internal class SteamCloudSync(private val path: Path, private val now: () -> Lon
     private var stalled = false
 
     @Synchronized
-    fun status(): Status {
+    fun status(): CloudState {
         val time = now()
         try {
             val size = path.toFile().length()
@@ -57,9 +56,9 @@ internal class SteamCloudSync(private val path: Path, private val now: () -> Lon
         val last = lastProgress
         stalled = !ignored && (failed || (last != null && time - last >= STALL_NS))
         return when {
-            stalled -> Status.STALLED
-            ignored || last == null -> Status.IDLE
-            else -> Status.DOWNLOADING
+            stalled -> CloudState.STALLED
+            ignored || last == null -> CloudState.IDLE
+            else -> CloudState.DOWNLOADING
         }
     }
 

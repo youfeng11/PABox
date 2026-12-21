@@ -1,6 +1,7 @@
 package com.youfeng.pabox.steam.install
 
 import android.content.Context
+import com.youfeng.pabox.domain.launch.GameAvailability
 import com.youfeng.pabox.game.GameFiles
 import com.youfeng.pabox.steam.runtime.SteamRuntimeProvisioner
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -10,12 +11,6 @@ import java.nio.file.Path
 import java.util.function.BooleanSupplier
 import javax.inject.Inject
 import javax.inject.Singleton
-
-internal enum class GameAvailability {
-    MISSING, BUNDLED, LOCAL, INCOMPLETE, REGISTERED;
-
-    fun readyFor(online: Boolean): Boolean = this == REGISTERED || (!online && this == LOCAL)
-}
 
 /** The only installation shown by the Android launcher. */
 @Singleton

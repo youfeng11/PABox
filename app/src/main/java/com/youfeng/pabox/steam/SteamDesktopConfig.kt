@@ -1,8 +1,6 @@
 package com.youfeng.pabox.steam
 
 import android.content.res.Resources
-import android.view.WindowInsets
-import android.view.WindowMetrics
 import com.youfeng.pabox.data.settings.GameSettings
 import com.youfeng.pabox.data.settings.ResolutionScale
 import java.util.Locale
@@ -29,19 +27,6 @@ internal data class SteamDesktopConfig(
     }
 
     companion object {
-        fun forLauncher(metrics: WindowMetrics, settings: GameSettings): SteamDesktopConfig {
-            val bounds = metrics.bounds
-            // Match the desktop padding before projecting the launcher viewport into landscape.
-            var width = bounds.width()
-            var height = bounds.height()
-            if (!settings.fullscreen) {
-                val cutout = metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.displayCutout())
-                width = (width - cutout.left - cutout.right).coerceAtLeast(1)
-                height = (height - cutout.top - cutout.bottom).coerceAtLeast(1)
-            }
-            return forViewport(maxOf(width, height), minOf(width, height), settings)
-        }
-
         fun forViewport(
             width: Int, height: Int, settings: GameSettings,
             locale: Locale = Resources.getSystem().configuration.locales[0],

@@ -25,8 +25,10 @@ internal class GamepadViewModel @Inject constructor(
     ))
     val state = current.asStateFlow()
 
+    fun savedKeys(): List<Int> = repository.keys()
+
     fun start() {
-        draft = repository.keys().toMutableList()
+        draft = savedKeys().toMutableList()
         update(GamepadUiState(active = true))
     }
 

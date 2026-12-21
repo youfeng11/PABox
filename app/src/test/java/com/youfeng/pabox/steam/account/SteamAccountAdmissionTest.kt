@@ -1,5 +1,6 @@
 package com.youfeng.pabox.steam.account
 
+import com.youfeng.pabox.domain.launch.SteamAccountState
 import org.junit.Assert.*
 import org.junit.Test
 

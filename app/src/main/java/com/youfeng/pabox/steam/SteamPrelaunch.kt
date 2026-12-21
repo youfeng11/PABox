@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.youfeng.pabox.di.ApplicationScope
 import com.youfeng.pabox.diagnostics.DiagnosticAlerts
+import com.youfeng.pabox.domain.launch.DesktopMode
 import com.youfeng.pabox.steam.runtime.SteamRuntimeProvisioner
 import java.io.IOException
 import java.util.concurrent.locks.ReentrantLock
@@ -57,7 +58,7 @@ internal class SteamPrelaunch @Inject constructor(
                 }
                 try {
                     val session = factory.prepare(
-                        SteamDesktopSession.Mode.IDLE, true, { attempt.cancelled }, { _, _ -> }, {},
+                        DesktopMode.IDLE, true, { attempt.cancelled }, { _, _ -> }, {},
                     )
                     attempt.session = session
                     session.configureDesktop()

@@ -1,11 +1,10 @@
 package com.youfeng.pabox.steam
 
 import android.app.Application
-import android.view.WindowMetrics
-import com.youfeng.pabox.data.settings.GameSettingsRepository
 import com.youfeng.pabox.di.ApplicationScope
+import com.youfeng.pabox.domain.launch.DesktopMode
+import com.youfeng.pabox.domain.launch.SteamAccountState
 import com.youfeng.pabox.steam.account.SteamAccountSession
-import com.youfeng.pabox.steam.account.SteamAccountState
 import com.youfeng.pabox.steam.runtime.SteamRuntimeProvisioner
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -21,14 +20,13 @@ import kotlinx.coroutines.launch
 @Singleton
 internal class SteamSessionRepository @Inject constructor(
     private val app: Application,
-    private val settings: GameSettingsRepository,
     private val accounts: SteamAccountSession,
     private val prelauncher: SteamPrelaunch,
     private val factory: SteamDesktopSession.Factory,
     @param:ApplicationScope private val scope: CoroutineScope,
 ) {
-    fun prelaunch(metrics: WindowMetrics) {
-        prelauncher.start(app, SteamDesktopConfig.forLauncher(metrics, settings.state.value))
+    fun prelaunch(config: SteamDesktopConfig) {
+        prelauncher.start(app, config)
     }
 
     // Closing pipes, proxies and the native process must not block Activity teardown.
@@ -36,14 +34,13 @@ internal class SteamSessionRepository @Inject constructor(
         scope.launch { session.close() }
     }
 
-    fun viewport(width: Int, height: Int) = SteamDesktopConfig.forViewport(width, height, settings.state.value)
     fun setStopped(owner: Any, stopped: Boolean) = prelauncher.setLauncherStopped(owner, stopped)
     fun closePrelaunch(owner: Any) = prelauncher.closeFromLauncher(owner)
     suspend fun closeAll(owner: Any) = prelauncher.closeAll(owner)
     fun graphics() = SteamDesktopSession.prepareDirectGraphics(app)
 
     fun runSession(
-        mode: SteamDesktopSession.Mode,
+        mode: DesktopMode,
         config: SteamDesktopConfig,
         initialAccount: SteamAccountState,
         cancelled: () -> Boolean,

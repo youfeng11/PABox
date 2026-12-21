@@ -3,31 +3,45 @@ package com.youfeng.pabox
 import android.app.Application
 import android.util.Log
 import com.youfeng.pabox.data.settings.PreferenceFiles
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
+import com.youfeng.pabox.di.ApplicationScope
 import com.youfeng.pabox.diagnostics.DiagnosticAlerts
 import com.youfeng.pabox.diagnostics.LauncherLog
+import com.youfeng.pabox.diagnostics.PreviousRunCheck
 import dagger.hilt.android.HiltAndroidApp
 import java.io.File
 import java.io.FileWriter
 import java.io.PrintWriter
 import java.util.Date
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 @HiltAndroidApp
 class PABoxApplication : Application() {
     @Inject internal lateinit var alerts: DiagnosticAlerts
-    private val settingsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Inject internal lateinit var preferences: PreferenceFiles
+    @Inject internal lateinit var previousRun: PreviousRunCheck
+    @Inject @ApplicationScope internal lateinit var applicationScope: CoroutineScope
 
     override fun onCreate() {
         super.onCreate()
         installCrashLogger()
         val process = getProcessName()
-        if (process == null || process == packageName) LauncherLog.init(this, alerts)
-        settingsScope.launch {
-            PreferenceFiles.get(this@PABoxApplication).failures.collect {
+        if (process != null && process != packageName) return
+        val started = System.currentTimeMillis()
+        LauncherLog.init(this)
+        applicationScope.launch {
+            try {
+                previousRun.check(started)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.w(TAG, "Cannot read previous exit reason", failure)
+            }
+        }
+        applicationScope.launch {
+            preferences.failures.collect {
                 if (it != null) alerts.show(DiagnosticAlerts.Reason.RUNTIME)
             }
         }

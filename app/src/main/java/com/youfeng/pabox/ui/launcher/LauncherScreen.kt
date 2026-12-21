@@ -65,8 +65,9 @@ import androidx.compose.ui.unit.dp
 import com.youfeng.pabox.BuildConfig
 import com.youfeng.pabox.R
 import com.youfeng.pabox.data.settings.GameSettings
-import com.youfeng.pabox.steam.account.SteamAccountState
-import com.youfeng.pabox.steam.account.canUseWorkshop
+import com.youfeng.pabox.domain.launch.DesktopMode
+import com.youfeng.pabox.domain.launch.LaunchPlan
+import com.youfeng.pabox.domain.launch.SteamAccountState
 import com.youfeng.pabox.ui.common.EdgeToEdgePage
 import com.youfeng.pabox.ui.common.PABoxTheme
 import com.youfeng.pabox.ui.common.summaryResource
@@ -218,7 +219,7 @@ private fun LaunchCard(
             ) {
                 when {
                     plan == null -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    plan.destination == DesktopDestination.Play -> Icon(Icons.Filled.PlayArrow, null, Modifier.size(24.dp))
+                    plan.destination == DesktopMode.GAME -> Icon(Icons.Filled.PlayArrow, null, Modifier.size(24.dp))
                     else -> Icon(painterResource(R.drawable.ic_steam), null, Modifier.size(20.dp))
                 }
                 Spacer(Modifier.size(ButtonDefaults.IconSpacing))
@@ -254,7 +255,7 @@ private fun LaunchStatus(plan: LaunchPlan, compact: Boolean) {
             }
         }
         val detail = stringResource(plan.detail)
-        val text = if (plan.destination == DesktopDestination.Install) {
+        val text = if (plan.destination == DesktopMode.INSTALL) {
             AnnotatedString.fromHtml(
                 detail,
                 linkStyles = TextLinkStyles(
@@ -284,7 +285,7 @@ private fun HomeLinks(
     onGitHub: () -> Unit,
 ) {
     val gap = if (layout == LinkLayout.CompactTiles) CompactGap else LinkGap
-    val shortcut = account.takeIf { plan != null && (it.canUseWorkshop || plan.destination == DesktopDestination.Play) }
+    val shortcut = account.takeIf { plan != null && (it.canUseWorkshop || plan.destination == DesktopMode.GAME) }
     Column(Modifier.fillMaxWidth()) {
         AnimatedContent(
             targetState = shortcut,

@@ -1,6 +1,5 @@
 package com.youfeng.pabox.input
 
-import android.app.Activity
 import android.view.Choreographer
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -10,7 +9,11 @@ import kotlin.math.abs
 import kotlin.math.sign
 
 /** Maps physical controllers to the same mouse, keyboard and app actions as the touch overlay. */
-class GamepadHandler(activity: Activity, private val controls: InputControlsView) {
+internal class GamepadHandler(
+    private val controls: InputControlsView,
+    private val savedKeys: () -> List<Int>,
+) {
+    private var keys: List<Int> = emptyList()
     private var rightX = 0f
     private var rightY = 0f
     private var leftX = 0f
@@ -47,12 +50,10 @@ class GamepadHandler(activity: Activity, private val controls: InputControlsView
         }
     }
 
-    init {
-        GamepadMapping.load(activity)
-    }
-
     fun start() {
         if (running) return
+        // The mapper is a separate page. Reload its committed mapping when play resumes.
+        keys = savedKeys()
         running = true
         lastFrameNanos = 0L
         Choreographer.getInstance().postFrameCallback(frameCallback)
@@ -99,7 +100,7 @@ class GamepadHandler(activity: Activity, private val controls: InputControlsView
             KeyEvent.KEYCODE_BUTTON_R2 -> rightTriggerButton = down
             KeyEvent.KEYCODE_BACK -> buttons[GamepadMapping.L_B] = down
             else -> {
-                val logical = GamepadMapping.toLogical(event.keyCode)
+                val logical = keys.indexOf(event.keyCode)
                 if (logical >= 0) buttons[logical] = down
             }
         }

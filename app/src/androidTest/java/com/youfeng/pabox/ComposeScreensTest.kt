@@ -41,28 +41,29 @@ import com.youfeng.pabox.data.ReportSnapshot
 import com.youfeng.pabox.data.settings.FrameRateLimit
 import com.youfeng.pabox.data.settings.GameSettings
 import com.youfeng.pabox.diagnostics.DiagnosticAlerts.Reason
-import com.youfeng.pabox.ui.settings.LogUploadDialog
-import com.youfeng.pabox.ui.settings.ReportDialog
-import com.youfeng.pabox.ui.settings.ReportState
+import com.youfeng.pabox.domain.launch.DesktopMode
+import com.youfeng.pabox.domain.launch.GameAvailability
+import com.youfeng.pabox.domain.launch.LaunchPlan
+import com.youfeng.pabox.domain.launch.SteamAccountState
 import com.youfeng.pabox.input.Binding
 import com.youfeng.pabox.input.ControlElementDescription
 import com.youfeng.pabox.input.InputControlsView
 import com.youfeng.pabox.input.MouseStickElement
-import com.youfeng.pabox.steam.account.SteamAccountState
-import com.youfeng.pabox.steam.install.GameAvailability
 import com.youfeng.pabox.ui.common.OptionDialog
 import com.youfeng.pabox.ui.common.PABoxTheme
 import com.youfeng.pabox.ui.controls.ControlsEditorScreen
 import com.youfeng.pabox.ui.controls.GamepadMapperScreen
 import com.youfeng.pabox.ui.desktop.DesktopScreen
 import com.youfeng.pabox.ui.desktop.SteamStatusCard
-import com.youfeng.pabox.ui.launcher.DesktopDestination
-import com.youfeng.pabox.ui.launcher.LaunchPlan
 import com.youfeng.pabox.ui.launcher.LauncherAction
 import com.youfeng.pabox.ui.launcher.LauncherContent
 import com.youfeng.pabox.ui.launcher.LauncherPage
+import com.youfeng.pabox.ui.launcher.LauncherPrompt
 import com.youfeng.pabox.ui.launcher.LauncherScreen
 import com.youfeng.pabox.ui.launcher.LauncherUiState
+import com.youfeng.pabox.ui.settings.LogUploadDialog
+import com.youfeng.pabox.ui.settings.ReportDialog
+import com.youfeng.pabox.ui.settings.ReportState
 import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -212,7 +213,7 @@ class ComposeScreensTest {
         compose.runOnIdle { ui = ui.copy(account = SteamAccountState.VERIFY_FAILED) }
         compose.onNodeWithText(label(R.string.steam_account_retry)).assertIsDisplayed()
         compose.runOnIdle { ui = ui.copy(account = SteamAccountState.SIGNED_OUT,
-            pendingDownload = DesktopDestination.Account) }
+            prompt = LauncherPrompt.Download(DesktopMode.ACCOUNT)) }
         compose.onNodeWithText(label(R.string.steam_download_confirm)).performClick()
         compose.runOnIdle { assertEquals(LauncherAction.ConfirmDownload, action) }
     }

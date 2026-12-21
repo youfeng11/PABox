@@ -1,4 +1,4 @@
-package com.youfeng.pabox.ui.desktop
+package com.youfeng.pabox.steam.session
 
 import com.youfeng.pabox.steam.GameOutput
 

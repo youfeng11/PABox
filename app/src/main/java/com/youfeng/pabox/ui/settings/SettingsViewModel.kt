@@ -6,6 +6,7 @@ import com.youfeng.pabox.data.settings.FrameRateLimit
 import com.youfeng.pabox.data.settings.GameSettingsRepository
 import com.youfeng.pabox.data.settings.GameUiScale
 import com.youfeng.pabox.data.settings.MobileGLBackend
+import com.youfeng.pabox.data.settings.OverlayPosition
 import com.youfeng.pabox.data.settings.ResolutionScale
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -37,15 +38,12 @@ internal class SettingsViewModel @Inject constructor(private val repository: Gam
         is SettingChange.TouchAdaptation -> setTouchAdaptation(change.value)
     }
 
-    fun setResolution(value: Int) = repository.change {
-        val percent = ResolutionScale.clamp(value)
-        it.copy(resolutionPercent = percent)
-    }
+    fun setResolution(value: Int) = repository.change { it.copy(resolutionPercent = ResolutionScale.clamp(value)) }
     fun setFrameRate(value: FrameRateLimit) = repository.change { it.copy(frameRate = value) }
     fun setFullscreen(value: Boolean) = repository.change { it.copy(fullscreen = value) }
     fun setFpsVisible(value: Boolean) = repository.change { it.copy(showFps = value) }
     fun setTouchAdaptation(value: Boolean) = repository.change { it.copy(touchAdaptation = value) }
     fun toggleDragPan() = repository.change { it.copy(dragPan = !it.dragPan) }
-    fun moveSettings(value: Offset) = repository.change { it.copy(settingsPosition = value) }
-    fun moveEditor(value: Offset) = repository.change { it.copy(editorPosition = value) }
+    fun moveSettings(value: Offset) = repository.change { it.copy(settingsPosition = OverlayPosition(value.x, value.y)) }
+    fun moveEditor(value: Offset) = repository.change { it.copy(editorPosition = OverlayPosition(value.x, value.y)) }
 }

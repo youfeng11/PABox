@@ -2,6 +2,7 @@ package com.youfeng.pabox.steam.account
 
 import android.util.Log
 import com.youfeng.pabox.di.ApplicationScope
+import com.youfeng.pabox.domain.launch.SteamAccountState
 import com.youfeng.pabox.steam.runtime.SteamClientInstall
 import java.io.IOException
 import java.nio.file.Files

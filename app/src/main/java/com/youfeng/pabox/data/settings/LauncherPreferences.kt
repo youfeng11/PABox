@@ -1,13 +1,6 @@
 package com.youfeng.pabox.data.settings
 
-import android.content.Context
-import dagger.hilt.android.qualifiers.ApplicationContext
-import javax.inject.Inject
-import javax.inject.Singleton
-
-@Singleton
 class LauncherPreferences internal constructor(internal val storage: StoredPreferences) {
-    @Inject constructor(@ApplicationContext context: Context) : this(PreferenceFiles.get(context).launcher)
 
     fun areDependenciesInstalled(): Boolean =
         storage.getBoolean(KEY_DEPENDENCIES_INSTALLED, false) &&

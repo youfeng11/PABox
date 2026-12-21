@@ -2,11 +2,6 @@ package com.youfeng.pabox.diagnostics
 
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
-import android.content.Context
-import com.youfeng.pabox.data.settings.PreferenceFiles
-import kotlinx.coroutines.runBlocking
-import com.youfeng.pabox.PABoxApplication
-import java.io.File
 import java.io.IOException
 import java.net.SocketException
 import java.net.SocketTimeoutException
@@ -30,27 +25,6 @@ internal class DiagnosticAlerts @Inject constructor() {
 
     fun dismiss(reason: Reason) {
         pending.compareAndSet(reason, null)
-    }
-
-    // Run once on the launcher log thread. Never open a window from a dying process.
-    fun checkPreviousRun(context: Context, started: Long) {
-        val prefs = PreferenceFiles.get(context).diagnostics
-        // This method runs only on the dedicated launcher log thread.
-        runBlocking { prefs.awaitReady() }
-        val since = prefs.getLong("started", 0L)
-        prefs.edit { putLong("started", started) }
-        if (since <= 0 || started <= since) return
-        val crash = File(context.filesDir, PABoxApplication.CRASH_LOG).lastModified()
-        val exit = try {
-            context.getSystemService(ActivityManager::class.java)
-                .getHistoricalProcessExitReasons(context.packageName, 0, 10)
-                .firstOrNull { it.processName == context.packageName && it.timestamp in since until started }
-        } catch (_: RuntimeException) {
-            null
-        }
-        if (crash in since until started || (exit != null && unexpectedExit(exit.reason, exit.status, exit.importance))) {
-            show(Reason.PREVIOUS_CRASH)
-        }
     }
 
     companion object {

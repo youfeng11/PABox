@@ -1,7 +1,5 @@
 package com.youfeng.pabox.data.settings
 
-import androidx.compose.ui.geometry.Offset
-
 /** Saved game display and input preferences. */
 class InstanceSettings(instanceName: String, launcher: LauncherPreferences) {
     private val preferences = launcher.storage
@@ -56,25 +54,25 @@ class InstanceSettings(instanceName: String, launcher: LauncherPreferences) {
         preferences.edit { putInt(prefix + "max_fps", limit.fps) }
     }
 
-    private fun savedPosition(name: String): Offset? {
+    private fun savedPosition(name: String): OverlayPosition? {
         val x = preferences.getFloat(prefix + name + "_x", Float.NaN)
         val y = preferences.getFloat(prefix + name + "_y", Float.NaN)
         if (!x.isFinite() || !y.isFinite()) return null
-        return Offset(x.coerceIn(0f, 1f), y.coerceIn(0f, 1f))
+        return OverlayPosition(x.coerceIn(0f, 1f), y.coerceIn(0f, 1f))
     }
 
-    fun getSettingsButtonPosition(): Offset = savedPosition("settings_button") ?: Offset(1f, 1f)
+    internal fun getSettingsButtonPosition(): OverlayPosition = savedPosition("settings_button") ?: OverlayPosition(1f, 1f)
 
-    fun setSettingsButtonPosition(position: Offset) {
+    internal fun setSettingsButtonPosition(position: OverlayPosition) {
         preferences.edit {
             putFloat(prefix + "settings_button_x", position.x)
             putFloat(prefix + "settings_button_y", position.y)
         }
     }
 
-    fun getEditorMenuPosition(): Offset? = savedPosition("editor_menu")
+    internal fun getEditorMenuPosition(): OverlayPosition? = savedPosition("editor_menu")
 
-    fun setEditorMenuPosition(position: Offset) {
+    internal fun setEditorMenuPosition(position: OverlayPosition) {
         preferences.edit {
             putFloat(prefix + "editor_menu_x", position.x)
             putFloat(prefix + "editor_menu_y", position.y)

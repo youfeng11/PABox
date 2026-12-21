@@ -1,11 +1,10 @@
-package com.youfeng.pabox.ui.desktop
+package com.youfeng.pabox.steam.session
 
+import com.youfeng.pabox.domain.launch.CloudState
+import com.youfeng.pabox.domain.launch.DesktopMode
+import com.youfeng.pabox.domain.launch.GameLaunchPolicy
+import com.youfeng.pabox.domain.launch.SteamAccountState
 import com.youfeng.pabox.steam.SteamClientPage
-import com.youfeng.pabox.steam.SteamDesktopSession.Mode
-import com.youfeng.pabox.steam.account.SteamAccountState
-import com.youfeng.pabox.steam.account.canUseWorkshop
-import com.youfeng.pabox.steam.account.hasAcceptedAccount
-import com.youfeng.pabox.steam.install.SteamCloudSync
 
 /** Commands are consumed by the session thread once, even if the view is recreated. */
 internal sealed interface DesktopCommand {
@@ -57,9 +56,11 @@ internal class DesktopRequests(private val now: () -> Long = System::nanoTime) {
     private var retrySteamInit = false
     @Volatile private var playPending = false
     val awaitingLaunch get() = playPending
+    @Volatile var installationAllowed = false
+        private set
 
     @Synchronized
-    fun start(mode: Mode, account: SteamAccountState = SteamAccountState.STOPPED) {
+    fun start(mode: DesktopMode, account: SteamAccountState = SteamAccountState.STOPPED) {
         route = DesktopRoute()
         lastPhase = ""
         pending = null
@@ -68,7 +69,9 @@ internal class DesktopRequests(private val now: () -> Long = System::nanoTime) {
     }
 
     @Synchronized
-    fun request(mode: Mode, account: SteamAccountState = SteamAccountState.STOPPED) {
+    fun request(mode: DesktopMode, account: SteamAccountState = SteamAccountState.STOPPED): DesktopRoute {
+        require(mode != DesktopMode.IDLE) { "Prelaunch does not open an interactive page" }
+        installationAllowed = mode == DesktopMode.INSTALL
         waitingForAccount = false
         acceptOffline = false
         connectingSince = null
@@ -81,7 +84,7 @@ internal class DesktopRequests(private val now: () -> Long = System::nanoTime) {
             route = DesktopRoute(gameRequested = true)
         } else {
             playPending = false
-            val page = if (mode == Mode.ACCOUNT) SteamClientPage.ACCOUNT else SteamClientPage.WORKSHOP
+            val page = if (mode == DesktopMode.ACCOUNT) SteamClientPage.ACCOUNT else SteamClientPage.WORKSHOP
             route = DesktopRoute(
                 client = page,
                 gameRequested = lastPhase == "game",
@@ -90,6 +93,9 @@ internal class DesktopRequests(private val now: () -> Long = System::nanoTime) {
             )
             pending = DesktopCommand.Open(page)
         }
+        // Use this snapshot for the immediate UI transition. An observation on the
+        // worker may close the login page before the main thread draws it.
+        return route
     }
 
     @Synchronized
@@ -100,6 +106,7 @@ internal class DesktopRequests(private val now: () -> Long = System::nanoTime) {
 
     @Synchronized
     fun switchAccount() {
+        installationAllowed = false
         playPending = false
         waitingForAccount = false
         route = DesktopRoute(
@@ -138,6 +145,7 @@ internal class DesktopRequests(private val now: () -> Long = System::nanoTime) {
 
     @Synchronized
     fun cancelPending() {
+        installationAllowed = false
         retrySteamInit = false
         if (playPending) route = DesktopRoute()
         playPending = false
@@ -146,10 +154,11 @@ internal class DesktopRequests(private val now: () -> Long = System::nanoTime) {
 
     @Synchronized
     fun observe(
-        phase: String, account: SteamAccountState, cloud: SteamCloudSync.Status = SteamCloudSync.Status.IDLE,
+        phase: String, account: SteamAccountState, cloud: CloudState = CloudState.IDLE,
     ): DesktopCommand? {
         val changed = lastPhase != phase
         lastPhase = phase
+        if (phase == "game") installationAllowed = false
         val idle = phase == "idle" || phase == "game-failed" || phase == "steam-init-failed"
         // Retry a transient SDK startup failure once, in the same signed-in session.
         if (changed && phase == "steam-init-failed" && retrySteamInit && route.gameRequested &&

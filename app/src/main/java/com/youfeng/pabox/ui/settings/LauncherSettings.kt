@@ -30,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -51,7 +52,7 @@ import com.youfeng.pabox.data.settings.GameSettings
 import com.youfeng.pabox.data.settings.GameUiScale
 import com.youfeng.pabox.data.settings.MobileGLBackend
 import com.youfeng.pabox.data.settings.ResolutionScale
-import com.youfeng.pabox.steam.account.SteamAccountState
+import com.youfeng.pabox.domain.launch.SteamAccountState
 import com.youfeng.pabox.ui.common.EdgeToEdgePage
 import com.youfeng.pabox.ui.common.OptionDialog
 import com.youfeng.pabox.ui.common.PABoxTheme
@@ -339,7 +340,7 @@ private fun PercentageDialog(
     dismiss: () -> Unit,
     save: (Int) -> Unit,
 ) {
-    var percent by rememberSaveable(title, initial) { mutableStateOf(initial) }
+    var percent by rememberSaveable(title, initial) { mutableIntStateOf(initial) }
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text(stringResource(title)) },

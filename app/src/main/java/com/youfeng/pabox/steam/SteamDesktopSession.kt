@@ -13,12 +13,12 @@ import com.youfeng.pabox.data.settings.GameSettings
 import com.youfeng.pabox.diagnostics.LauncherLog
 import com.youfeng.pabox.diagnostics.ReportInfo
 import com.youfeng.pabox.diagnostics.SessionLogs
+import com.youfeng.pabox.domain.launch.DesktopMode
+import com.youfeng.pabox.domain.launch.SteamAccountState
 import com.youfeng.pabox.game.GameLanguage
 import com.youfeng.pabox.gamepatch.GamePatches
 import com.youfeng.pabox.gamepatch.GameTouchState
 import com.youfeng.pabox.steam.account.SteamAccountSession
-import com.youfeng.pabox.steam.account.SteamAccountState
-import com.youfeng.pabox.steam.account.hasAcceptedAccount
 import com.youfeng.pabox.steam.install.SteamCloudSync
 import com.youfeng.pabox.steam.install.SteamGameInstallation
 import com.youfeng.pabox.steam.install.SteamInstallProgress
@@ -50,7 +50,7 @@ import org.json.JSONObject
 /** One Steam container and the files it shares with the Android frontend. */
 class SteamDesktopSession private constructor(
     private val context: Context,
-    private val mode: Mode,
+    private val mode: DesktopMode,
     private val cancelled: BooleanSupplier,
     private val appData: Path,
     private val runtimeDirectory: Path,
@@ -62,27 +62,6 @@ class SteamDesktopSession private constructor(
     private val libraries: RuntimeLibraries,
     private val accounts: SteamAccountSession,
 ) : AutoCloseable {
-    enum class Mode {
-        GAME, INSTALL, ACCOUNT, WORKSHOP, IDLE;
-
-        fun runsGame(): Boolean = this == GAME || this == INSTALL
-
-        internal fun selectClient(
-            initial: SteamAccountState, current: SteamAccountState, remembered: () -> Boolean,
-        ): Boolean {
-            if (this != GAME) return true
-            // The old desktop may transition from SIGNED_OUT to STOPPED while we wait for its lock.
-            if (initial == SteamAccountState.SIGNED_OUT || current == SteamAccountState.SIGNED_OUT) return false
-            return current != SteamAccountState.STOPPED || remembered()
-        }
-
-        internal fun acceptsSession(usesSteam: Boolean, account: SteamAccountState): Boolean = when {
-            this != GAME -> usesSteam
-            account == SteamAccountState.SIGNED_OUT || account == SteamAccountState.STOPPED -> !usesSteam
-            else -> usesSteam
-        }
-    }
-
     private var process: Process? = null
     internal val webFrames = WebFrames()
     private var steamNetworkProxy: SteamNetworkProxy? = null
@@ -493,7 +472,7 @@ class SteamDesktopSession private constructor(
     ) {
         @Throws(IOException::class, InterruptedException::class)
         fun prepare(
-            mode: Mode, usesSteam: Boolean, cancelled: BooleanSupplier,
+            mode: DesktopMode, usesSteam: Boolean, cancelled: BooleanSupplier,
             runtimeProgress: SteamRuntimeProvisioner.Progress, staging: Runnable
         ): SteamDesktopSession {
             val appData = app.dataDir.canonicalFile.toPath()

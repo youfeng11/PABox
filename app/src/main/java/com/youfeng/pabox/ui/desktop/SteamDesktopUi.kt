@@ -62,6 +62,7 @@ import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.ui.NavDisplay
 import com.youfeng.pabox.R
 import com.youfeng.pabox.data.settings.GameSettings
+import com.youfeng.pabox.data.settings.OverlayPosition
 import com.youfeng.pabox.input.InputControlsView
 import com.youfeng.pabox.ui.common.MinimumTouchTarget
 import com.youfeng.pabox.ui.common.MovableOverlay
@@ -78,6 +79,8 @@ import com.youfeng.pabox.ui.settings.DisplayPicker
 import com.youfeng.pabox.ui.settings.DisplayPickerDialog
 import com.youfeng.pabox.ui.settings.SettingChange
 import com.youfeng.pabox.ui.settings.SettingsViewModel
+
+private fun OverlayPosition.toOffset() = Offset(x, y)
 
 internal data class SteamStatusCard(
     val title: String,
@@ -123,7 +126,7 @@ internal class SteamDesktopUi(private val controlsFactory: InputControlsView.Fac
                 ui.status.takeIf { ui.isDesktop },
                 ui.gameVisible && ui.isDesktop, ui.keyboardEnabled && ui.isDesktop, ui.backVisible && ui.isDesktop,
                 keyboard::run, settings::run, back::run,
-                settingsPosition = values.settingsPosition,
+                settingsPosition = values.settingsPosition.toOffset(),
                 onSettingsMoved = preferences::moveSettings,
                 fps = ui.fps,
                 onStatusAction = onStatusAction,
@@ -150,7 +153,7 @@ internal class SteamDesktopUi(private val controlsFactory: InputControlsView.Fac
                         when (route) {
                             SteamPage.Desktop -> Unit
                             SteamPage.Controls -> ControlsEditorRoute(
-                                editor, editorSettings.editorPosition, preferences::moveEditor,
+                                editor, editorSettings.editorPosition?.toOffset(), preferences::moveEditor,
                                 editorSettings.editorScale, onToolBack, onControlsSaved, controlsFactory,
                             )
                             SteamPage.Gamepad -> GamepadMapperRoute(mapper, onToolBack) { mapperKeyHandler = it }

@@ -31,8 +31,7 @@ object LauncherLog {
     fun status(): String = logStatus
 
     @JvmStatic
-    internal fun init(context: Context, alerts: DiagnosticAlerts) {
-        val started = System.currentTimeMillis()
+    internal fun init(context: Context) {
         val app = context.applicationContext
         synchronized(lock) {
             if (file != null) return
@@ -50,8 +49,6 @@ object LauncherLog {
         // The full report probes EGL and reads /proc, so run it outside the UI thread.
         Thread({
             LogShare.prune(app.cacheDir)
-            runCatching { alerts.checkPreviousRun(app, started) }
-                .onFailure { Log.w(TAG, "Cannot read previous exit reason", it) }
             val full = try {
                 ReportInfo.header(app)
             } catch (failure: Throwable) {

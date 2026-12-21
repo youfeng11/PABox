@@ -1,6 +1,5 @@
 package com.youfeng.pabox.data.settings
 
-import androidx.compose.ui.geometry.Offset
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -36,8 +35,8 @@ class StoredPreferencesDiskTest {
             store.setFullscreen(false)
             store.setTouchAdaptation(false)
             store.setFpsVisible(true)
-            store.setSettingsButtonPosition(Offset(0.2f, 0.8f))
-            store.setEditorMenuPosition(Offset(0.4f, 0.6f))
+            store.setSettingsButtonPosition(OverlayPosition(0.2f, 0.8f))
+            store.setEditorMenuPosition(OverlayPosition(0.4f, 0.6f))
             store.setClassicControlsJson("classic-layout")
             store.setControlsJson("touch-layout")
             store.setEscapeControlsJson("escape-layout")
@@ -54,8 +53,8 @@ class StoredPreferencesDiskTest {
             assertFalse(settings.fullscreen)
             assertFalse(settings.touchAdaptation)
             assertTrue(settings.showFps)
-            assertEquals(Offset(0.2f, 0.8f), settings.settingsPosition)
-            assertEquals(Offset(0.4f, 0.6f), settings.editorPosition)
+            assertEquals(OverlayPosition(0.2f, 0.8f), settings.settingsPosition)
+            assertEquals(OverlayPosition(0.4f, 0.6f), settings.editorPosition)
             assertEquals("classic-layout", store.getClassicControlsJson())
             assertEquals("touch-layout", store.getControlsJson())
             assertEquals("escape-layout", store.getEscapeControlsJson())

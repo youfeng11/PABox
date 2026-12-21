@@ -41,8 +41,8 @@ internal fun LauncherContent(
         ) {}
         return
     }
-    if (ui.accountPrompt || ui.pendingDownload != null) {
-        val download = ui.pendingDownload != null
+    if (ui.prompt != null) {
+        val download = ui.prompt is LauncherPrompt.Download
         val dismiss = { onAction(LauncherAction.DismissPrompt) }
         AlertDialog(
             onDismissRequest = dismiss,

@@ -8,8 +8,8 @@ import com.youfeng.pabox.data.LauncherRepository
 import com.youfeng.pabox.data.StartupHistory
 import com.youfeng.pabox.data.StartupText
 import com.youfeng.pabox.diagnostics.DiagnosticAlerts
+import com.youfeng.pabox.domain.launch.DesktopMode
 import com.youfeng.pabox.steam.SteamClientPage
-import com.youfeng.pabox.steam.SteamDesktopSession
 import com.youfeng.pabox.steam.install.SteamInstallProgress
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -42,7 +42,7 @@ internal data class DesktopUiState(
     val pages get() = if (isDesktop) listOf(page) else listOf(SteamPage.Desktop, page)
 }
 
-/** Owns presentation and request decisions. Never retains a window, surface or Activity. */
+/** Screen state only. Session commands belong to the worker that will consume them. */
 @HiltViewModel
 internal class SteamDesktopViewModel @Inject constructor(
     private val text: StartupText,
@@ -52,23 +52,20 @@ internal class SteamDesktopViewModel @Inject constructor(
 ) : ViewModel() {
     private val current = MutableStateFlow(DesktopUiState())
     val state = current.asStateFlow()
-    val requests = DesktopRequests()
-    val route get() = requests.route
-    val account get() = accounts.account.value
     val isDesktop get() = current.value.isDesktop
     private lateinit var startup: SteamStartupStatus
 
-    fun start(mode: SteamDesktopSession.Mode) {
-        requests.start(mode, account)
+    fun start(mode: DesktopMode) {
+        // A new host owns new surfaces. Keep an open editor across Activity recreation.
+        current.update { DesktopUiState(page = it.page) }
         resetStartup(mode.runsGame())
-        setControls(false, false, route.client != null)
-        preparingRuntime()
+        setControls(false, false, !mode.runsGame())
+        preparingRuntime(mode.runsGame())
     }
 
-    fun request(mode: SteamDesktopSession.Mode, gameRunning: Boolean) {
+    fun request(mode: DesktopMode, gameRunning: Boolean) {
         showPage(SteamPage.Desktop)
         if (!gameRunning) resetStartup(mode.runsGame())
-        requests.request(mode, account)
     }
 
     private fun resetStartup(play: Boolean) {
@@ -94,9 +91,9 @@ internal class SteamDesktopViewModel @Inject constructor(
         it.copy(gameVisible = game, keyboardEnabled = keyboard, backVisible = back)
     }
 
-    fun preparingRuntime(percent: Int? = null) {
+    fun preparingRuntime(launchingGame: Boolean, percent: Int? = null) {
         if (percent == null) startup.show(SteamStartupStatus.Stage.RUNTIME,
-            if (route.gameRequested) R.string.steam_preparing_game else R.string.steam_client_preparing)
+            if (launchingGame) R.string.steam_preparing_game else R.string.steam_client_preparing)
         else startup.show(SteamStartupStatus.Stage.RUNTIME, text.getString(R.string.steam_desktop_preparing, percent), percent)
     }
 
@@ -104,18 +101,17 @@ internal class SteamDesktopViewModel @Inject constructor(
     fun startingSteam() = startup.show(SteamStartupStatus.Stage.STEAM, R.string.steam_desktop_starting)
     fun gameFailure() = alerts.show(DiagnosticAlerts.Reason.GAME)
 
-    fun failed(clientDownload: Boolean = false, serious: Boolean = false) {
+    fun failed(launchingGame: Boolean, clientDownload: Boolean, serious: Boolean) {
         if (!clientDownload && serious) alerts.show(DiagnosticAlerts.Reason.RUNTIME)
         val message = when {
             clientDownload -> R.string.steam_client_download_failed
-            route.gameRequested -> R.string.steam_desktop_game_failed
+            launchingGame -> R.string.steam_desktop_game_failed
             else -> R.string.steam_desktop_start_failed
         }
         startup.showMessage(message, waiting = false)
     }
-    fun gameShown() = startup.gameShown()
     fun preparingArchive(archive: String) {
-        if (route.gameRequested && route.client == null) startup.show(
+        startup.show(
             SteamStartupStatus.Stage.ARCHIVE, text.getString(R.string.steam_preprocessing_archive, archive), -1
         )
     }
@@ -159,12 +155,15 @@ internal class SteamDesktopViewModel @Inject constructor(
         }
     }
 
-    fun present(visible: Boolean, startingGame: Boolean, phase: String) {
+    fun present(visible: Boolean, startingGame: Boolean, phase: String, client: SteamClientPage? = null) {
         if (startingGame || phase == "workshop" || phase == "account" || phase == "install" || phase == "install-confirm") {
             startup.complete(SteamStartupStatus.Stage.STEAM)
         }
-        if (visible && startingGame) startup.complete(SteamStartupStatus.Stage.GAME)
-        setControls(visible && startingGame, visible, route.client != null)
+        if (visible && startingGame) {
+            startup.complete(SteamStartupStatus.Stage.GAME)
+            startup.gameShown()
+        }
+        setControls(visible && startingGame, visible, client != null)
         when {
             visible || phase == "idle" -> startup.hide()
             phase == "game-exiting" -> startup.showMessage(R.string.steam_desktop_game_exiting)
@@ -232,7 +231,7 @@ internal class SteamDesktopViewModel @Inject constructor(
                 startup.hide()
                 setStatus(SteamStatusCard(
                     text.getString(R.string.steam_account_required),
-                    detail = text.getString(if (route.client == SteamClientPage.WORKSHOP)
+                    detail = text.getString(if (client == SteamClientPage.WORKSHOP)
                         R.string.steam_account_workshop_required else R.string.steam_account_install_required), waiting = false,
                     actionLabel = text.getString(R.string.steam_account_open), action = StatusAction.OpenAccount,
                 ))
@@ -248,7 +247,7 @@ internal class SteamDesktopViewModel @Inject constructor(
                 startup.show(SteamStartupStatus.Stage.UPDATE,
                     text.getString(R.string.steam_desktop_updating, percent.toString()), percent)
             }
-            else -> preparingRuntime()
+            else -> preparingRuntime(client == null)
         }
     }
 }

@@ -8,18 +8,13 @@ import com.youfeng.pabox.data.ReportRepository
 import com.youfeng.pabox.data.ReportSnapshot
 import com.youfeng.pabox.diagnostics.DiagnosticAlerts
 import com.youfeng.pabox.diagnostics.DiagnosticAlerts.Reason
+import com.youfeng.pabox.testing.MainDispatcherRule
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.*
-import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
-@OptIn(ExperimentalCoroutinesApi::class)
 class ReportViewModelTest {
     private val alerts = DiagnosticAlerts()
     private val store = ViewModelStore()
@@ -37,11 +32,8 @@ class ReportViewModelTest {
     private val factory = viewModelFactory { initializer { ReportViewModel(alerts, repository) } }
     private fun model() = ViewModelProvider.create(store, factory)[ReportViewModel::class]
 
-    @Before fun start() = Dispatchers.setMain(UnconfinedTestDispatcher())
-    @After fun stop() {
-        store.clear()
-        Dispatchers.resetMain()
-    }
+    @get:Rule val main = MainDispatcherRule()
+    @After fun stop() = store.clear()
 
     @Test fun automaticPromptRequiresConsentAndRecreationDoesNotRepeatUpload() {
         alerts.show(Reason.GAME)

@@ -1,6 +1,6 @@
-package com.youfeng.pabox.ui.desktop
+package com.youfeng.pabox.steam.session
 
-import com.youfeng.pabox.steam.install.SteamCloudSync
+import com.youfeng.pabox.domain.launch.CloudState
 import com.youfeng.pabox.steam.install.SteamInstallProgress
 
 /** Session-thread state for installation, including a pending Steam cloud sync. */
@@ -32,13 +32,13 @@ internal class DesktopInstallation(waiting: Boolean) {
     }
 
     fun update(
-        now: Long, cloud: SteamCloudSync.Status, resumed: Boolean, progress: () -> SteamInstallProgress.Status,
+        now: Long, cloud: CloudState, resumed: Boolean, progress: () -> SteamInstallProgress.Status,
     ): Update? {
-        if (!waiting || cloud == SteamCloudSync.Status.STALLED) return null
+        if (!waiting || cloud == CloudState.STALLED) return null
         nextCheck = now + 1000L
         val status = when {
             !registered -> progress()
-            cloud == SteamCloudSync.Status.DOWNLOADING ->
+            cloud == CloudState.DOWNLOADING ->
                 SteamInstallProgress.Status(SteamInstallProgress.Phase.SYNCING_SAVES, -1)
             resumed -> {
                 waiting = false

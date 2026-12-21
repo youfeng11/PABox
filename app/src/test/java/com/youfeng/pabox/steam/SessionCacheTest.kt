@@ -1,12 +1,12 @@
 package com.youfeng.pabox.steam
 
-import com.youfeng.pabox.steam.SteamDesktopSession.Mode
-import com.youfeng.pabox.steam.account.SteamAccountState
+import com.youfeng.pabox.domain.launch.DesktopMode
+import com.youfeng.pabox.domain.launch.SteamAccountState
+import java.nio.file.Files
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.nio.file.Files
 
 class SessionCacheTest {
     @get:Rule val temporary = TemporaryFolder()
@@ -77,21 +77,35 @@ class SessionCacheTest {
         val stopped = SteamAccountState.STOPPED
         val out = SteamAccountState.SIGNED_OUT
         val noRead = { error("Unexpected profile access") }
-        assertFalse(Mode.GAME.selectClient(out, stopped, noRead))
-        assertFalse(Mode.GAME.selectClient(stopped, out, noRead))
-        assertTrue(Mode.GAME.selectClient(stopped, SteamAccountState.READY, noRead))
-        assertTrue(Mode.ACCOUNT.selectClient(out, stopped, noRead))
-        assertTrue(Mode.INSTALL.selectClient(out, stopped, noRead))
+        assertFalse(DesktopMode.GAME.selectClient(out, stopped, noRead))
+        assertFalse(DesktopMode.GAME.selectClient(stopped, out, noRead))
+        assertTrue(DesktopMode.GAME.selectClient(stopped, SteamAccountState.READY, noRead))
+        assertTrue(DesktopMode.ACCOUNT.selectClient(out, stopped, noRead))
+        assertTrue(DesktopMode.INSTALL.selectClient(out, stopped, noRead))
     }
 
     @Test fun desktopReuseRequiresAMatchingBackend() {
-        assertFalse(Mode.ACCOUNT.acceptsSession(false, SteamAccountState.SIGNED_OUT))
-        assertFalse(Mode.WORKSHOP.acceptsSession(false, SteamAccountState.READY))
-        assertFalse(Mode.INSTALL.acceptsSession(false, SteamAccountState.READY))
-        assertFalse(Mode.GAME.acceptsSession(true, SteamAccountState.SIGNED_OUT))
-        assertTrue(Mode.GAME.acceptsSession(false, SteamAccountState.STOPPED))
-        assertTrue(Mode.GAME.acceptsSession(true, SteamAccountState.CONNECTING))
-        assertTrue(Mode.GAME.acceptsSession(true, SteamAccountState.READY))
-        assertTrue(Mode.GAME.acceptsSession(true, SteamAccountState.OFFLINE))
+        assertFalse(DesktopMode.ACCOUNT.acceptsSession(false, SteamAccountState.SIGNED_OUT))
+        assertFalse(DesktopMode.WORKSHOP.acceptsSession(false, SteamAccountState.READY))
+        assertFalse(DesktopMode.INSTALL.acceptsSession(false, SteamAccountState.READY))
+        assertFalse(DesktopMode.GAME.acceptsSession(true, SteamAccountState.SIGNED_OUT))
+        assertTrue(DesktopMode.GAME.acceptsSession(false, SteamAccountState.STOPPED))
+        assertTrue(DesktopMode.GAME.acceptsSession(true, SteamAccountState.CONNECTING))
+        assertTrue(DesktopMode.GAME.acceptsSession(true, SteamAccountState.READY))
+        assertTrue(DesktopMode.GAME.acceptsSession(true, SteamAccountState.OFFLINE))
+    }
+
+    @Test fun sessionDirectoriesLeaveRoomForTheChromiumSocket() {
+        val cache = java.nio.file.Files.createTempDirectory("pabox-session-test")
+        try {
+            val first = com.youfeng.pabox.steam.SessionCache.create(cache)
+            val second = com.youfeng.pabox.steam.SessionCache.create(cache)
+            assertNotEquals(first, second)
+            val path = "/data/user/10/com.youfeng.pabox.localcheck/cache/" +
+                first.fileName + "/.com.valvesoftware.Steam.XXXXXX/SingletonSocket"
+            assertTrue(path.toByteArray().size <= 107)
+        } finally {
+            cache.toFile().deleteRecursively()
+        }
     }
 }

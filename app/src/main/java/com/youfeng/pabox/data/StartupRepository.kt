@@ -19,8 +19,8 @@ internal interface StartupHistory {
 }
 
 @Singleton
-internal class StartupRepository @Inject constructor(@ApplicationContext context: Context) : StartupHistory {
-    private val times = PreferenceFiles.get(context).startup
+internal class StartupRepository @Inject constructor(files: PreferenceFiles) : StartupHistory {
+    private val times = files.startup
     override fun now() = SystemClock.elapsedRealtime()
     override fun firstLaunch() = !times.getBoolean("game_shown", times.getLong("GAME_latest", 0) > 0)
     override fun markShown() {

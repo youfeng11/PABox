@@ -1,12 +1,13 @@
 package com.youfeng.pabox.steam.install
 
+import com.youfeng.pabox.domain.launch.CloudState
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.nio.charset.StandardCharsets
-import java.nio.file.Files
 
 class SteamGameInstallationTest {
     @get:Rule val folder = TemporaryFolder()
@@ -70,22 +71,22 @@ class SteamGameInstallationTest {
                 java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND)
         }
         event("Starting sync (down,)")
-        assertTrue(sync.status() == SteamCloudSync.Status.DOWNLOADING)
+        assertTrue(sync.status() == CloudState.DOWNLOADING)
         time += 80_000_000_000L
         event("Downloaded one file")
-        assertTrue(sync.status() == SteamCloudSync.Status.DOWNLOADING)
+        assertTrue(sync.status() == CloudState.DOWNLOADING)
         time += 90_000_000_000L
-        assertTrue(sync.status() == SteamCloudSync.Status.STALLED)
+        assertTrue(sync.status() == CloudState.STALLED)
         sync.keepWaiting()
-        assertTrue(sync.status() == SteamCloudSync.Status.DOWNLOADING)
+        assertTrue(sync.status() == CloudState.DOWNLOADING)
         event("Download complete, result Timeout")
-        assertTrue(sync.status() == SteamCloudSync.Status.STALLED)
+        assertTrue(sync.status() == CloudState.STALLED)
         sync.continueWithLocalSaves()
-        assertTrue(sync.status() == SteamCloudSync.Status.IDLE)
+        assertTrue(sync.status() == CloudState.IDLE)
         event("Starting sync (down,)")
-        assertTrue(sync.status() == SteamCloudSync.Status.DOWNLOADING)
+        assertTrue(sync.status() == CloudState.DOWNLOADING)
         event("Currently already synced to global change number 29")
-        assertTrue(sync.status() == SteamCloudSync.Status.IDLE)
+        assertTrue(sync.status() == CloudState.IDLE)
     }
 
     @Test
@@ -94,15 +95,15 @@ class SteamGameInstallationTest {
         val previous = "[AppID 233450] Starting sync (down,)\n".toByteArray(StandardCharsets.UTF_8)
         Files.write(log, previous)
         val sync = SteamCloudSync(log)
-        assertFalse(sync.status() == SteamCloudSync.Status.DOWNLOADING)
+        assertFalse(sync.status() == CloudState.DOWNLOADING)
 
         Files.write(log, ("[AppID 1070560] Starting sync (down,)\n" +
                 "[AppID 233450] Starting sync (down,)\n").toByteArray(StandardCharsets.UTF_8),
                 java.nio.file.StandardOpenOption.APPEND)
-        assertTrue(sync.status() == SteamCloudSync.Status.DOWNLOADING)
+        assertTrue(sync.status() == CloudState.DOWNLOADING)
 
         Files.write(log, "[AppID 233450] Download complete, result OK\n".toByteArray(StandardCharsets.UTF_8),
                 java.nio.file.StandardOpenOption.APPEND)
-        assertFalse(sync.status() == SteamCloudSync.Status.DOWNLOADING)
+        assertFalse(sync.status() == CloudState.DOWNLOADING)
     }
 }

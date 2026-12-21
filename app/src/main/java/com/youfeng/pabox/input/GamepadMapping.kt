@@ -1,11 +1,9 @@
 package com.youfeng.pabox.input
 
-import android.content.Context
 import android.view.KeyEvent
-import com.youfeng.pabox.data.settings.PreferenceFiles
 
 /** Maps physical Android keycodes to logical buttons. Adapted from Zomdroid's gamepad mapping. */
-object GamepadMapping {
+internal object GamepadMapping {
     const val L_A = 0
     const val L_B = 1
     const val L_X = 2
@@ -19,53 +17,19 @@ object GamepadMapping {
     const val L_R3 = 10
     const val COUNT = 11
 
-    @JvmField val WIZARD_ORDER = intArrayOf(L_A, L_B, L_X, L_Y, L_LB, L_RB, L_SELECT, L_START, L_L3, L_R3)
+    val WIZARD_ORDER = listOf(L_A, L_B, L_X, L_Y, L_LB, L_RB, L_SELECT, L_START, L_L3, L_R3)
 
-    private const val KEY_MAPPING = "button_mapping"
-    private val DEFAULT = intArrayOf(
+    private val defaults = listOf(
         KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BUTTON_X,
         KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1,
         KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_BUTTON_MODE,
         KeyEvent.KEYCODE_BUTTON_THUMBL, KeyEvent.KEYCODE_BUTTON_THUMBR
     )
-    private var current = DEFAULT.clone()
 
-    @JvmStatic
-    fun load(context: Context) {
-        val csv = PreferenceFiles.get(context).gamepad.getString(KEY_MAPPING, null)
-        current = parseOrDefault(csv)
+    fun decode(csv: String?): List<Int> {
+        if (csv.isNullOrEmpty()) return defaults
+        val keys = csv.split(',').dropLastWhile(String::isEmpty)
+        if (keys.size != COUNT) return defaults
+        return keys.map { it.trim().toIntOrNull() ?: return defaults }
     }
-
-    private fun parseOrDefault(csv: String?): IntArray {
-        if (csv.isNullOrEmpty()) return DEFAULT.clone()
-        val parts = csv.split(',').dropLastWhile(String::isEmpty)
-        if (parts.size != COUNT) return DEFAULT.clone()
-        return IntArray(COUNT) { index ->
-            parts[index].trim().toIntOrNull() ?: return DEFAULT.clone()
-        }
-    }
-
-    @JvmStatic
-    fun get(): IntArray = current
-
-    @JvmStatic
-    fun getDefault(): IntArray = DEFAULT.clone()
-
-    @JvmStatic
-    fun save(context: Context, mapping: IntArray?) {
-        if (mapping == null || mapping.size != COUNT) return
-        current = mapping.clone()
-        PreferenceFiles.get(context).gamepad.edit {
-            putString(KEY_MAPPING, mapping.joinToString(","))
-        }
-    }
-
-    @JvmStatic
-    fun reset(context: Context) {
-        current = DEFAULT.clone()
-        PreferenceFiles.get(context).gamepad.edit { remove(KEY_MAPPING) }
-    }
-
-    @JvmStatic
-    fun toLogical(keyCode: Int): Int = current.indexOf(keyCode)
 }

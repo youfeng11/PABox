@@ -1,6 +1,5 @@
 package com.youfeng.pabox.data.settings
 
-import androidx.compose.ui.geometry.Offset
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -12,6 +11,9 @@ internal enum class MobileGLBackend(val value: String) {
     }
 }
 
+/** A fraction of the available drag range, independent of pixels, density or rotation. */
+internal data class OverlayPosition(val x: Float, val y: Float)
+
 internal data class GameSettings(
     val resolutionPercent: Int = ResolutionScale.DEFAULT,
     val frameRate: FrameRateLimit = FrameRateLimit.DEFAULT,
@@ -20,8 +22,8 @@ internal data class GameSettings(
     val debugMode: Boolean = false,
     val fullscreen: Boolean = true,
     val dragPan: Boolean = false,
-    val settingsPosition: Offset = Offset(1f, 1f),
-    val editorPosition: Offset? = null,
+    val settingsPosition: OverlayPosition = OverlayPosition(1f, 1f),
+    val editorPosition: OverlayPosition? = null,
     val preferMobileGL: Boolean = false,
     val mobileGLBackend: MobileGLBackend = MobileGLBackend.GLES,
     val uiScalePercent: Int = GameUiScale.DEFAULT,

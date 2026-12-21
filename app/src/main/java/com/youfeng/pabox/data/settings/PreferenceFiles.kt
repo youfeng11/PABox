@@ -4,18 +4,25 @@ import android.content.Context
 import android.util.Log
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.preferencesDataStoreFile
-import java.util.concurrent.ConcurrentHashMap
+import com.youfeng.pabox.di.ApplicationScope
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** One DataStore owner per file, including callers outside Hilt such as the gamepad handler. */
-internal class PreferenceFiles internal constructor(
-    private val appContext: Context,
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-) {
+internal fun interface SettingsLoader {
+    suspend fun awaitReady()
+}
+
+/** The application component owns all four DataStores and their ordered writers. */
+@Singleton
+internal class PreferenceFiles @Inject constructor(
+    @param:ApplicationContext private val appContext: Context,
+    @param:ApplicationScope private val scope: CoroutineScope,
+) : SettingsLoader {
     private val writeFailure = MutableStateFlow<Exception?>(null)
     val failures = writeFailure.asStateFlow()
 
@@ -35,11 +42,18 @@ internal class PreferenceFiles internal constructor(
     val startup = file("startup")
     val diagnostics = file("diagnostics")
 
-    suspend fun awaitReady() {
-        launcher.awaitReady()
-        gamepad.awaitReady()
-        startup.awaitReady()
-        diagnostics.awaitReady()
+    override suspend fun awaitReady() {
+        try {
+            launcher.awaitReady()
+            gamepad.awaitReady()
+            startup.awaitReady()
+            diagnostics.awaitReady()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Log.e("PABox/Settings", "Cannot load settings", failure)
+            throw failure
+        }
     }
 
     suspend fun flush() {
@@ -47,13 +61,5 @@ internal class PreferenceFiles internal constructor(
         gamepad.flush()
         startup.flush()
         diagnostics.flush()
-    }
-
-    companion object {
-        private val instances = ConcurrentHashMap<String, PreferenceFiles>()
-        fun get(context: Context): PreferenceFiles {
-            val app = context.applicationContext
-            return instances.computeIfAbsent(app.filesDir.absolutePath) { PreferenceFiles(app) }
-        }
     }
 }

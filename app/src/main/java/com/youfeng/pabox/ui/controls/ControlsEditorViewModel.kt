@@ -4,7 +4,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.youfeng.pabox.data.InputToolsRepository
+import com.youfeng.pabox.data.EditorBackgroundRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,7 +14,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 @HiltViewModel
-internal class ControlsEditorViewModel @Inject constructor(private val repository: InputToolsRepository) : ViewModel() {
+internal class ControlsEditorViewModel @Inject constructor(private val repository: EditorBackgroundRepository) : ViewModel() {
     private val current = MutableStateFlow<Bitmap?>(null)
     val background = current.asStateFlow()
     private val lock = Mutex()

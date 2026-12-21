@@ -1,5 +1,6 @@
 package com.youfeng.pabox.steam.account
 
+import com.youfeng.pabox.domain.launch.SteamAccountState
 import com.youfeng.pabox.steam.runtime.SteamClientInstall
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream

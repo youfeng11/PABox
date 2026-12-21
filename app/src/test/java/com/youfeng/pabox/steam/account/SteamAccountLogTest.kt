@@ -1,5 +1,6 @@
 package com.youfeng.pabox.steam.account
 
+import com.youfeng.pabox.domain.launch.SteamAccountState
 import java.nio.file.Files
 import java.nio.file.StandardOpenOption.APPEND
 import kotlinx.coroutines.cancel

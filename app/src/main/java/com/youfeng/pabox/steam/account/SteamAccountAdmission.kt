@@ -1,5 +1,7 @@
 package com.youfeng.pabox.steam.account
 
+import com.youfeng.pabox.domain.launch.SteamAccountState
+
 internal enum class SteamLicenseResult { OWNED, OWNED_OFFLINE, NOT_OWNED, UNAVAILABLE }
 
 /** Authentication is not admission: a matching license verdict is required for each login epoch. */
@@ -34,9 +36,3 @@ internal class SteamAccountAdmission {
         }
     }
 }
-
-/** Workshop needs an online account with verified ownership. */
-internal val SteamAccountState.canUseWorkshop: Boolean get() = this == SteamAccountState.READY
-
-internal val SteamAccountState.hasAcceptedAccount: Boolean
-    get() = this == SteamAccountState.READY || this == SteamAccountState.OFFLINE

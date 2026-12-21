@@ -1,7 +1,7 @@
 package com.youfeng.pabox.ui.common
 
 import com.youfeng.pabox.R
-import com.youfeng.pabox.steam.account.SteamAccountState
+import com.youfeng.pabox.domain.launch.SteamAccountState
 
 /** Presentation strings shared by the sign-in entry and account management in Settings. */
 internal val SteamAccountState.summaryResource: Int
