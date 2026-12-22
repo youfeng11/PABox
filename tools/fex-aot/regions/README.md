@@ -29,13 +29,13 @@ PaKernels.cpp 与 FEX 一起编译为 ARM64，调用点由 FEX 前端和 IR 生�
 - 路径判断仅优化 CanEnterCell 内四次相邻格更新。该调用方只读取四个阻挡标志的逻辑与，按东、西、南、北顺序短路。原版单格更新在其他位置保留。
 - 物品总数查询直接读取当前计数，不缓存跨帧结果。
 
-批量执行依赖固定程序布局。入口同时校验调用点、使用结果的代码和依赖函数。任一批量校验失败时保留匹配的普通查询优化。由于生成代码含本进程的函数地址，FEX 持久代码缓存开启时停用批量路径。实验时设置 PABOX_QUERY_ONLY=1 也可停用。启动日志 PA-IR batches active 表示批量路径已获准生成，不能表示每帧执行次数。
+批量执行依赖固定程序布局。入口同时校验调用点、使用结果的代码和依赖函数。任一批量校验失败时保留匹配的普通查询优化。由于生成代码含本进程的函数地址，FEX 持久代码缓存开启时停用批量路径。实验引擎还可以设置 `PABOX_QUERY_ONLY=1` 停用批量路径。启动日志 PA-IR batches active 表示批量路径已获准生成，不能表示每帧执行次数。
 
 ## 模拟查询
 
 - `PaEnrolled` 在每次进入 `ListPotentialStudents` 时重置当前线程的查询范围。第一次查询按原顺序建立反向索引，以完整的 ObjectId 区分同一槽位的不同对象，重复条目取首个课程。每个线程预留约 8 KiB，最多索引 256 条记录。超限、调用栈不匹配或从 `GetActiveSession` 发起的查询直接扫描当前名单。只对已校验的两个调用点生效。
 - `PaSector` 将按坐标取格子和按编号查分区合并为一次查询。每次都读取当前网格、占用标志及分区指针。无网格或坐标越界时仍读取原游戏的备用格子。只替换直接调用，保留间接调用和尾调用。
-- 两条路径分别校验依赖。启用 FEX 代码缓存、设置 `PABOX_QUERY_ONLY` 或使用 Steam 启动时不接管。启动日志通过 `PA-IR course queries active` 和 `PA-IR sector queries active` 标记可用路径。
+- 两条路径分别校验依赖。启用 FEX 代码缓存、实验引擎设置 `PABOX_QUERY_ONLY` 或使用 Steam 启动时不接管。启动日志通过 `PA-IR course queries active` 和 `PA-IR sector queries active` 标记可用路径。
 
 ## 构建
 
@@ -51,9 +51,15 @@ cmp "$WORK/PACatalogue.inc" "$R/PACatalogue.inc"
 python "$R/check.py" "$GAME" "$CLANG" "$WORK"
 ```
 
+## 实验引擎
+
+正式 APK 的 Debug 和 Release 共用同一份运行库。默认编译保留本地游戏的查询与批量优化，排除测试程序入口、实验开关和逐调用追踪。
+
+以下独立对照和整帧实验中的 `jit` 需要单独编译。在独立构建目录首次运行 CMake 时，在工具链已有的 C++ 编译参数中追加 `-DPABOX_ENABLE_IR_LAB`，确保 FEXCore 和 FEXInterpreter 同时启用。将实验引擎放入测试目录，不要用它生成 APK 内置资源。仅该引擎读取 `PABOX_LAB_IR`、`PABOX_LAB_REPORT` 和 `PABOX_QUERY_ONLY`。
+
 ## 独立对照
 
-使用 [旧版基准的临时目录结构](../README.md)，放入原版对照引擎 clean、当前内置引擎 jit、当前的 bin/FEXServer、host、root、生成的 region-check 和上级目录的 trial.sh。在 Android 应用私有临时目录运行：
+使用 [旧版基准的临时目录结构](../README.md)，放入原版对照引擎 clean、启用实验入口的引擎 jit、当前的 bin/FEXServer、host、root、生成的 region-check 和上级目录的 trial.sh。在 Android 应用私有临时目录运行：
 
 ```sh
 export PABOX_REGIONS=1

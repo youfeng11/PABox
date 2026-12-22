@@ -28,7 +28,11 @@ struct Region {
 #include "PACatalogue.inc"
 
 inline bool Active {};
+#ifdef PABOX_ENABLE_IR_LAB
 inline bool Trace {};
+#else
+inline constexpr bool Trace = false;
+#endif
 inline bool Batch {};
 inline bool Rect {};
 inline bool Courses {};
@@ -52,13 +56,19 @@ inline void Configure(const char *Path, bool CacheEnabled) {
   if (!Path) return;
   const char *Base = std::strrchr(Path, '/');
   Base = Base ? Base + 1 : Path;
-  const char *Mode = std::getenv("PABOX_LAB_IR");
   const char *Launch = std::getenv("PABOX_STEAM_FUTEX");
-  const bool Fixture = Mode && !std::strcmp(Mode, "7") && !std::strcmp(Base, "region-check");
   const bool Local = Launch && !std::strcmp(Launch, "local") && std::getenv("PABOX_GAME") &&
                      !std::strcmp(Base, "PrisonArchitect.x86_64");
-  if (!Fixture && !Local) return;
+#ifdef PABOX_ENABLE_IR_LAB
+  const char *Mode = std::getenv("PABOX_LAB_IR");
   if (Mode && std::strcmp(Mode, "7")) return;
+  if (!Local && !(Mode && !std::strcmp(Base, "region-check"))) return;
+  Trace = Mode && std::getenv("PABOX_LAB_REPORT");
+  const bool QueryOnly = std::getenv("PABOX_QUERY_ONLY");
+#else
+  if (!Local) return;
+  constexpr bool QueryOnly = false;
+#endif
   auto File = std::fopen(Path, "rb");
   if (!File) return;
   // The material queries also depend on WorldObject::NumObjectsExtended.
@@ -71,7 +81,8 @@ inline void Configure(const char *Path, bool CacheEnabled) {
   }
   // JIT calls use process-local kernel addresses. Do not persist them.
   // Validate the loops, consumers and material dependencies together.
-  Batch = OK && !CacheEnabled && !std::getenv("PABOX_QUERY_ONLY") &&
+  const bool UseKernels = OK && !CacheEnabled && !QueryOnly;
+  Batch = UseKernels &&
           Matches(File, 0xda914c, 99, 0xf2b8d836U) &&
           Matches(File, 0x77c740, 410, 0x53949d32U) &&
           Matches(File, 0xc15f0e, 152, 0x48a86fbdU) &&
@@ -86,13 +97,13 @@ inline void Configure(const char *Path, bool CacheEnabled) {
   // The rectangle kernel also depends on the outer loop and its stack layout.
   Rect = Batch && Matches(File, 0xda9030, 475, 0xdbdb092aU);
   // Validate both consumers and the complete candidate-list traversal.
-  Courses = OK && !CacheEnabled && !std::getenv("PABOX_QUERY_ONLY") &&
+  Courses = UseKernels &&
             Matches(File, 0xcafcc0, 129, 0x2a8a50f4U) &&
             Matches(File, 0xcb2bb0, 20, 0x9e8f7690U) &&
             Matches(File, 0xcb5e30, 1536, 0x834f648eU) &&
             Matches(File, 0xcb6430, 1536, 0x964b5113U) &&
             Matches(File, 0xcb6a30, 191, 0x9fdc89d3U);
-  Sectors = OK && !CacheEnabled && !std::getenv("PABOX_QUERY_ONLY") &&
+  Sectors = UseKernels &&
             Matches(File, 0xce8630, 18, 0x17cac80eU) &&
             Matches(File, 0xce5e30, 98, 0xd9716377U) &&
             Matches(File, 0xce8570, 51, 0x6d948da9U);
@@ -102,7 +113,6 @@ inline void Configure(const char *Path, bool CacheEnabled) {
   if (Rect) std::fprintf(stderr, "PA-IR rectangle scan active\n");
   if (Batch) std::fprintf(stderr, "PA-IR batches active\n");
   Active = OK;
-  Trace = Mode && std::getenv("PABOX_LAB_REPORT");
   if (Local || Trace) std::fprintf(stderr, "PA-IR region checks %s\n", OK ? "passed" : "failed");
 }
 

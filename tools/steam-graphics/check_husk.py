@@ -86,8 +86,10 @@ def verify(path):
                         raise ValueError("Unsafe Android file access import in FEX")
                     if b'PABOX_STEAM_FUTEX="$launch_mode"' not in script or b"PABOX_STEAM_FUTEX" not in data:
                         raise ValueError("Missing FEX Steam thread lock adapter")
-                    if b"PABOX_LAB_IR" in data or b"PABOX_LAB_IR" in script:
-                        raise ValueError("Experimental IR in shipping runtime")
+                    for component, content in (("FEX", data), ("steam-desktop.sh", script)):
+                        for marker in (b"PABOX_LAB_IR", b"PABOX_LAB_REPORT", b"PABOX_QUERY_ONLY", b"PABOX_ISOLATED_GAME"):
+                            if marker in content:
+                                raise ValueError(f"{path.name}: experimental IR switch {marker.decode()} in {component}")
                 if entry.name in ("FEX", "FEXServer") and not entry.mode & 0o100:
                     raise ValueError(f"Non-executable: {entry.name}")
         if sizes:
