@@ -66,4 +66,11 @@
     <string name="escape_hold_hint">长按</string>
     <string name="settings_load_failed">无法读取设置，请重试。原有设置将被保留。</string>
     <string name="settings_retry">重试</string>
+    <string name="settings_group_cpu">CPU 调度</string>
+    <string name="cpu_game">游戏 CPU 核心</string>
+    <string name="cpu_steam">Steam CPU 核心</string>
+    <string name="cpu_auto">自动</string>
+    <string name="cpu_custom">自定义 · %1$s</string>
+    <string name="cpu_game_hint">自动模式优先让游戏主线程使用高性能核心。手动选择会限制整个游戏。</string>
+    <string name="cpu_steam_hint">自动模式在游戏前台时为游戏让出高性能核心，返回 Steam 时解除限制。手动选择也会作用于创意工坊。</string>
 </resources>

@@ -237,7 +237,9 @@ internal class DesktopSessionWorker @AssistedInject constructor(
             session.recordStartup("stage=x11-connected")
             input = frames.controls
             try {
-                runCaptureLoop(session, process, frames, config)
+                CpuScheduling(session, io).use { scheduling ->
+                    runCaptureLoop(session, process, frames, config, scheduling)
+                }
             } finally {
                 input = null
             }
@@ -246,6 +248,7 @@ internal class DesktopSessionWorker @AssistedInject constructor(
 
     private fun runCaptureLoop(
         session: SteamDesktopSession, process: Process, frames: DesktopFrames, config: SteamDesktopConfig,
+        scheduling: CpuScheduling,
     ) {
         val (screenWidth, screenHeight) = config
         val display = frames.display
@@ -321,6 +324,7 @@ internal class DesktopSessionWorker @AssistedInject constructor(
                 val presentation = windows.present(
                     now, phase, route, admissionPhase, install.waiting, resumed, gpuFrameVisible,
                 )
+                scheduling.update(settings.state.value, phase == "game", presentation.visible && presentation.game, resumed)
                 val assistant = confirmation
                 if (assistant != null && phase == "install-confirm") {
                     when {

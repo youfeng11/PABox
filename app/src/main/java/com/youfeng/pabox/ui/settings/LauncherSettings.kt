@@ -10,13 +10,17 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
@@ -31,6 +35,7 @@ import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -47,6 +52,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.youfeng.pabox.R
+import com.youfeng.pabox.data.settings.CpuTopology
 import com.youfeng.pabox.data.settings.FrameRateLimit
 import com.youfeng.pabox.data.settings.GameSettings
 import com.youfeng.pabox.data.settings.GameUiScale
@@ -60,7 +66,7 @@ import com.youfeng.pabox.ui.common.summaryResource
 import com.youfeng.pabox.ui.common.touchTarget
 import kotlin.math.roundToInt
 
-internal enum class DisplayPicker { Resolution, UiScale, FrameRate, Backend }
+internal enum class DisplayPicker { Resolution, UiScale, FrameRate, Backend, SteamCpus, GameCpus }
 
 @Composable
 internal fun LauncherSettingsScreen(
@@ -147,6 +153,14 @@ private fun GraphicsSettings(
             ListItemDefaults.segmentedShapes(4, 5), R.drawable.ic_fullscreen, R.string.steam_fullscreen, settings.fullscreen,
             R.string.steam_fullscreen_summary,
         ) { onChange(SettingChange.Fullscreen(it)) }
+    }
+    SettingsGroup(R.string.settings_group_cpu) {
+        ValueRow(0, 2, R.drawable.ic_game_settings, R.string.cpu_game, cpuLabel(settings.gameCpus), stacked = true) {
+            select(DisplayPicker.GameCpus)
+        }
+        ValueRow(1, 2, R.drawable.ic_steam, R.string.cpu_steam, cpuLabel(settings.steamCpus), stacked = true) {
+            select(DisplayPicker.SteamCpus)
+        }
     }
     SettingsGroup(R.string.settings_group_renderer) {
         val motion = MaterialTheme.motionScheme
@@ -281,6 +295,14 @@ internal fun DisplayPickerDialog(
     val context = LocalContext.current
     val (resolutionPercent, frameRate) = settings
     when (picker) {
+        DisplayPicker.GameCpus -> CpuDialog(
+            R.string.cpu_game, R.string.cpu_game_hint, settings.gameCpus, dismiss,
+        ) { onChange(SettingChange.GameCpus(it)) }
+
+        DisplayPicker.SteamCpus -> CpuDialog(
+            R.string.cpu_steam, R.string.cpu_steam_hint, settings.steamCpus, dismiss,
+        ) { onChange(SettingChange.SteamCpus(it)) }
+
         DisplayPicker.Resolution -> PercentageDialog(
             R.string.steam_resolution, R.string.steam_resolution_restart,
             resolutionPercent, ResolutionScale.MIN..ResolutionScale.MAX, dismiss,
@@ -329,6 +351,51 @@ private fun SettingsPreview() {
     PABoxTheme {
         LauncherSettingsScreen(GameSettings(preferMobileGL = true), {}, SteamAccountState.READY, {}, {}, {})
     }
+}
+
+@Composable
+private fun cpuLabel(mask: Long): String {
+    val cpu = CpuTopology.device
+    return if (cpu.custom(mask) == 0L) stringResource(R.string.cpu_auto)
+    else stringResource(R.string.cpu_custom, cpu.label(mask))
+}
+
+@Composable
+private fun CpuDialog(
+    @StringRes title: Int, @StringRes hint: Int, initial: Long, dismiss: () -> Unit, save: (Long) -> Unit,
+) {
+    val cpu = CpuTopology.device
+    var mask by rememberSaveable(title, initial) { mutableLongStateOf(cpu.custom(initial)) }
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text(stringResource(title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(stringResource(hint))
+                FilterChip(
+                    selected = mask == 0L,
+                    onClick = { mask = 0L },
+                    label = { Text(stringResource(R.string.cpu_auto)) },
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (core in cpu.cores) {
+                        val bit = 1L shl core
+                        FilterChip(
+                            selected = (mask and bit) != 0L,
+                            onClick = { mask = mask xor bit },
+                            label = { Text(stringResource(R.string.cpu_number, core)) },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { save(mask); dismiss() }) { Text(stringResource(android.R.string.ok)) }
+        },
+        dismissButton = {
+            TextButton(onClick = dismiss) { Text(stringResource(android.R.string.cancel)) }
+        },
+    )
 }
 
 @Composable

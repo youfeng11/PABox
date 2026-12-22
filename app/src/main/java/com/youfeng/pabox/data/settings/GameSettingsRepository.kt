@@ -26,6 +26,8 @@ internal data class GameSettings(
     val editorPosition: OverlayPosition? = null,
     val preferMobileGL: Boolean = false,
     val mobileGLBackend: MobileGLBackend = MobileGLBackend.GLES,
+    val steamCpus: Long = 0L,
+    val gameCpus: Long = 0L,
     val uiScalePercent: Int = GameUiScale.DEFAULT,
 ) {
     val editorScale: Float get() = resolutionPercent / 100f
@@ -51,6 +53,8 @@ internal class GameSettingsRepository(
     companion object {
         fun from(store: InstanceSettings) = GameSettingsRepository(
             GameSettings(
+                steamCpus = store.steamCpus(),
+                gameCpus = store.gameCpus(),
                 resolutionPercent = store.getRenderScalePercent(),
                 uiScalePercent = store.getUiScalePercent(),
                 frameRate = store.getFrameRateLimit(),
@@ -65,6 +69,8 @@ internal class GameSettingsRepository(
                 editorPosition = store.getEditorMenuPosition(),
             )
         ) { old, new ->
+            if (old.steamCpus != new.steamCpus) store.setSteamCpus(new.steamCpus)
+            if (old.gameCpus != new.gameCpus) store.setGameCpus(new.gameCpus)
             if (old.resolutionPercent != new.resolutionPercent) store.setRenderScalePercent(new.resolutionPercent)
             if (old.uiScalePercent != new.uiScalePercent) store.setUiScalePercent(new.uiScalePercent)
             if (old.frameRate != new.frameRate) store.setFrameRateLimit(new.frameRate)

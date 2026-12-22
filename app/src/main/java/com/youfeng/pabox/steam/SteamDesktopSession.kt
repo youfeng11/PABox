@@ -9,6 +9,7 @@ import android.system.OsConstants
 import android.util.AtomicFile
 import android.util.Log
 import com.youfeng.pabox.R
+import com.youfeng.pabox.data.settings.CpuTopology
 import com.youfeng.pabox.data.settings.GameSettings
 import com.youfeng.pabox.diagnostics.LauncherLog
 import com.youfeng.pabox.diagnostics.ReportInfo
@@ -29,6 +30,7 @@ import com.youfeng.pabox.steam.runtime.RuntimeLibraries
 import com.youfeng.pabox.steam.runtime.SteamClientInstall
 import com.youfeng.pabox.steam.runtime.SteamContainerLocale
 import com.youfeng.pabox.steam.runtime.SteamRuntimeProvisioner
+import com.youfeng.pabox.steam.session.CpuPlan
 import com.youfeng.pabox.workshop.SteamNetworkProxy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.FileDescriptor
@@ -235,6 +237,18 @@ class SteamDesktopSession private constructor(
     }
 
     @Throws(IOException::class)
+    internal fun applyCpuPlan(plan: CpuPlan) {
+        if (stopped) return
+        val command = ProcessBuilder(
+            "/system/bin/sh", directory.resolve("start.sh").toString(), "--cpu-affinity",
+            directory.toString(), runtimeDirectory.toString(),
+            plan.steam.toString(16), plan.game.toString(16), plan.main.toString(16),
+        ).redirectErrorStream(true).start()
+        val result = command.inputStream.bufferedReader().use { it.readText().trim() }
+        recordStartup("cpu=$result status=${command.waitFor()}")
+    }
+
+    @Throws(IOException::class)
     internal fun consumeWorkshopRequest(): String? {
         val request = directory.resolve("workshop-from-game")
         if (!Files.exists(request)) return null
@@ -276,6 +290,10 @@ class SteamDesktopSession private constructor(
         recordRuntime("game=${width}x$height engine=$engine fpsLimit=${settings.frameRate.fps} " +
             "resolutionPercent=${settings.resolutionPercent} touch=${settings.touchAdaptation} fullscreen=${settings.fullscreen} " +
             "steam=$steamLaunch debugMode=${settings.debugMode}")
+        val gameCpus = CpuTopology.device.custom(settings.gameCpus)
+        val cpuFile = directory.resolve("game-cpus")
+        if (gameCpus == 0L) Files.deleteIfExists(cpuFile)
+        else Files.write(cpuFile, gameCpus.toString(16).toByteArray(Charsets.US_ASCII))
         val debugMarker = directory.resolve("debug-mode")
         if (settings.debugMode) Files.write(debugMarker, byteArrayOf()) else Files.deleteIfExists(debugMarker)
         Files.write(directory.resolve("engine"), engine.toByteArray(Charsets.US_ASCII))

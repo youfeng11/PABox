@@ -14,6 +14,8 @@ import javax.inject.Inject
 internal sealed interface SettingChange {
     data class Resolution(val value: Int) : SettingChange
     data class UiScale(val value: Int) : SettingChange
+    data class SteamCpus(val mask: Long) : SettingChange
+    data class GameCpus(val mask: Long) : SettingChange
     data class FrameRate(val value: FrameRateLimit) : SettingChange
     data class Backend(val value: MobileGLBackend) : SettingChange
     data class PreferMobileGL(val value: Boolean) : SettingChange
@@ -29,6 +31,8 @@ internal class SettingsViewModel @Inject constructor(private val repository: Gam
     fun applyChange(change: SettingChange) = when (change) {
         is SettingChange.Resolution -> setResolution(change.value)
         is SettingChange.UiScale -> repository.change { it.copy(uiScalePercent = GameUiScale.normalize(change.value)) }
+        is SettingChange.SteamCpus -> repository.change { it.copy(steamCpus = change.mask) }
+        is SettingChange.GameCpus -> repository.change { it.copy(gameCpus = change.mask) }
         is SettingChange.FrameRate -> setFrameRate(change.value)
         is SettingChange.Backend -> repository.change { it.copy(mobileGLBackend = change.value) }
         is SettingChange.PreferMobileGL -> repository.change { it.copy(preferMobileGL = change.value) }

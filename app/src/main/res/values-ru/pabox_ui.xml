@@ -22,4 +22,11 @@
     <string name="launcher_settings_summary">%1$s · %2$d FPS</string>
     <string name="launcher_touch_adaptation">Сенсорное управление</string>
     <string name="launcher_touch_adaptation_summary">Перемещение карты пальцем, плавный масштаб и предпросмотр размещения предметов</string>
+    <string name="settings_group_cpu">Распределение ядер</string>
+    <string name="cpu_game">Ядра процессора для игры</string>
+    <string name="cpu_steam">Ядра процессора для Steam</string>
+    <string name="cpu_auto">Автоматически</string>
+    <string name="cpu_custom">Вручную · %1$s</string>
+    <string name="cpu_game_hint">В автоматическом режиме основной поток игры получает быстрые ядра. Ручной выбор ограничивает всю игру.</string>
+    <string name="cpu_steam_hint">Автоматический режим освобождает ядра для игры до возврата в Steam. Ручной выбор действует и в Мастерской.</string>
 </resources>

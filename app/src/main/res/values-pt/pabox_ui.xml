@@ -22,4 +22,11 @@
     <string name="launcher_settings_summary">%1$s · %2$d FPS</string>
     <string name="launcher_touch_adaptation">Controles por toque</string>
     <string name="launcher_touch_adaptation_summary">Arraste para mover o mapa, ajuste o zoom de forma contínua e veja os objetos antes de posicioná-los</string>
+    <string name="settings_group_cpu">Agendamento da CPU</string>
+    <string name="cpu_game">Núcleos do jogo</string>
+    <string name="cpu_steam">Núcleos do Steam</string>
+    <string name="cpu_auto">Automático</string>
+    <string name="cpu_custom">Personalizado · %1$s</string>
+    <string name="cpu_game_hint">O modo automático prioriza os núcleos rápidos para a thread principal. A seleção manual limita todo o jogo.</string>
+    <string name="cpu_steam_hint">O modo automático reserva núcleos para o jogo até você voltar ao Steam. A seleção manual também afeta a Oficina.</string>
 </resources>

@@ -23,4 +23,12 @@
     <string name="launcher_settings_summary">%1$s · %2$d FPS</string>
     <string name="launcher_touch_adaptation">Mobile touch controls</string>
     <string name="launcher_touch_adaptation_summary">Drag to pan, continuous zoom, and item placement previews</string>
+    <string name="settings_group_cpu">CPU scheduling</string>
+    <string name="cpu_game">Game CPU cores</string>
+    <string name="cpu_steam">Steam CPU cores</string>
+    <string name="cpu_auto">Automatic</string>
+    <string name="cpu_custom">Custom · %1$s</string>
+    <string name="cpu_game_hint">Automatic prioritizes fast cores for the game’s main thread. Select cores below to limit the whole game.</string>
+    <string name="cpu_steam_hint">Automatic leaves more CPU time for the game and removes the limit when you return to Steam. A manual selection also applies to the Workshop.</string>
+    <string name="cpu_number" translatable="false">CPU %1$d</string>
 </resources>

@@ -1,6 +1,50 @@
 #!/system/bin/sh
 set -eu
 
+steam_webhelpers() {
+    for pid in $(pgrep -f "$client/steamwebhelper" 2>/dev/null || true); do
+        if session_pid "$pid"; then
+            printf '%s\n' "$pid"
+        fi
+    done
+}
+
+session_pid() {
+    case "$1" in ""|*[!0-9]*|0|1) return 1 ;; esac
+    tr '\000' '\n' 2>/dev/null < "/proc/$1/environ" | grep -Fxq "STEAM_TMP=$session"
+}
+
+apply_cpu() {
+    if taskset "$1" "$2" "$3" >/dev/null 2>&1; then
+        printf '%s:%s ' "$4" "$2"
+    else
+        printf '%s:denied ' "$4"
+    fi
+}
+
+# One short-lived command on a policy transition, never a polling process.
+if [ "$1" = --cpu-affinity ]; then
+    session=$2
+    client=$3/profile/Steam/steamrtarm64
+    if [ "$4" != 0 ]; then
+        main=$(cat "$session/steam-main.pid" 2>/dev/null || true)
+        if session_pid "$main"; then
+            apply_cpu -ap "$4" "$main" steam
+            for helper in $(steam_webhelpers); do
+                apply_cpu -ap "$4" "$helper" web
+            done
+        fi
+    fi
+    if [ "$5" != 0 ] || [ "$6" != 0 ]; then
+        pid=$(cat "$session/game.pid" 2>/dev/null || true)
+        if session_pid "$pid"; then
+            if [ "$5" != 0 ]; then apply_cpu -ap "$5" "$pid" game; fi
+            if [ "$6" != 0 ]; then apply_cpu -p "$6" "$pid" main; fi
+        fi
+    fi
+    exit 0
+fi
+
 runtime=$1
 native=$2
 app_data=$3
@@ -39,14 +83,6 @@ fex_launch=0
 game_has_run=0
 send_steam_command() {
     timeout -s KILL 2 /system/bin/sh -c 'printf "steam %s\n" "$2" > "$1"' sh "$pipe" "$1"
-}
-
-steam_webhelpers() {
-    for pid in $(pgrep -f "$client/steamwebhelper" 2>/dev/null || true); do
-        if tr '\000' '\n' 2>/dev/null < "/proc/$pid/environ" | grep -Fxq "STEAM_TMP=$session"; then
-            printf '%s\n' "$pid"
-        fi
-    done
 }
 
 stop_steam_webhelpers() {
@@ -338,6 +374,7 @@ wait_for_steam_client() {
                 if kill -0 "$candidate" 2>/dev/null &&
                         tr '\000' '\n' 2>/dev/null < "/proc/$candidate/environ" | grep -Fxq "STEAM_TMP=$session"; then
                     steam_main=$candidate
+                    printf '%s\n' "$steam_main" > "$session/steam-main.pid"
                     break
                 fi
                 ;;
@@ -561,9 +598,18 @@ run_worker() {
         unset LD_PRELOAD LD_LIBRARY_PATH
         if [ "$launch_mode" = steam ]; then export PABOX_STEAM_ROOT="$runtime"; fi
         export GCONV_PATH="$session/game-gconv${GCONV_PATH:+:$GCONV_PATH}"
+        if [ -s "$session/game-cpus" ]; then
+            # Set the launch thread before FEX creates its workers. Always exec exactly once.
+            exec /system/bin/sh -c '
+                /system/bin/taskset -p "$1" "$$" >/dev/null 2>&1 || echo "Game CPU selection unavailable" >&2
+                shift
+                exec "$@"
+            ' sh "$(cat "$session/game-cpus")" "$@"
+        fi
         exec "$@"
     ) > "$session/game.log" 2>&1 &
     game_pid=$!
+    printf '%s\n' "$game_pid" > "$session/game.pid"
     result=0
     wait_for_game || result=$?
     stop_fex_server
@@ -589,6 +635,7 @@ wait_for_game() {
     result=0
     wait "$game_pid" || result=$?
     game_pid=
+    rm -f "$session/game.pid"
     worker_exit=$result
     # Shell statuses can also be explicit process exit codes; signal names are hints only.
     case "$worker_exit" in

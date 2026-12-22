@@ -5,6 +5,17 @@ class InstanceSettings(instanceName: String, launcher: LauncherPreferences) {
     private val preferences = launcher.storage
     private val prefix = "inst:$instanceName:"
 
+    internal fun steamCpus() = preferences.getLong(prefix + "steam_cpus", 0L)
+    internal fun gameCpus() = preferences.getLong(prefix + "game_cpus", 0L)
+
+    internal fun setSteamCpus(mask: Long) {
+        preferences.edit { putLong(prefix + "steam_cpus", mask) }
+    }
+
+    internal fun setGameCpus(mask: Long) {
+        preferences.edit { putLong(prefix + "game_cpus", mask) }
+    }
+
     fun usesTouchAdaptation(): Boolean = preferences.getBoolean(prefix + "touch_adaptation", true)
 
     fun setTouchAdaptation(enabled: Boolean) {
