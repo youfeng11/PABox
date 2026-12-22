@@ -1,6 +1,7 @@
 FEX-Emu/FEX FEX-2612.1 (MIT)
 https://github.com/FEX-Emu/FEX/tree/89de358992ff7d14a789010f320d067866d9697d
 Android changes and build instructions: tools/fex
+Local game query optimizations: tools/fex-aot/regions
 FEXServer, libGL-host and libGL-guest: DroidDeck-Components fex-2612-r30
 https://github.com/Droid-Deck/DroidDeck-Components/releases/tag/fex-2612-r30
 https://github.com/Droid-Deck/DroidDeck/tree/e6efaa0c858969aef9eace6d5be2b84015945626/tools/fex

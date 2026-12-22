@@ -2,6 +2,8 @@
 
 正式包内置 FEX-2612.1。Steam 客户端和 WebHelper 仍运行 ARM64 版本，Husk 提供文件系统环境。游戏的本地启动和 Steam 启动共用 FEX、GL thunk 及现有图形桥。Steam 模式额外启用共享内存和线程锁适配。每次运行游戏都会启动独立的 FEXServer，退出时终止它。
 
+本地游戏默认启用[查询优化](../fex-aot/regions/README.md)，仅在目标函数校验通过时生效。Steam 启动保持普通 FEX 转译。两个入口都使用 PABox 传入的绝对 FEX_ROOTFS。建立 FEXServer 连接后直接设置根目录，避免重复请求向已断开的套接字写入而触发 SIGPIPE（退出码 141）。没有指定绝对路径时保留上游行为。
+
 常规 Gradle 构建直接使用已打包的资源。更新引擎时在仓库外准备 FEX 源码和构建目录。以下命令使用 POSIX shell，PA 指向 PABox 仓库绝对路径。Linux ARM64 交叉编译工具链需提供 GNU sysroot、GCC 14 的 C++ 头文件和运行库、Clang 与 LLD。Android 本机库使用 NDK r29。FEX 的目标平台是 aarch64-linux-gnu。
 
 ```sh
@@ -12,6 +14,9 @@ git submodule update --init --depth 1 External/fmt External/drm-headers External
 git apply "$PA/tools/fex/android.patch"
 cp "$PA/tools/fex/PABoxAndroid.h" Source/Tools/LinuxEmulation/LinuxSyscalls/
 cp "$PA/tools/steam-graphics/desktop/steam_futex.h" Source/Tools/LinuxEmulation/LinuxSyscalls/PABoxLocks.h
+R="$PA/tools/fex-aot/regions"
+git apply "$R/regions.patch"
+cp "$R/PARegions.h" "$R/PACatalogue.inc" "$R/PaKernels.cpp" FEXCore/Source/Interface/Core/
 cmake -S . -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" \
   -DCMAKE_BUILD_TYPE=Release -DTUNE_CPU=none -DBUILD_TESTING=OFF \
   -DENABLE_JEMALLOC_GLIBC_ALLOC=OFF -DENABLE_LTO=OFF -DENABLE_CCACHE=OFF \

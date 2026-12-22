@@ -16,19 +16,25 @@
    auto SBRKPointer = FEX::SBRKAllocations::DisableSBRKAllocations();
    FEXCore::Allocator::GLIBCScopedFault GLIBFaultScope;
 
-@@ -445,6 +447,12 @@
-     return -1;
+--- a/Source/Common/FEXServerClient.cpp
++++ b/Source/Common/FEXServerClient.cpp
+@@ -250,6 +250,16 @@
+     return false;
    }
 
-+  // Android app-private roots may not be canonicalizable by FEXServer.
++  // PABox sets up its own absolute root before starting this process.
++  // Do not write a redundant root request to a server that may have closed
++  // the socket. Keep the connection for other FEX services.
 +  if (std::getenv("PABOX_GAME")) {
 +    if (const char* Root = std::getenv("FEX_ROOTFS"); Root && *Root == '/') {
 +      FEXCore::Config::Set(FEXCore::Config::CONFIG_ROOTFS, Root);
++      return true;
 +    }
 +  }
-   FEX_CONFIG_OPT(LDPath, ROOTFS);
-   FEX_CONFIG_OPT(Environment, ENV);
-   FEX_CONFIG_OPT(HostEnvironment, HOSTENV);
++
+   // If we were started in a container then we want to use the rootfs that they provided.
+   // In the pressure-vessel case this is a combination of our rootfs and the steam soldier runtime.
+   if (FEXCore::Config::FindContainer() != "pressure-vessel") {
 --- a/Source/Tools/LinuxEmulation/LinuxSyscalls/Syscalls/Passthrough.cpp
 +++ b/Source/Tools/LinuxEmulation/LinuxSyscalls/Syscalls/Passthrough.cpp
 @@ -11,6 +11,8 @@

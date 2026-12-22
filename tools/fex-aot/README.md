@@ -1,5 +1,7 @@
 # FEX 模拟循环实验
 
+当前运行库 FEX-2612.1 请使用[新版查询优化与整帧验证](regions/README.md)。下方保留旧版模拟循环实验供复查，两套补丁分别使用独立源码目录。
+
 这个补丁针对 [FEX-2610](https://github.com/FEX-Emu/FEX/tree/14c92681f4d62cf84d901460e0358de09c8847a7) 的 ARM64 Linux 后端。它只处理 [World::Update 离线测试](world/README.md) 生成的程序。Gradle 和发布 APK 不使用这些文件。
 
 完整游戏启动测试使用[独立实验包和额外补丁](game/README.md)。下文仅说明独立模拟循环。

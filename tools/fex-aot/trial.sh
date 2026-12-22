@@ -3,12 +3,17 @@
 set -eu
 [ "$#" -ge 2 ] || { echo "usage: sh trial.sh trace|timing engine..." >&2; exit 2; }
 case "$1" in trace|timing) ;; *) exit 2;; esac
-[ -f ./guest ] && [ -f ./jit ] && [ -f ./bin/FEXServer ] || exit 2
+fixture=guest
+if [ "${PABOX_REGIONS:-0}" = 1 ]; then
+  fixture=region-check
+  export PABOX_GAME=1 FEX_ENV="LD_LIBRARY_PATH=$PWD/root/lib64"
+fi
+[ -f "./$fixture" ] && [ -f ./jit ] && [ -f ./bin/FEXServer ] || exit 2
 export HOME=$PWD TMPDIR=$PWD XDG_RUNTIME_DIR=$PWD
 export FEX_ROOTFS=$PWD/root FEX_SERVERSOCKETPATH=${PWD##*/} FEX_OUTPUTLOG=stderr FEX_SILENTLOG=0
 export FEX_CODEMAP=0 FEX_APP_CONFIG_LOCATION=$PWD/config/ FEX_APP_DATA_LOCATION=$PWD/data/ FEX_APP_CACHE_LOCATION=$PWD/cache/
 mkdir -p data config cache root/lib root/usr/lib
-chmod 700 host/ld-linux-aarch64.so.1 bin/FEXServer guest jit root/lib64/ld-linux-x86-64.so.2
+chmod 700 host/ld-linux-aarch64.so.1 bin/FEXServer "$fixture" jit root/lib64/ld-linux-x86-64.so.2
 [ -e root/lib/libc.so.6 ] || ln -s ../lib64/libc.so.6 root/lib/libc.so.6
 ./host/ld-linux-aarch64.so.1 --library-path "$PWD/host:$PWD/bin" bin/FEXServer --foreground --persistent=360 >server.log 2>&1 &
 pid=$!
@@ -30,7 +35,7 @@ for name in "$@";do
   case "$name" in
     stress*) prog=stress;name=${name#stress};;
     check*) prog=check;name=${name#check};;
-    *) prog=guest;;
+    *) prog=$fixture;;
   esac
   mode=0
   case "$name" in

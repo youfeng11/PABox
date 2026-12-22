@@ -1,0 +1,350 @@
+--- a/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp
++++ b/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp
+@@ -1,3 +1,4 @@
++#include "PARegions.h"
+ // SPDX-License-Identifier: MIT
+ /*
+ $info$
+@@ -98,7 +99,14 @@
+   StoreResultGPR_WithOpSize(Op, Op->Dest, Src, DstSize);
+ }
+
+-void OpDispatchBuilder::NOPOp(OpcodeArgs) {}
++void OpDispatchBuilder::NOPOp(OpcodeArgs) {
++  if (PARegions::Batch && Op->PC == 0xda915a && Op->InstSize == 6) {
++    PARegions::Report(Op->PC, Op->PC);
++    Ref Index = _PaSkip(LoadGPRRegister(X86State::REG_R13), LoadGPRRegister(X86State::REG_RAX));
++    StoreGPRRegister(X86State::REG_R14, Index);
++    StoreGPRRegister(X86State::REG_R15, Index);
++  }
++}
+
+ void OpDispatchBuilder::RETOp(OpcodeArgs) {
+   const auto GPRSize = GetGPROpSize();
+@@ -477,6 +485,78 @@
+
+ void OpDispatchBuilder::CALLOp(OpcodeArgs) {
+   const auto GPRSize = GetGPROpSize();
++  if (GPRSize == OpSize::i64Bit && Op->InstSize == 5) {
++    const auto Target = Op->PC + 5 + Op->Src[0].Literal();
++    if (PARegions::Courses && Op->PC == PARegions::BeginCandidateList) {
++      _PaEnrolled(Constant(0), Constant(0), LoadGPRRegister(X86State::REG_RSP));
++    }
++    if (const auto *Region = PARegions::Find(Op->PC, Target)) {
++      PARegions::Report(Op->PC, Target);
++      constexpr auto D = OpSize::i32Bit;
++      constexpr auto Q = OpSize::i64Bit;
++      Ref Arg = LoadGPRRegister(X86State::REG_RDI);
++      using namespace PARegions;
++      switch (Region->Kind) {
++      case Navigation:
++        if (Op->PC == 0xc15f47)
++          _PaNavigate(LoadGPRRegister(X86State::REG_RBX), LoadGPRRegister(X86State::REG_RBP), LoadGPRRegister(X86State::REG_RSP));
++        break;
++      case Enrolled: {
++        Ref Scope = Op->PC == PARegions::CandidateLookup ? LoadGPRRegister(X86State::REG_RSP) : Constant(0);
++        StoreGPRRegister(X86State::REG_RAX, _PaEnrolled(Arg, LoadGPRRegister(X86State::REG_RSI), Scope), Q);
++        break;
++      }
++      case Sector:
++        StoreGPRRegister(X86State::REG_RAX, _PaSector(Arg, LoadGPRRegister(X86State::REG_RSI),
++                                                     LoadGPRRegister(X86State::REG_RDX)), Q);
++        break;
++      case MaterialCount:
++        StoreGPRRegister(X86State::REG_RAX, _LoadMemGPRAutoTSO(D, Constant(0x157deec)), Q);
++        break;
++      case Lookup:
++        if (PARegions::Batch && Op->PC == 0xda9185) {
++          Ref Scan = _PaCell(Arg, LoadGPRRegister(X86State::REG_R13), LoadGPRRegister(X86State::REG_R12),
++                             LoadGPRRegister(X86State::REG_R14));
++          Ref Index = _Bfe(Q, 32, 0, Scan);
++          StoreGPRRegister(X86State::REG_R14, Index, Q);
++          StoreGPRRegister(X86State::REG_R15, Index, Q);
++          // Only TEST RAX,RAX is live. Bit 32 requests guest list growth.
++          StoreGPRRegister(X86State::REG_RAX, _Bfe(Q, 1, 32, Scan), Q);
++          break;
++        }
++        StoreGPRRegister(X86State::REG_RAX, _PaLookup(Arg, LoadGPRRegister(X86State::REG_RSI)), Q);
++        break;
++      case Load8:
++      case Load32:
++      case Load64: {
++        const auto Size = Region->Kind == Load8 ? OpSize::i8Bit : Region->Kind == Load32 ? D : Q;
++        Ref Value = _LoadMemGPRAutoTSO(Size, Add(Q, Arg, Constant(Region->Offset)));
++        // MOVZX and EAX writes both replace the entire RAX in long mode.
++        StoreGPRRegister(X86State::REG_RAX, Value, Q);
++        break;
++      }
++      case Material:
++      case Equipment:
++      case Property: {
++        const bool Gear = Region->Kind == Equipment;
++        Ref Count = _LoadMemGPRAutoTSO(D, Constant(Gear ? 0x15631fc : 0x157deec));
++        Ref Table = _LoadMemGPRAutoTSO(Q, Constant(Gear ? 0x1563230 : 0x1563250));
++        Ref Upper = _Select(D, D, CondClass::SLT, Arg, Count, Arg, Constant(0));
++        Ref Index = _Select(D, D, CondClass::SGE, Arg, Constant(0), Upper, Constant(0));
++        Ref Offset = _Mul(Q, _Bfe(Q, 32, 0, Index), Constant(Gear ? 144 : 408));
++        Ref Result = Add(Q, Table, Offset);
++        if (Region->Kind == Property) {
++          Ref Flags = _LoadMemGPRAutoTSO(Q, Add(Q, Result, Constant(0x98)));
++          Result = _Bfe(Q, 1, Region->Offset, Flags);
++        }
++        StoreGPRRegister(X86State::REG_RAX, Result, Q);
++        break;
++      }
++      }
++      return;
++    }
++  }
++
+
+   BlockSetRIP = true;
+
+@@ -1137,6 +1217,14 @@
+ }
+
+ void OpDispatchBuilder::XCHGRAXOp(OpcodeArgs) {
++  // The pinned loop header uses the one-byte XCHG EAX,EAX NOP.
++  if (PARegions::Rect && Op->PC == 0xda90df && Op->InstSize == 1) {
++    PARegions::Report(Op->PC, Op->PC);
++    Ref X = _PaRect(LoadGPRRegister(X86State::REG_RBP), LoadGPRRegister(X86State::REG_R12),
++                    LoadGPRRegister(X86State::REG_RSP), LoadGPRRegister(X86State::REG_RBX));
++    StoreGPRRegister(X86State::REG_RBX, X);
++    return;
++  }
+   // Load both the source and the destination
+   if (Op->Dest.IsGPR() && Op->Dest.Data.GPR.GPR == FEXCore::X86State::REG_RAX) {
+     // This is one heck of a sucky special case
+--- a/FEXCore/Source/Interface/Core/JIT/MemoryOps.cpp
++++ b/FEXCore/Source/Interface/Core/JIT/MemoryOps.cpp
+@@ -2431,6 +2431,164 @@
+   }
+ }
+
++// AAPCS scratch registers only. The allocator can alias Result with either
++// input, so do not write Result until the last possible use of both inputs.
++// The guest never leaves FEX. Only the precompiled scalar kernels cross
++// this ABI boundary, with x0..x3 reserved as scratch by the Linux backend.
++extern "C" uint64_t PaScanCell(uintptr_t, const void *, void *, uint64_t);
++extern "C" void PaNavigation(uintptr_t, uintptr_t, uintptr_t);
++
++static void EmitPaCall(Arm64Emitter &J, uintptr_t Target, ARMEmitter::Register A, ARMEmitter::Register B,
++                       ARMEmitter::Register C, ARMEmitter::Register D) {
++  using namespace ARMEmitter;
++  static_assert(TMP_ABIARGS);
++  constexpr auto X = Size::i64Bit;
++  constexpr auto SP = Reg::rsp;
++  constexpr XRegister Pairs[][2] = {
++    {XReg::x4, XReg::x5}, {XReg::x6, XReg::x7}, {XReg::x8, XReg::x9}, {XReg::x10, XReg::x11},
++    {XReg::x12, XReg::x13}, {XReg::x14, XReg::x15}, {XReg::x16, XReg::x17},
++  };
++  // PaKernels.cpp reserves x18 and does not use vector registers.
++  J.mrs(TMP1, SystemRegister::NZCV);
++  J.stp<IndexType::PRE>(TMP1, XReg::x30, SP, -128);
++  for (unsigned i = 0; i < 7; ++i)
++    J.stp<IndexType::OFFSET>(Pairs[i][0], Pairs[i][1], SP, 16 * (i + 1));
++  J.mov(X, TMP1, A);
++  J.mov(X, TMP2, B);
++  J.mov(X, TMP3, C);
++  J.mov(X, TMP4, D);
++  J.LoadConstant(X, Reg::r16, Target);
++  J.blr(Reg::r16);
++  for (unsigned i = 0; i < 7; ++i)
++    J.ldp<IndexType::OFFSET>(Pairs[i][0], Pairs[i][1], SP, 16 * (i + 1));
++  J.ldp<IndexType::POST>(TMP2, XReg::x30, SP, 128);
++  J.msr(SystemRegister::NZCV, TMP2);
++}
++
++extern "C" uint64_t PaScanRect(uintptr_t, void *, uintptr_t, uint64_t);
++
++extern "C" uintptr_t PaEnrolled(uintptr_t, uintptr_t, uintptr_t);
++extern "C" uintptr_t PaSector(uintptr_t, int32_t, int32_t);
++
++DEF_OP(PaEnrolled) {
++  const auto Op = IROp->C<IR::IROp_PaEnrolled>();
++  EmitPaCall(*this, reinterpret_cast<uintptr_t>(&PaEnrolled), GetReg(Op->Manager), GetReg(Op->Id),
++             GetReg(Op->Scope), GetReg(Op->Scope));
++  mov(ARMEmitter::Size::i64Bit, GetReg(Node), TMP1);
++}
++
++DEF_OP(PaSector) {
++  const auto Op = IROp->C<IR::IROp_PaSector>();
++  EmitPaCall(*this, reinterpret_cast<uintptr_t>(&PaSector), GetReg(Op->Manager), GetReg(Op->X),
++             GetReg(Op->Y), GetReg(Op->Y));
++  mov(ARMEmitter::Size::i64Bit, GetReg(Node), TMP1);
++}
++
++DEF_OP(PaRect) {
++  const auto Op = IROp->C<IR::IROp_PaRect>();
++  EmitPaCall(*this, reinterpret_cast<uintptr_t>(&PaScanRect), GetReg(Op->World), GetReg(Op->Output),
++             GetReg(Op->Stack), GetReg(Op->X));
++  mov(ARMEmitter::Size::i64Bit, GetReg(Node), TMP1);
++}
++
++DEF_OP(PaCell) {
++  const auto Op = IROp->C<IR::IROp_PaCell>();
++  EmitPaCall(*this, reinterpret_cast<uintptr_t>(&PaScanCell), GetReg(Op->World), GetReg(Op->List),
++             GetReg(Op->Output), GetReg(Op->Index));
++  mov(ARMEmitter::Size::i64Bit, GetReg(Node), TMP1);
++}
++
++DEF_OP(PaNavigate) {
++  const auto Op = IROp->C<IR::IROp_PaNavigate>();
++  EmitPaCall(*this, reinterpret_cast<uintptr_t>(&PaNavigation), GetReg(Op->X), GetReg(Op->Y),
++             GetReg(Op->Stack), GetReg(Op->Stack));
++}
++
++// RAX holds a strictly positive count here. Retain the last slot for
++// the original loop when all entries are empty. No flag changes.
++DEF_OP(PaSkip) {
++  const auto Op = IROp->C<IR::IROp_PaSkip>();
++  constexpr auto W = ARMEmitter::Size::i32Bit;
++  constexpr auto X = ARMEmitter::Size::i64Bit;
++  ARMEmitter::BackwardLabel Loop {};
++  ARMEmitter::ForwardLabel Done {};
++  LoadConstant(W, TMP1, 0);
++  sub(W, TMP2, GetReg(Op->Count), 1);
++  (void)cbz(W, TMP2, &Done);
++  add(X, TMP3, GetReg(Op->List), 16);
++  ldar(TMP3, TMP3);
++  (void)Bind(&Loop);
++  ldarb(TMP4.W(), TMP3);
++  (void)cbnz(W, TMP4, &Done);
++  add(X, TMP3, TMP3, 1);
++  add(W, TMP1, TMP1, 1);
++  sub(W, TMP2, TMP2, 1);
++  (void)cbnz(W, TMP2, &Loop);
++  (void)Bind(&Done);
++  mov(X, GetReg(Node), TMP1);
++}
++
++
++DEF_OP(PaLookup) {
++  const auto Op = IROp->C<IR::IROp_PaLookup>();
++  const auto World = GetReg(Op->World);
++  const auto Id = GetReg(Op->Id);
++  const auto Result = GetReg(Node);
++  constexpr auto W = ARMEmitter::Size::i32Bit;
++  constexpr auto X = ARMEmitter::Size::i64Bit;
++  using CC = ARMEmitter::Condition;
++  ARMEmitter::ForwardLabel Miss, Done;
++  mrs(TMP4, ARMEmitter::SystemRegister::NZCV);
++
++  // ObjectId may be embedded in a packed structure. Do not issue an
++  // alignment-sensitive LDAR on it. Preserve x86 load ordering.
++  ldr(TMP1.W(), Id, 4);
++  dmb(ARMEmitter::BarrierScope::ISHLD);
++  LoadConstant(X, TMP3, 0x46a4);
++  add(X, TMP3, World, TMP3);
++  ldar(TMP2.W(), TMP3);
++  cmp(W, TMP1, TMP2);
++  (void)b(CC::CC_GE, &Miss);
++  (void)tbnz(TMP1, 31, &Miss);
++
++  // No pointer-array access until the slot has been proved occupied.
++  add(X, TMP3, TMP3, 12);
++  ldar(TMP2, TMP3);
++  add(X, TMP2, TMP2, TMP1);
++  ldarb(TMP2.W(), TMP2);
++  (void)cbz(W, TMP2, &Miss);
++  sub(X, TMP3, TMP3, 8);
++  ldar(TMP2, TMP3);
++  add(X, TMP2, TMP2, TMP1, ARMEmitter::ShiftType::LSL, 3);
++  ldar(TMP2, TMP2);
++  (void)cbz(X, TMP2, &Miss);
++
++  add(X, TMP3, TMP2, 0x38);
++  ldar(TMP3.W(), TMP3);
++  cmn(W, TMP3, 1);
++  (void)b(CC::CC_EQ, &Miss);
++  // The slot is nonnegative, so equality also excludes -1.
++  // Reuse the saved index register after forming the comparison.
++  // TMP4 contains NZCV, save the object generation in the high 32 bits.
++  orr(X, TMP4, TMP4, TMP3, ARMEmitter::ShiftType::LSL, 32);
++  add(X, TMP3, TMP2, 0x3c);
++  ldar(TMP3.W(), TMP3);
++  cmp(W, TMP3, TMP1);
++  (void)b(CC::CC_NE, &Miss);
++  ldr(TMP1.W(), Id, 0);
++  dmb(ARMEmitter::BarrierScope::ISHLD);
++  lsr(X, TMP3, TMP4, 32);
++  cmp(W, TMP1, TMP3);
++  (void)b(CC::CC_NE, &Miss);
++  mov(Result.X(), TMP2);
++  (void)b(&Done);
++  (void)Bind(&Miss);
++  LoadConstant(X, Result, 0);
++  (void)Bind(&Done);
++  msr(ARMEmitter::SystemRegister::NZCV, TMP4);
++}
++
++
+ DEF_OP(CacheLineClean) {
+   if (!CTX->HostFeatures.SupportsCacheMaintenanceOps) {
+     dmb(ARMEmitter::BarrierScope::ST);
+--- a/FEXCore/Source/Interface/IR/IR.json
++++ b/FEXCore/Source/Interface/IR/IR.json
+@@ -723,6 +723,30 @@
+                 ],
+         "HasSideEffects": true
+       },
++      "GPR = PaEnrolled GPR:$Manager, GPR:$Id, GPR:$Scope": {
++        "HasDest": true, "HasSideEffects": true, "DestSize": "OpSize::i64Bit"
++      },
++      "GPR = PaSector GPR:$Manager, GPR:$X, GPR:$Y": {
++        "HasDest": true, "HasSideEffects": true, "DestSize": "OpSize::i64Bit"
++      },
++      "GPR = PaRect GPR:$World, GPR:$Output, GPR:$Stack, GPR:$X": {
++        "HasDest": true, "HasSideEffects": true, "DestSize": "OpSize::i64Bit"
++      },
++      "GPR = PaSkip GPR:$List, GPR:$Count": {
++        "HasDest": true, "HasSideEffects": true, "DestSize": "OpSize::i64Bit"
++      },
++      "GPR = PaCell GPR:$World, GPR:$List, GPR:$Output, GPR:$Index": {
++        "HasDest": true, "HasSideEffects": true, "DestSize": "OpSize::i64Bit"
++      },
++      "PaNavigate GPR:$X, GPR:$Y, GPR:$Stack": {
++        "HasSideEffects": true
++      },
++      "GPR = PaLookup GPR:$World, GPR:$Id": {
++        "Desc": ["PABox ObjectId lookup with ordered conditional loads"],
++        "HasSideEffects": true,
++        "HasDest": true,
++        "DestSize": "OpSize::i64Bit"
++      },
+       "CacheLineClean GPR:$Addr": {
+         "Desc": ["Does a 64 byte cacheline clean at the address specified",
+                  "Only cleans the data cachelines. Doesn't do any zeroing",
+--- a/FEXCore/Source/CMakeLists.txt
++++ b/FEXCore/Source/CMakeLists.txt
+@@ -18,6 +18,7 @@
+ set(SRCS
+   Common/JitSymbols.cpp
+   Interface/Context/Context.cpp
++  Interface/Core/PaKernels.cpp
+   Interface/Core/LookupCache.cpp
+   Interface/Core/DiskCache.cpp
+   Interface/Core/CodeCache.cpp
+@@ -329,3 +330,5 @@
+
+ # The shared library should always link enabled jemalloc libraries
+ target_link_libraries(${PROJECT_NAME}_shared PRIVATE JemallocLibs)
++
++set_source_files_properties(Interface/Core/PaKernels.cpp PROPERTIES COMPILE_OPTIONS "-mgeneral-regs-only;-ffixed-x18;-fno-stack-protector;-fno-strict-aliasing;-fno-builtin")
+--- a/Source/Tools/FEXInterpreter/FEXInterpreter.cpp
++++ b/Source/Tools/FEXInterpreter/FEXInterpreter.cpp
+@@ -1,3 +1,4 @@
++#include "../../../FEXCore/Source/Interface/Core/PARegions.h"
+ // SPDX-License-Identifier: MIT
+ /*
+ $info$
+@@ -423,6 +424,9 @@
+
+   // Reload the meta layer
+   FEXCore::Config::ReloadMetaLayer();
++  if (FEXFD == -1) {
++    PARegions::Configure(Program.ProgramPath.c_str(), FEXCore::Config::Get_ENABLECODECACHINGWIP());
++  }
+   FEXCore::Config::Set(FEXCore::Config::CONFIG_INTERPRETER_INSTALLED, InterpreterInstalled ? "1" : "0");
+ #ifdef VIXL_SIMULATOR
+   // If running under the vixl simulator, ensure that indirect runtime calls are enabled.
