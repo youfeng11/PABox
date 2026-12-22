@@ -576,7 +576,10 @@ run_worker() {
     launch_stage worker
     trace_launch "path=direct translator=FEX renderer=$renderer backend=$mgl_backend audio=$audio_driver"
     start_fex_server || return 1
-    set -- /system/bin/env PABOX_GAME=1 PABOX_STEAM_FUTEX="$launch_mode" \
+    static_quads=0
+    if [ "$renderer" = mobileglues ]; then static_quads=1; fi
+    trace_launch "static_quads=$static_quads"
+    set -- /system/bin/env PABOX_GAME=1 PABOX_STATIC_QUADS="$static_quads" PABOX_STEAM_FUTEX="$launch_mode" \
         MG_DIR_PATH="$renderer_config" MG_ANGLE_DIR= \
         PABOX_RENDERER="${renderer%-vulkan}" MOBILEGL_BACKEND_TYPE="$mgl_backend" \
         SFPEW_EGL="$renderer_library" PABOX_SFPEW="$native/libSimpleFPEWrapper.so" \

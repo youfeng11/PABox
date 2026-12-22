@@ -1,0 +1,399 @@
+--- a/SimpleFPEWrapper/fpe/draw_now.cpp
++++ b/SimpleFPEWrapper/fpe/draw_now.cpp
+@@ -423,8 +423,8 @@
+     // the scan over every index of every draw stays dead work whenever the
+     // classification turns out not to need it: 1.16-Optifine/1-frame19661
+     // .rdc walks 108630 indices a frame for a value nothing reads.
+-    GLuint single_buffer_id = 0;
+-    const client_array_kind_t array_kind = classifyClientArrays(raw_vpa, &single_buffer_id);
++    GLuint first_buffer_id = 0;
++    const client_array_kind_t array_kind = classifyClientArrays(raw_vpa, &first_buffer_id);
+     uint32_t max_index = 0;
+     bool max_index_known = false;
+     const auto vertexCount = [&]() -> GLsizei {
+@@ -468,24 +468,18 @@
+
+     sfpewBackendBindVertexArray(st.fpe_user_vao);
+
+-    if (array_kind == client_array_kind_t::single_buffer) {
+-        // Same fix shape as sfpewUserProgramFixedFunctionDrawArrays: bind
+-        // exactly the buffer the classifier found and hand raw_vpa's
+-        // offsets to sfpewSendUserProgramAttributes untouched (plans/13
+-        // crash 1, crash 4).
+-        sfpewBackendBindAttributeBuffer(single_buffer_id, backend_state.holds_save);
+-        // No base_vertex: an indexed draw's gathers all start at vertex 0 and
+-        // the indices reach this function unmodified, so the app's generic
+-        // arrays are addressed by exactly the same numbers either way.
+-        sfpewSendUserProgramAttributes(locations, raw_vpa, 0, {true, 0, single_buffer_id});
++    if (directVertexBuffers(array_kind)) {
++        sfpewBackendBindAttributeBuffer(first_buffer_id, backend_state.holds_save);
++        const GLuint* sources = array_kind == client_array_kind_t::multiple_buffers
++                                    ? g_glstate_c.fpe_state.client_array_buffer_bindings : nullptr;
++        sfpewSendUserProgramAttributes(locations, raw_vpa, 0,
++                                       {true, 0, first_buffer_id, sources});
+     } else {
+         vertex_pointer_array_t vpa;
+         if (array_kind == client_array_kind_t::mixed) {
+             // plans/13 13.4: same rationale as commit_fpe_state_on_draw's
+-            // mixed branch - at least one enabled attribute is buffer-backed
+-            // and at least one is not (or two disagree on which buffer), so
+-            // every attribute is read to the CPU individually and
+-            // interleaved. vertexCount(), not `count`: an index can
++            // mixed branch. Gather for conversion or mixed client memory.
++            // vertexCount(), not `count`: an index can
+             // reference any vertex up to the largest one actually used, not
+             // just the first `count` of them.
+             if (!gather_mixed_client_arrays(raw_vpa, 0, vertexCount(), &vpa)) {
+@@ -807,13 +801,9 @@
+     // large VBO byte offset read as "client memory" here forced an
+     // unnecessary glMapBufferRange sync on the index buffer even though the
+     // vertex data was never going to be read as client memory downstream.
+-    // mixed counts as client-memory too: at least one enabled attribute
+-    // genuinely is, so the max-index scan/upload sizing below stays the
+-    // conservative superset regardless of how commit_fpe_state_on_draw's own
+-    // gather_mixed_client_arrays() (plans/13 13.4) resolves it - single_buffer
+-    // is the only kind that provably needs neither.
++    // Multiple VBOs, like a single VBO, need no vertex readback.
+     const client_array_kind_t array_kind = classifyClientArrays(vertex_array, nullptr);
+-    const bool client_vertices = array_kind != client_array_kind_t::single_buffer;
++    const bool client_vertices = !directVertexBuffers(array_kind);
+
+     // Pull the index data to the CPU when we must scan or rewrite it.
+     thread_local std::vector<uint8_t> index_scratch;
+--- a/SimpleFPEWrapper/fpe/fpe.cpp
++++ b/SimpleFPEWrapper/fpe/fpe.cpp
+@@ -853,6 +853,7 @@
+ client_array_kind_t classifyClientArrays(const vertex_pointer_array_t& raw, GLuint* out_buffer_id) {
+     bool seen = false;
+     bool all_zero = true;
++    bool any_zero = false;
+     bool all_same_nonzero = true;
+     bool needs_conversion = false;
+     GLuint buffer_id = 0;
+@@ -862,6 +863,7 @@
+         if (raw.attributes[i].type == GL_DOUBLE) needs_conversion = true;
+         const GLuint binding = getClientArrayBufferBinding(i);
+         if (binding != 0) all_zero = false;
++        else any_zero = true;
+         if (!seen) {
+             buffer_id = binding;
+             seen = true;
+@@ -881,11 +883,12 @@
+     // call this, so none of them can be forgotten.
+     if (needs_conversion) return client_array_kind_t::mixed;
+     if (!seen || all_zero) return client_array_kind_t::all_client_memory;
+-    if (all_same_nonzero) {
+-        if (out_buffer_id) *out_buffer_id = buffer_id;
+-        return client_array_kind_t::single_buffer;
+-    }
+-    return client_array_kind_t::mixed;
++    if (any_zero) return client_array_kind_t::mixed;
++    // Binding is captured at gl*Pointer time. Distinct VBOs can each be
++    // attached to the draw VAO without reading their contents back.
++    if (out_buffer_id) *out_buffer_id = buffer_id;
++    return all_same_nonzero ? client_array_kind_t::single_buffer
++                            : client_array_kind_t::multiple_buffers;
+ }
+
+ namespace {
+@@ -1077,8 +1080,8 @@
+     return gather_client_arrays(raw, first, count, &out) ? 1 : 0;
+ }
+
+-// `mixed`: at least one enabled attribute is buffer-backed and at least one
+-// is not (or two disagree on which buffer) - gather_client_arrays above
++// Mixed client memory and VBOs, or arrays requiring type conversion.
++// For the former, gather_client_arrays above
+ // bails outright the moment any binding is nonzero, since its client-pointer
+ // memcpy has no buffer to read a VBO-backed attribute from. copyAttributeElements
+ // (this file, used already by sfpewReadVertexPositions/sfpewReadEdgeFlags for
+@@ -1289,12 +1292,16 @@
+     // gl*Pointer data actually lives, read from client_array_buffer_bindings[]
+     // rather than guessed from a pointer value's magnitude, which cannot tell
+     // a real client address from a small VBO byte offset.
+-    GLuint single_buffer_id = 0;
+-    const client_array_kind_t array_kind = classifyClientArrays(raw_vpa, &single_buffer_id);
++    GLuint first_buffer_id = 0;
++    const client_array_kind_t array_kind = classifyClientArrays(raw_vpa, &first_buffer_id);
+
+     int ret = 0;
+
+-    if (array_kind == client_array_kind_t::single_buffer) {
++    if (array_kind == client_array_kind_t::multiple_buffers) {
++        // Separate glVertexAttribPointer calls capture distinct bindings.
++        // Preserve first and every original stride, including packed zero.
++        gsc.send_vertex_attributes(raw_vpa, 0, 0, 0, gsc.fpe_state.client_array_buffer_bindings);
++    } else if (array_kind == client_array_kind_t::single_buffer) {
+         // Every enabled attribute's pointer is a byte offset into this ONE
+         // buffer, captured verbatim at its gl*Pointer call - bind exactly
+         // that buffer and hand the offsets to send_vertex_attributes AS-IS,
+@@ -1306,9 +1313,9 @@
+         // (plans/13 crash 4: the pointer was set while a VBO was bound, then
+         // the VBO was unbound before the draw - the data source was decided
+         // at the *Pointer call, not at draw time).
+-        if (gsc.immediate_live_buffer != single_buffer_id) {
+-            g_glFuncs.glBindBuffer(GL_ARRAY_BUFFER, single_buffer_id);
+-            gsc.immediate_live_buffer = single_buffer_id;
++        if (gsc.immediate_live_buffer != first_buffer_id) {
++            g_glFuncs.glBindBuffer(GL_ARRAY_BUFFER, first_buffer_id);
++            gsc.immediate_live_buffer = first_buffer_id;
+         }
+         // send_vertex_attributes's separate-binding fast path (one
+         // glBindVertexBuffer instead of one glVertexAttribPointer per
+@@ -1336,7 +1343,7 @@
+                 break;
+             }
+         }
+-        g_glstate_c.send_vertex_attributes(raw_vpa, single_buffer_id, 0,
++        g_glstate_c.send_vertex_attributes(raw_vpa, first_buffer_id, 0,
+                                            common_stride > 0 ? common_stride : raw_vpa.stride);
+     } else {
+         // all_client_memory is now a certainty from the classifier, not a
+@@ -1344,18 +1351,7 @@
+         // call.
+         bool client_memory_draw = array_kind == client_array_kind_t::all_client_memory;
+         if (array_kind == client_array_kind_t::mixed) {
+-            // plans/13 13.4: at least one enabled attribute is buffer-backed
+-            // and at least one is not (or two disagree on which buffer) - no
+-            // single VBO bind can express that. gather_mixed_client_arrays
+-            // reads every enabled attribute's bytes to the CPU regardless of
+-            // source (a synchronous readback for the buffer-backed ones) and
+-            // interleaves them into the same gathered-buffer shape as
+-            // gather_client_arrays above, so it flows through the identical
+-            // client-memory upload path below. Never treated as reusable
+-            // across draws the way normalize()'s output is (fpe_normalized_valid
+-            // stays false): a readback must stay fresh even when the raw
+-            // pointer/stride layout is unchanged, since the buffer CONTENTS
+-            // behind it can change without dirtying that layout.
++            // Client memory mixed with VBOs, or a type requiring conversion.
+             if (!gather_mixed_client_arrays(raw_vpa, *first, *count, &vpa)) {
+                 g_glstate_c.set_error(GL_INVALID_OPERATION);
+                 return -1;
+@@ -1564,30 +1560,21 @@
+     // raw_vpa, before gather_client_arrays/normalize() run: those exist to
+     // turn a real client address into a buffer-relative offset, and a
+     // single_buffer draw's offsets are already exactly that.
+-    GLuint single_buffer_id = 0;
+-    const client_array_kind_t array_kind = classifyClientArrays(raw_vpa, &single_buffer_id);
++    GLuint first_buffer_id = 0;
++    const client_array_kind_t array_kind = classifyClientArrays(raw_vpa, &first_buffer_id);
+
+     sfpewBackendBindVertexArray(st.fpe_user_vao);
+
+-    if (array_kind == client_array_kind_t::single_buffer) {
+-        // Bind exactly the buffer the classifier found - not
+-        // logical_array_buffer/fpe_vbo, which could be a stale/guessed
+-        // binding unrelated to what these attributes were actually declared
+-        // against (plans/13 crash 1: an offset > stride dereferenced as a
+-        // pointer; crash 4: the VBO was unbound again before the draw).
+-        // raw_vpa's offsets go straight to sfpewSendUserProgramAttributes
+-        // untouched - vp.stride is read per-attribute there (shader/
+-        // userprogram.cpp), so it needs no struct-level stride of its own.
+-        sfpewBackendBindAttributeBuffer(single_buffer_id, backend_state.holds_save);
++    if (directVertexBuffers(array_kind)) {
++        sfpewBackendBindAttributeBuffer(first_buffer_id, backend_state.holds_save);
++        const GLuint* sources = array_kind == client_array_kind_t::multiple_buffers
++                                    ? g_glstate_c.fpe_state.client_array_buffer_bindings : nullptr;
+         sfpewSendUserProgramAttributes(locations, raw_vpa, 0,
+-                                       {true, raw_first - first, single_buffer_id});
++                                       {true, raw_first - first, first_buffer_id, sources});
+     } else {
+         vertex_pointer_array_t vpa;
+         if (array_kind == client_array_kind_t::mixed) {
+-            // plans/13 13.4: at least one enabled attribute is buffer-backed
+-            // and at least one is not (or two disagree on which buffer) - no
+-            // single VBO bind can express that, same as commit_fpe_state_on_draw's
+-            // mixed branch (see its comment for the full rationale).
++            // Keep the gather for conversions and arrays that mix client memory with VBOs.
+             if (!gather_mixed_client_arrays(raw_vpa, first, count, &vpa)) {
+                 g_glstate.set_error(GL_INVALID_OPERATION);
+                 return true; // handled: the draw is dropped, not passed through
+--- a/SimpleFPEWrapper/fpe/fpe.hpp
++++ b/SimpleFPEWrapper/fpe/fpe.hpp
+@@ -69,7 +69,10 @@
+ // (types.h, populated by rememberClientArrayBufferBinding at every gl*Pointer
+ // call) rather than guessed from the `pointer` value's magnitude, which
+ // cannot tell a real address from a small buffer offset (plans/13).
+-enum class client_array_kind_t { all_client_memory, single_buffer, mixed };
++enum class client_array_kind_t { all_client_memory, single_buffer, multiple_buffers, mixed };
++inline bool directVertexBuffers(client_array_kind_t kind) {
++    return kind == client_array_kind_t::single_buffer || kind == client_array_kind_t::multiple_buffers;
++}
+ client_array_kind_t classifyClientArrays(const vertex_pointer_array_t& raw, GLuint* out_buffer_id);
+
+ // `mixed` counterpart to gather_client_arrays (plans/13 13.4): some enabled
+@@ -107,6 +110,8 @@
+     // Restored after the replay, so the call leaves the ARRAY_BUFFER binding
+     // exactly as the caller set it up.
+     GLuint source_buffer = 0;
++    // Non-null only when all enabled fixed-function arrays are VBO offsets.
++    const GLuint* attribute_buffers = nullptr;
+ };
+
+ void sfpewSendUserProgramAttributes(const GLint locations[VERTEX_POINTER_COUNT],
+--- a/SimpleFPEWrapper/fpe/glstate.cpp
++++ b/SimpleFPEWrapper/fpe/glstate.cpp
+@@ -767,7 +767,8 @@
+ }
+
+ bool glstate_t::send_vertex_attributes(const vertex_pointer_array_t& va, GLuint array_buffer,
+-                                       GLintptr binding_offset, GLsizei binding_stride) {
++                                       GLintptr binding_offset, GLsizei binding_stride,
++                                       const GLuint* attribute_buffers) {
+     const GLsizei stride = binding_stride >= 0 ? binding_stride : va.stride;
+     // LOG()
+
+@@ -781,7 +782,7 @@
+     // Returning on !dirty skipped the buffer rebind after every source
+     // switch (caught by smoke_draw_batch / smoke_dlist_no_state_leak).
+
+-    bool use_separate_binding = g_glFuncs.glBindVertexBuffer != nullptr &&
++    bool use_separate_binding = !attribute_buffers && g_glFuncs.glBindVertexBuffer != nullptr &&
+                                 g_glFuncs.glVertexAttribFormat != nullptr &&
+                                 g_glFuncs.glVertexAttribBinding != nullptr && stride > 0;
+     if (use_separate_binding) {
+@@ -856,15 +857,20 @@
+             } else {
+                 const void* effective_pointer = reinterpret_cast<const void*>(
+                     reinterpret_cast<uintptr_t>(vp.pointer) + static_cast<uintptr_t>(binding_offset));
+-                if (!cached.pointer_valid || cached.separate_binding || cached.array_buffer != array_buffer ||
++                const GLuint source = attribute_buffers ? attribute_buffers[i] : array_buffer;
++                if (!cached.pointer_valid || cached.separate_binding || cached.array_buffer != source ||
+                     cached.size != vp.size || cached.type != vp.type || cached.normalized != vp.normalized ||
+                     cached.stride != vp.stride || cached.pointer != effective_pointer) {
++                    if (attribute_buffers && immediate_live_buffer != source) {
++                        g_glFuncs.glBindBuffer(GL_ARRAY_BUFFER, source);
++                        immediate_live_buffer = source;
++                    }
+                     g_glFuncs.glVertexAttribPointer(index, backendAttribSize(vp), vp.type,
+                                                     vp.normalized, vp.stride,
+                                                     effective_pointer);
+                     cached.pointer_valid = true;
+                     cached.separate_binding = false;
+-                    cached.array_buffer = array_buffer;
++                    cached.array_buffer = source;
+                     cached.size = vp.size;
+                     cached.type = vp.type;
+                     cached.normalized = vp.normalized;
+--- a/SimpleFPEWrapper/fpe/types.h
++++ b/SimpleFPEWrapper/fpe/types.h
+@@ -1279,7 +1279,7 @@
+     // single-buffer draw path knows its interleaved stride without a
+     // normalized copy of the layout to carry it.
+     bool send_vertex_attributes(const vertex_pointer_array_t& va, GLuint array_buffer, GLintptr binding_offset = 0,
+-                                GLsizei binding_stride = -1);
++                                GLsizei binding_stride = -1, const GLuint* attribute_buffers = nullptr);
+ };
+
+ // The strict resolve every exported entry point performs, inlined. Only the
+--- a/SimpleFPEWrapper/shader/userprogram.cpp
++++ b/SimpleFPEWrapper/shader/userprogram.cpp
+@@ -331,6 +331,7 @@
+     auto& st = g_glstate.fpe_state;
+     const auto& cur = st.fpe_draw.current_data;
+     uint64_t enabled_now = 0;
++    GLuint bound = mirror.source_buffer;
+ #ifdef SFPEW_DEBUG_USERATTRIBS
+     fprintf(stderr, "[userattribs] enabled_pointers=0x%x stride=%d prev_mask=0x%llx\n",
+             va.enabled_pointers, va.stride, (unsigned long long)st.fpe_user_vao_enabled);
+@@ -343,6 +344,10 @@
+             const auto& vp = va.attributes[i];
+             const void* pointer = reinterpret_cast<const void*>(
+                 reinterpret_cast<uintptr_t>(vp.pointer) + static_cast<uintptr_t>(binding_offset));
++            if (mirror.attribute_buffers && bound != mirror.attribute_buffers[i]) {
++                bound = mirror.attribute_buffers[i];
++                g_glFuncs.glBindBuffer(GL_ARRAY_BUFFER, bound);
++            }
+             // The per-attribute stride describes both planar uploads and
+             // raw single-buffer arrays, which can use distinct layouts.
+             g_glFuncs.glVertexAttribPointer((GLuint)loc, vp.size, vp.type,
+@@ -382,6 +387,8 @@
+             break;
+         }
+     }
++    if (bound != mirror.source_buffer)
++        g_glFuncs.glBindBuffer(GL_ARRAY_BUFFER, mirror.source_buffer);
+     // The app's own generic attribute arrays live in ITS vao, which this one
+     // replaced; without replaying them the shader reads the constant current
+     // value for every input the fixed-function slots do not cover (plans/16
+--- a/tests/gtest_client_buffer_classification.cc
++++ b/tests/gtest_client_buffer_classification.cc
+@@ -35,9 +35,7 @@
+ // which could disagree with classifyClientArrays on the very same draw
+ // (audit finding #9).
+ //
+-// 13.4 (gather_mixed_client_arrays) fixes the remaining two crashes/miscompiles,
+-// both `mixed` classification (classifyClientArrays sees more than one
+-// distinct binding value, zero included, across the enabled attributes):
++// Nonuniform sources need either a client-memory gather or multiple VBO bindings:
+ //   2) one attribute genuinely client memory, another VBO-backed, enabled
+ //      together - the client pointer got treated as a buffer offset (or vice
+ //      versa), crashing the driver or reading garbage/out-of-bounds.
+@@ -243,9 +241,8 @@
+ }
+
+ // Audit finding #3 (plans/13 13.4): both attributes are VBO-backed, but from
+-// two DIFFERENT buffers - also legal GL 1.5. classifyClientArrays must
+-// resolve `mixed` (single_buffer requires every enabled attribute to share
+-// the SAME binding), and each attribute must be read from its own buffer -
++// two DIFFERENT buffers - also legal GL 1.5. Each attribute must be
++// read from its own buffer -
+ // with the old "whichever buffer happens to be bound at draw time" guess,
+ // this reads (0,1) (the first two floats of vboB's color data) as every
+ // vertex's position, collapsing the quad to nothing visible at (32,32).
+@@ -784,4 +781,55 @@
+     EXPECT_EQ(get_error_(), GL_NO_ERROR_);
+ }
+
++// A binding change with identical size/type/stride/offset must invalidate
++// the VAO pointer. Test both first != 0 and indexed draws, and leave an
++// unrelated buffer bound so state restoration is observable.
++template <typename Base>
++class MultiBufferDraw : public Base {
++protected:
++    void CheckDraws() {
++        const GLfloat positions[] = {0, 0, -1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1};
++        const unsigned short indices[] = {1, 2, 3, 4, 5, 6};
++        GLuint buffers[4] = {};
++        this->gen_buffers_(4, buffers);
++        this->bind_buffer_(GL_ARRAY_BUFFER_, buffers[0]);
++        this->buffer_data_(GL_ARRAY_BUFFER_, sizeof positions, positions, GL_STATIC_DRAW_);
++        this->vertex_pointer_(2, GL_FLOAT_, 0, nullptr);
++        auto get = this->template Get<void (*)(GLenum, GLint*)>("glGetIntegerv");
++        ASSERT_NE(get, nullptr);
++        for (int pass = 0; pass < 4; ++pass) {
++            const bool green = pass % 2 == 0;
++            this->bind_buffer_(GL_ARRAY_BUFFER_, buffers[green ? 1 : 2]);
++            if (pass < 2) {
++                GLfloat colors[7][4] = {};
++                for (int i = 1; i <= 6; ++i) {
++                    colors[i][green ? 1 : 0] = 1;
++                    colors[i][3] = 1;
++                }
++                this->buffer_data_(GL_ARRAY_BUFFER_, sizeof colors, colors, GL_STATIC_DRAW_);
++            }
++            this->color_pointer_(4, GL_FLOAT_, 0, nullptr);
++            this->bind_buffer_(GL_ARRAY_BUFFER_, buffers[3]);
++            this->clear_(GL_COLOR_BUFFER_BIT_);
++            if (pass < 2)
++                this->draw_arrays_(GL_TRIANGLES_, 1, 6);
++            else
++                this->draw_elements_(GL_TRIANGLES_, 6, GL_UNSIGNED_SHORT_, indices);
++            this->finish_();
++            const auto pixel = this->probe_->At(32, 32);
++            EXPECT_GT(green ? pixel.g : pixel.r, 200) << pass;
++            EXPECT_LT(green ? pixel.r : pixel.g, 40) << pass;
++            GLint bound = 0;
++            get(0x8894 /* GL_ARRAY_BUFFER_BINDING */, &bound);
++            EXPECT_EQ(static_cast<GLuint>(bound), buffers[3]);
++            EXPECT_EQ(this->get_error_(), GL_NO_ERROR_);
++        }
++    }
++};
++
++using MultiBufferFixed = MultiBufferDraw<ClientBufferClassificationTest>;
++using MultiBufferProgram = MultiBufferDraw<ClientBufferClassificationUserProgramTest>;
++TEST_F(MultiBufferFixed, RebindWithSameLayout) { CheckDraws(); }
++TEST_F(MultiBufferProgram, RebindWithSameLayout) { CheckDraws(); }
++
+ } // namespace

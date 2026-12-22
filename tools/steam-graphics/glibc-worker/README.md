@@ -23,12 +23,15 @@ Use these upstream revisions to build the Android ARM64 libraries:
 
 Initialize each checkout's submodules. Apply [mobileglues-resolver.patch](mobileglues-resolver.patch)
 to MobileGlues. Apply [sfpew-alpha-texture.patch](sfpew-alpha-texture.patch)
-followed by [sfpew-direct-client-array-upload.patch](sfpew-direct-client-array-upload.patch)
-to SimpleFPEWrapper.
+then [sfpew-direct-client-array-upload.patch](sfpew-direct-client-array-upload.patch)
+[sfpew-multiple-vbos.patch](sfpew-multiple-vbos.patch) and
+[sfpew-static-quads.patch](sfpew-static-quads.patch) to SimpleFPEWrapper.
 Configure CMake for Android NDK r29, arm64-v8a, API 30, c++_static and Release.
 Use the MobileGlues-cpp directory and the SimpleFPEWrapper repository root as
 the respective CMake source directories. Set `CMAKE_SHARED_LINKER_FLAGS=-Wl,-Bsymbolic-functions`
 for SimpleFPEWrapper so its compatibility entries bind to that library's own definitions.
+The bundled wrapper uses `-DSFPEW_LTO=OFF`. Build the SimpleFPEWrapper target
+and strip the shared library with the NDK's `llvm-strip --strip-unneeded`.
 
 Package the two libraries and bridge from the PABox checkout:
 
@@ -53,6 +56,44 @@ the Android display layer. The worker retains the AImage until the layer
 returns its release fence. The upright flag in byte 3 of the frame header
 selects identity orientation for these buffers. GLES blits still use the
 vertical mirror. No game frames are mapped for CPU access on the Vulkan path.
+
+## Multiple vertex buffers
+
+When every enabled fixed-function array comes from a VBO, the wrapper can
+attach each source buffer to its own vertex attribute. The VAO retains the
+binding captured at pointer definition time. Keep the first vertex and the
+original stride for each attribute. For mixed CPU/GPU arrays and GL_DOUBLE
+conversion, keep the gather path. This does not turn client arrays into
+persistent GPU buffers or infer that a game object is immutable.
+
+For Android regression tests, add the following to the wrapper checkout's
+CMakeLists.txt in the test build. Linking the wrapper at process startup is
+required by its static TLS. Run each GoogleTest case in a separate process,
+with the built library next to the executables and on LD_LIBRARY_PATH.
+
+```cmake
+foreach(suite client_buffer_classification double_arrays delete_buffer_attrib_cache)
+    sfpew_add_gtest(sfpew_${suite}_test SOURCES tests/gtest_${suite}.cc LIBRARIES EGL)
+    target_link_libraries(sfpew_${suite}_test PRIVATE "-Wl,--no-as-needed" SimpleFPEWrapper)
+endforeach()
+```
+
+The two RebindWithSameLayout tests exercise glDrawArrays with a nonzero first
+vertex, glDrawElements, switching between buffers with identical layouts,
+and preservation of GL_ARRAY_BUFFER_BINDING on the fixed and user shader paths.
+
+## Static quad cache
+
+PABox sets `PABOX_STATIC_QUADS=1` by default for the MobileGlues game worker
+and leaves the other renderers on their existing upload path. The wrapper keeps one planar client-array snapshot
+per context, 512 KiB to 4 MiB. Matching bytes on a second draw promote the
+snapshot to an internal VBO. A changed plane invalidates the store before
+drawing. The comparison covers the current offset and count, with no caching
+of texture data, transforms or draw order. Shader and fixed-function draws
+continue to set up their current attribute layouts.
+
+Run the array tests above with `PABOX_STATIC_QUADS=1` to exercise the
+CachedQuadFixed and CachedQuadShader in-place edit tests.
 
 ## Optional MobileGL backend
 
