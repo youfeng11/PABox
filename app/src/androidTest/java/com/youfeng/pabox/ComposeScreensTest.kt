@@ -21,6 +21,8 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertWidthIsAtLeast
@@ -49,10 +51,11 @@ import com.youfeng.pabox.input.Binding
 import com.youfeng.pabox.input.ControlElementDescription
 import com.youfeng.pabox.input.InputControlsView
 import com.youfeng.pabox.input.MouseStickElement
-import com.youfeng.pabox.ui.common.OptionDialog
 import com.youfeng.pabox.ui.common.PABoxTheme
 import com.youfeng.pabox.ui.controls.ControlsEditorScreen
 import com.youfeng.pabox.ui.controls.GamepadMapperScreen
+import com.youfeng.pabox.ui.desktop.ControlAction
+import com.youfeng.pabox.ui.desktop.GameControlsPanel
 import com.youfeng.pabox.ui.desktop.DesktopScreen
 import com.youfeng.pabox.ui.desktop.SteamStatusCard
 import com.youfeng.pabox.ui.launcher.LauncherAction
@@ -481,21 +484,70 @@ class ComposeScreensTest {
     }
 
     @Test
-    fun gameSettingsSwitchCategoriesAndKeepTheirOriginalActionIndices() {
-        var chosen = -1
-        val options = List(7) { "Setting ${it + 1}" } + "Maximum FPS"
+    fun gamePanelShowsBothGroupsAndKeepsTogglesOpen() {
+        var settings by mutableStateOf(GameSettings(resolutionPercent = 75, frameRate = FrameRateLimit.FPS_60))
+        var visible by mutableStateOf(true)
+        var dismissed = false
+        var chosen: ControlAction? = null
         compose.setContent {
-            PABoxTheme {
-                OptionDialog(
-                    title = "Game settings", options = options, onDismiss = {},
-                    onSelect = { chosen = it }, sections = mapOf(0 to "Controls", 5 to "Display"),
-                )
+            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(564.dp, 332.dp))) {
+                PABoxTheme {
+                    GameControlsPanel(settings, true, visible, 49, wide = true, dismiss = { dismissed = true }) {
+                        chosen = it
+                        when (it) {
+                            ControlAction.ToggleControls -> visible = !visible
+                            ControlAction.ToggleFps -> settings = settings.copy(showFps = !settings.showFps)
+                            ControlAction.ToggleFullscreen -> settings = settings.copy(fullscreen = !settings.fullscreen)
+                            else -> Unit
+                        }
+                    }
+                }
             }
         }
-        compose.onNodeWithText("Maximum FPS").assertDoesNotExist()
-        compose.onNodeWithText("Display").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
-        compose.onNodeWithText("Maximum FPS").performClick()
-        compose.runOnIdle { assertEquals(7, chosen) }
+        compose.onNodeWithText(label(R.string.map_tools)).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithText(label(R.string.game_menu_pan)).assertDoesNotExist()
+        compose.onNodeWithText("75%").assertIsDisplayed()
+        compose.onNodeWithText("60").assertIsDisplayed()
+        compose.onNodeWithText(label(R.string.game_menu_keys)).assertIsOn().performClick().assertIsOff()
+        compose.onNodeWithText(label(R.string.steam_show_fps)).assertIsOff().performClick().assertIsOn()
+        compose.onNodeWithText(InstrumentationRegistry.getInstrumentation().targetContext
+            .getString(R.string.steam_fps_value, 49)).assertIsDisplayed()
+        compose.onNodeWithText(label(R.string.steam_fullscreen)).performScrollTo().assertIsOn().performClick().assertIsOff()
+        compose.runOnIdle { assertFalse(dismissed) }
+        compose.onNodeWithText(label(R.string.steam_resolution)).performScrollTo().performClick()
+        compose.runOnIdle {
+            assertTrue(dismissed)
+            assertEquals(ControlAction.Resolution, chosen)
+        }
+    }
+
+    @Test
+    fun narrowGamePanelScrollsAndShowsOnlyAvailableTools() {
+        var settings by mutableStateOf(GameSettings())
+        var chosen: ControlAction? = null
+        var dismissed = false
+        compose.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(300.dp, 320.dp))) {
+                PABoxTheme {
+                    GameControlsPanel(settings, false, true, null, wide = false, dismiss = { dismissed = true }) {
+                        chosen = it
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText(label(R.string.map_tools)).assertDoesNotExist()
+        compose.onNodeWithText(label(R.string.game_menu_pan)).assertDoesNotExist()
+        compose.runOnIdle { settings = settings.copy(touchAdaptation = false) }
+        compose.onNodeWithText(label(R.string.game_menu_pan)).assertIsOff().performClick()
+        compose.runOnIdle {
+            assertFalse(dismissed)
+            assertEquals(ControlAction.TogglePan, chosen)
+        }
+        compose.onNodeWithText(label(R.string.steam_max_fps)).performScrollTo().assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertTrue(dismissed)
+            assertEquals(ControlAction.FrameRate, chosen)
+        }
     }
 
     @Test

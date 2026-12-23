@@ -66,7 +66,6 @@ import com.youfeng.pabox.data.settings.OverlayPosition
 import com.youfeng.pabox.input.InputControlsView
 import com.youfeng.pabox.ui.common.MinimumTouchTarget
 import com.youfeng.pabox.ui.common.MovableOverlay
-import com.youfeng.pabox.ui.common.OptionDialog
 import com.youfeng.pabox.ui.common.PABoxTheme
 import com.youfeng.pabox.ui.common.popPage
 import com.youfeng.pabox.ui.common.pushPage
@@ -163,56 +162,24 @@ internal class SteamDesktopUi(private val controlsFactory: InputControlsView.Fac
             )
             if (ui.isDesktop) ui.menu?.let { menu ->
                 DesktopOptions(menu, values, desktop::showMenu, preferences::applyChange, onMenuAction,
-                    ui.mapAvailable, ui.canDrawRoutes, onMapTool)
+                    ui, onMapTool)
             }
         }
     }
 }
 
-internal enum class ControlAction { TouchTools, ToggleControls, Edit, Gamepad, Keyboard, TogglePan, Resolution, ToggleFps, FrameRate, ToggleFullscreen }
-
 @Composable
 private fun DesktopOptions(
     menu: DesktopMenu, values: GameSettings, showMenu: (DesktopMenu?) -> Unit,
     change: (SettingChange) -> Unit, onAction: (ControlAction) -> Unit,
-    mapAvailable: Boolean, canDrawRoutes: Boolean, onMapTool: (MapTool?) -> Unit,
+    ui: DesktopUiState, onMapTool: (MapTool?) -> Unit,
 ) {
     val dismiss = { showMenu(null) }
     when (menu) {
-        DesktopMenu.Controls -> {
-            val actions = ControlAction.entries.filter {
-                when (it) {
-                    ControlAction.TogglePan -> !values.touchAdaptation
-                    ControlAction.TouchTools -> values.touchAdaptation && mapAvailable
-                    else -> true
-                }
-            }
-            val labels = actions.map {
-                when (it) {
-                    ControlAction.TouchTools -> stringResource(R.string.map_tools)
-                    ControlAction.ToggleControls -> stringResource(R.string.steam_toggle_controls)
-                    ControlAction.Edit -> stringResource(R.string.steam_edit_controls)
-                    ControlAction.Gamepad -> stringResource(R.string.gamepad_mapper_title)
-                    ControlAction.Keyboard -> stringResource(R.string.steam_desktop_keyboard)
-                    ControlAction.TogglePan -> stringResource(if (values.dragPan) R.string.steam_drag_to_build else R.string.steam_drag_to_pan)
-                    ControlAction.Resolution -> stringResource(R.string.steam_resolution)
-                    ControlAction.ToggleFps -> stringResource(if (values.showFps) R.string.steam_hide_fps else R.string.steam_show_fps)
-                    ControlAction.ToggleFullscreen -> stringResource(
-                        if (values.fullscreen) R.string.steam_exit_fullscreen else R.string.steam_enter_fullscreen
-                    )
-                    ControlAction.FrameRate -> stringResource(R.string.steam_max_fps_value, values.frameRate.fps)
-                }
-            }
-            OptionDialog(
-                stringResource(R.string.steam_game_controls), labels, dismiss,
-                onSelect = { dismiss(); onAction(actions[it]) },
-                sections = mapOf(
-                    0 to stringResource(R.string.steam_settings_input),
-                    actions.indexOf(ControlAction.Resolution) to stringResource(R.string.steam_settings_display),
-                ),
-            )
-        }
-        DesktopMenu.TouchTools -> MapToolPicker(canDrawRoutes, onMapTool, dismiss)
+        DesktopMenu.Controls -> GameControlsMenu(
+            values, ui.mapAvailable, ui.controlsVisible, ui.fps, dismiss, onAction,
+        )
+        DesktopMenu.TouchTools -> MapToolPicker(ui.canDrawRoutes, onMapTool, dismiss)
         DesktopMenu.Resolution -> DisplayPickerDialog(DisplayPicker.Resolution, values, dismiss, change)
         DesktopMenu.FrameRate -> DisplayPickerDialog(DisplayPicker.FrameRate, values, dismiss, change)
     }

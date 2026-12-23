@@ -144,7 +144,10 @@ internal class SteamDesktopHost(
             }
         }
         contents.addView(clientOutput, fillParent())
-        controlOverlay = controlsFactory.create(activity, 1f).apply { visibility = View.GONE }
+        controlOverlay = controlsFactory.create(activity, 1f).apply {
+            visibility = View.GONE
+            onControlsVisibilityChanged = model::setControlsVisible
+        }
         input = DesktopInput(
             activity, worker, controlOverlay, clientOutput, model.state, settings.state,
             openTouchToolsMenu = { model.showMenu(DesktopMenu.TouchTools) },

@@ -27,6 +27,7 @@ internal enum class StatusAction {
 internal data class DesktopUiState(
     val page: SteamPage = SteamPage.Desktop,
     val menu: DesktopMenu? = null,
+    val controlsVisible: Boolean = true,
     val mapAvailable: Boolean = false,
     val mapTool: MapTool? = null,
     val selectedStaff: Int = 0,
@@ -85,10 +86,11 @@ internal class SteamDesktopViewModel @Inject constructor(
         }
     }
     fun showMenu(menu: DesktopMenu?) = current.update { it.copy(menu = menu) }
+    fun setControlsVisible(visible: Boolean) = current.update { it.copy(controlsVisible = visible) }
     fun setFps(fps: Int?) = current.update { it.copy(fps = fps) }
     private fun setStatus(status: SteamStatusCard?) = current.update { it.copy(status = status) }
     fun setControls(game: Boolean, keyboard: Boolean, back: Boolean) = current.update {
-        it.copy(gameVisible = game, keyboardEnabled = keyboard, backVisible = back)
+        it.copy(gameVisible = game, keyboardEnabled = keyboard, backVisible = back, menu = if (game) it.menu else null)
     }
 
     fun preparingRuntime(launchingGame: Boolean, percent: Int? = null) {

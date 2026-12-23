@@ -70,6 +70,7 @@ class InputControlsView @AssistedInject internal constructor(
     private var cursorVisible = false
     private val hideIdleCursor = Runnable(::hideCursorIfIdle)
     private var controlsHidden = false
+    var onControlsVisibilityChanged: ((Boolean) -> Unit)? = null
     internal var touchAdaptation = true
         private set
     private var previewBounds = 0L
@@ -154,6 +155,7 @@ class InputControlsView @AssistedInject internal constructor(
     fun setControlsHidden(hidden: Boolean) {
         if (controlsHidden == hidden) return
         controlsHidden = hidden
+        onControlsVisibilityChanged?.invoke(!hidden)
         layoutBuildActions()
         resetAll()
         invalidate()
