@@ -74,6 +74,10 @@ internal class DesktopFrames private constructor(
             SteamX11Display(path).use { display ->
                 SteamX11Display(path).use { controls ->
                     controls.enableInput()
+                    if (session.usesSteam) {
+                        val mode = if (controls.enableTouchpad(session.activeSteamScale)) "xi2" else "wheel"
+                        session.recordStartup("stage=steam-scroll mode=$mode")
+                    }
                     X11FrameCapture(
                         map = { display.mapFramebuffer(session.directory.resolve("framebuffer/Xvfb_screen0")) },
                         watch = { SteamX11Display.watchFrames(path, session.webFrames) },

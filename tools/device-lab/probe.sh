@@ -4,6 +4,7 @@ mode=$1
 root=$2
 native=$3
 variant=$4
+backend=local
 runtime=$root/runtime
 worker=$root/worker
 session=$runtime/session

@@ -96,3 +96,39 @@ For presentation checks, open the Workshop and compare Android output with
 Xvfb_screen0. On the direct path the webpage should update only on Android.
 Check the session log for AHardwareBuffer submission, then exercise
 scrolling, overlapping menus and reopening.
+
+## Steam touchpad
+
+The Steam Xvfb process loads `libpabox_touchpad.so` through the GNU loader's
+`--preload` option. It registers an attached XI2 pointer of type `TOUCHPAD`
+after the server initializes its core devices. No system input device or
+elevated Android permission is needed. Local-only Xvfb omits the module.
+
+Build from this directory with NDK Clang 29, a GNU/Linux arm64 sysroot and
+Debian 13 arm64 headers from `xserver-xorg-dev` (Xorg 21.1.16),
+`x11proto-dev` and `libpixman-1-dev`. Set `HEADERS` to the extracted
+`usr/include`. The server provides the unresolved Xorg symbols at load time.
+
+```sh
+clang --target=aarch64-linux-gnu --sysroot="$SYSROOT" \
+  -isystem "$SYSROOT/usr/include/aarch64-linux-gnu" -isystem "$HEADERS" \
+  -isystem "$HEADERS/xorg" -isystem "$HEADERS/pixman-1" -fuse-ld=lld \
+  -Wl,-z,max-page-size=16384 -Wall -Wextra -Werror -O2 -fPIC -shared -nostdlib \
+  -fvisibility=hidden -Wl,--strip-all,-z,now,-z,relro touchpad.c \
+  -o ../../../app/src/main/jniLibs/arm64-v8a/libpabox_touchpad.so
+```
+
+The input connection queries XI 2.1 devices once. The expected horizontal
+and vertical axes are 2 and 3 with increment 1920. Android sends relative
+XTEST device motion in sixteenths of a logical pixel, compensating for Steam
+UI scaling. A zero sample establishes the initial position. Subsequent
+samples leave the pointer over the original scroll target. The device type
+and [scroll classes](https://www.x.org/releases/current/doc/inputproto/XI2proto.txt)
+allow [Chromium](https://chromium.googlesource.com/chromium/src/+/refs/tags/126.0.6478.126/ui/events/x/events_x_utils.cc)
+to distinguish scrolling from ordinary wheel ticks.
+
+After updating Xvfb, check the packaged module's imports against its exports.
+Open a workshop page and check `stage=steam-scroll mode=xi2` in startup.log.
+A short slow swipe should match the finger distance in either direction.
+Fling, touch to stop, and return to the game. Without a matching scroll
+device, the session logs `mode=wheel` and retains the prior vertical wheel path.

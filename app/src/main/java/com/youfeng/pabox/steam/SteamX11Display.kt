@@ -36,6 +36,8 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : X1
     private val reply = ByteArray(32)
     private val keycodes = mutableMapOf<Int, Int>()
     private var xtest = 0
+    private var touchpad: X11Touchpad? = null
+    private var wheelRemainder = 0f
     private var xfixesOpcode = -1
     private var cursorHidden = false
     private var lastSteamWindow = 0
@@ -468,6 +470,39 @@ class SteamX11Display @Throws(IOException::class) constructor(path: String) : X1
             if (unshifted != 0) keycodes.putIfAbsent(unshifted, keycode)
             if (shifted != 0) keycodes.putIfAbsent(shifted, keycode or 256)
         }
+    }
+
+    /** Negotiate once on the dedicated input connection, before it enters the FIFO. */
+    internal fun enableTouchpad(uiScale: Float): Boolean {
+        if (!queryExtension("XInputExtension")) return false
+        val opcode = reply[9].toInt() and 0xff
+        val eventBase = reply[10].toInt() and 0xff
+        output.write(request(opcode, 47, 8).putShort(2).putShort(1).array()) // XIQueryVersion
+        if (readReply() != 0 || wrap(reply).getShort(8).toInt() != 2 || wrap(reply).getShort(10) < 1) return false
+        output.write(request(opcode, 48, 8).array()) // XIQueryDevice, XIAllDevices
+        val devices = ByteArray(readReply())
+        val count = wrap(reply).getShort(8).toInt() and 0xffff
+        input.readFully(devices)
+        touchpad = X11Touchpad.find(xtest, eventBase, count, devices, uiScale)
+        return touchpad != null
+    }
+
+    /** Scroll at a fixed target, without moving the pointer across nested lists. */
+    internal fun clientScroll(x: Int, y: Int, dx: Float, dy: Float, first: Boolean, wheelStep: Float) {
+        val pad = touchpad
+        if (pad == null) {
+            if (first) wheelRemainder = 0f
+            wheelRemainder += dy
+            val steps = (wheelRemainder / wheelStep).toInt()
+            wheelRemainder -= steps * wheelStep
+            scroll(-steps, x, y)
+            return
+        }
+        if (first) {
+            pointer(0, 0, x, y)
+            output.write(pad.baseline())
+        }
+        output.write(pad.motion(dx, dy))
     }
 
     @Throws(IOException::class)

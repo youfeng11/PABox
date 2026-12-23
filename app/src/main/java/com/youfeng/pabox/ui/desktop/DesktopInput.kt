@@ -6,7 +6,6 @@ import android.graphics.Matrix
 import android.graphics.RectF
 import android.text.InputType
 import android.util.Size
-import android.view.GestureDetector
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -60,30 +59,24 @@ internal class DesktopInput(
     private val clientTransform = Matrix()
     // Input and overlays use X11 geometry even when no desktop pixels are captured.
     var sourceSize: Size? = null
-    private var workshopScroll = 0f
     private var mouseButtons = 0
     private val scrollStep = 24 * context.resources.displayMetrics.density
-    private val workshopTouch = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
-        override fun onDown(event: MotionEvent): Boolean {
-            workshopScroll = 0f
-            return true
-        }
+    private val clientTouch = SteamClientTouch(
+        view,
+        tap = { x, y -> bindings.tapBinding(Binding.MOUSE_LEFT, gameX(x), gameY(y)) },
+        scroll = ::scrollClient,
+    )
 
-        override fun onSingleTapUp(event: MotionEvent): Boolean {
-            bindings.tapBinding(Binding.MOUSE_LEFT, gameX(event.x), gameY(event.y))
-            return view.performClick()
-        }
-
-        override fun onScroll(start: MotionEvent?, end: MotionEvent, dx: Float, dy: Float): Boolean {
-            workshopScroll += dy
-            val steps = (workshopScroll / scrollStep).toInt()
-            if (steps != 0) {
-                scrollAt(-steps, end.x, end.y)
-                workshopScroll -= steps * scrollStep
-            }
-            return true
-        }
-    }).apply { setIsLongpressEnabled(false) }
+    private fun scrollClient(x: Float, y: Float, dx: Float, dy: Float, first: Boolean) {
+        val size = sourceSize ?: return
+        if (bounds.isEmpty || !worker.clientOpen || gameVisible) return
+        val targetX = gameX(x)
+        val targetY = gameY(y)
+        val scaleY = size.height / bounds.height()
+        val horizontal = dx * size.width / bounds.width()
+        val vertical = dy * scaleY
+        worker.submit { it.clientScroll(targetX, targetY, horizontal, vertical, first, scrollStep * scaleY) }
+    }
 
     private val touchActions = object : SteamTouchControls.Actions {
         override fun canSelectTargets(): Boolean =
@@ -168,6 +161,7 @@ internal class DesktopInput(
     }
 
     fun cancelInput() {
+        clientTouch.cancel()
         touchControls.cancel()
         classicTouchControls.cancel()
         for (index in MOUSE_MASKS.indices) {
@@ -266,6 +260,7 @@ internal class DesktopInput(
             if (!ui.value.isDesktop || !event.isFromSource(InputDevice.SOURCE_MOUSE)) {
                 return super.onGenericMotionEvent(event)
             }
+            if (worker.clientOpen) clientTouch.cancel()
             updateMouse(event)
             if (event.actionMasked == MotionEvent.ACTION_SCROLL) {
                 val wheel = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
@@ -296,7 +291,7 @@ internal class DesktopInput(
                 if (beginsTouch && directTouch) controlOverlay.hideCursor()
                 return if (touchAdaptation) touchControls.onTouch(event) else classicTouchControls.onTouch(event)
             }
-            if (worker.clientOpen) return workshopTouch.onTouchEvent(event)
+            if (worker.clientOpen) return clientTouch.onTouch(event)
             val x = gameX(event.x)
             val y = gameY(event.y)
             val buttonAction = when (action) {

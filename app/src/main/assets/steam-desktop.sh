@@ -246,7 +246,12 @@ prepare_workshop_trust() {
 (
     cd "$runtime" || exit 21
     husk_env "$husk_libs"
-    exec "$ldr" --library-path "$husk_libs" "$x11/usr/bin/Xvfb" -displayfd 1 \
+    # Load the input module only in the Steam X server, never in clients or xkbcomp.
+    set --
+    if [ "$backend" = steam ] && [ -r "$native/libpabox_touchpad.so" ]; then
+        set -- --preload "$native/libpabox_touchpad.so"
+    fi
+    exec "$ldr" --library-path "$husk_libs" "$@" "$x11/usr/bin/Xvfb" -displayfd 1 \
         -screen 0 "${screen_width}x${screen_height}x24" -fbdir "$session/framebuffer" -nolisten tcp -extension MIT-SHM \
         -fp "$x11/usr/share/fonts/X11/misc"
 ) > "$session/x-display.pending" 2> "$session/x.log" &

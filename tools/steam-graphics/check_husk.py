@@ -50,6 +50,11 @@ def verify(path):
                         raise ValueError(f"{name}: missing {symbol!r}")
         script = apk.read("assets/steam-desktop.sh")
         manifest = apk.read("assets/steam-runtime-1.json")
+        touchpad = "libpabox_touchpad.so"
+        module = apk.read("lib/arm64-v8a/" + touchpad)
+        check(touchpad, module)
+        if touchpad.encode() not in script or b"SetScrollValuator\0" not in module:
+            raise ValueError(f"{path.name}: missing Xvfb touchpad support")
         for legacy in (b"libtgcompat-", b"native-compat/steam-", b"$compat/steam-",
                        b"libpridroid_steam_ipc.so", b"TGCOMPAT_SOCKET"):
             if legacy in script or legacy in manifest:
